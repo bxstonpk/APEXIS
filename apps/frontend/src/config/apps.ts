@@ -163,6 +163,8 @@ export const apps: readonly AppDefinition[] = [
     tone: 'bg-app-hr',
     menu: [
       { path: 'timesheets', permission: 'hr.timesheet:read' },
+      { path: 'calendar', permission: 'hr.timesheet:read' },
+      { path: 'advances', permission: 'hr.advance:read' },
       { path: 'jobs', permission: 'hr.timesheet:read' },
       { path: 'pay-runs', permission: 'hr.pay_run:read' },
       { path: 'contractors', permission: 'hr.contractor:read' },

@@ -2,25 +2,23 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Metadata } from 'next'
 import Form from 'next/form'
 import { Alert, Button, ButtonLink, PageHeader, TextField } from '@/components'
-import { format, texts } from '@/config'
-import { TimesheetGrid } from '@/features/hr/TimesheetGrid'
-import { hrApi, hrPage, hrPerms, periodOf, shiftPeriod, type Timesheet } from '@/features/hr/types'
-import { RefFilter } from '@/features/organization/pages'
+import { texts } from '@/config'
+import { DaySheetForm } from '@/features/hr/DaySheetForm'
+import { hrApi, hrPage, hrPerms, shiftDay, type DaySheet, type Ref } from '@/features/hr/types'
 import { formatDate, today } from '@/lib/format'
 import { errorMessage } from '@/lib/http'
 import { can } from '@/lib/permissions'
 import { backendGet } from '@/lib/server/backend'
 import { getCompanyContext } from '@/lib/server/company'
-import { loadRef } from '@/lib/server/list'
-import { param, withQuery, type SearchParams } from '@/lib/url'
+import { param, type SearchParams } from '@/lib/url'
 
 export const metadata: Metadata = { title: texts.hr.timesheets.pageTitle }
 
 type Props = { params: Promise<{ companyId: string }>; searchParams: Promise<SearchParams> }
 
 /**
- * ลงงานรายวัน — ?project_site_id=&period=YYYY-MM-DD (วันใดก็ได้ในรอบ — ปัดเป็นรอบ 1–15 / 16–สิ้นเดือน)
- * โครงการ + ลงงานของรอบโหลดพร้อมกัน (GET /hr-timesheets คืนลงงาน + วันที่ลงโครงการอื่น + รอบที่อนุมัติแล้ว)
+ * ลงงานรายวัน — ?date=YYYY-MM-DD (ไม่ส่ง = วันนี้)
+ * ลงงานของวัน (ทุกคน, JOIN เดียว) + โครงการที่ดำเนินการอยู่โหลดพร้อมกัน
  */
 export default async function Page({ params, searchParams }: Props) {
   const { companyId } = await params
@@ -29,51 +27,44 @@ export default async function Page({ params, searchParams }: Props) {
   if (!ctx) return null
   const t = texts.hr.timesheets
   const path = hrPage(companyId, 'timesheets')
-  const projectId = param(sp, 'project_site_id')
-  const raw = param(sp, 'period')
-  const period = periodOf(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : today())
-  const [project, sheet] = await Promise.all([
-    loadRef(hrApi.projects(companyId), projectId),
-    projectId
-      ? backendGet<Timesheet>(hrApi.timesheets(companyId), new URLSearchParams({ project_site_id: projectId, from: period.start, to: period.end })).then(
-          (r) => r.data,
-          (err: unknown) => ({ error: errorMessage(err) }),
-        )
-      : Promise.resolve(null),
+  const raw = param(sp, 'date')
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : today()
+  const [sheet, projects] = await Promise.all([
+    backendGet<DaySheet>(hrApi.daySheets(companyId), new URLSearchParams({ date })).then(
+      (r) => r.data,
+      (err: unknown) => ({ error: errorMessage(err) }),
+    ),
+    backendGet<Ref[]>(hrApi.projects(companyId), new URLSearchParams({ status: 'active', page_size: '100', sort: 'code' })).then(
+      (r) => r.data,
+      () => [] as Ref[],
+    ),
   ])
-  const query = new URLSearchParams(projectId ? { project_site_id: projectId } : {})
-  const prev = shiftPeriod(period.start, -1)
-  const next = shiftPeriod(period.start, 1)
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={t.heading} description={format(texts.hr.payRuns.periodLabel, { start: formatDate(period.start), end: formatDate(period.end) })} />
+      <PageHeader title={t.heading} description={formatDate(date)} />
       <div className="flex flex-wrap items-end gap-2 rounded-(--radius-panel) border border-line bg-surface p-4 shadow-card">
         <Form action="" className="flex flex-wrap items-end gap-2">
-          <RefFilter label={t.project} name="project_site_id" source={hrApi.projects(companyId)} value={project} />
-          <TextField name="period" type="date" label={t.period} defaultValue={period.start} />
+          <TextField name="date" type="date" label={t.date} defaultValue={date} />
           <Button type="submit">{t.show}</Button>
         </Form>
-        <div className="ml-auto flex gap-2">
-          <ButtonLink href={withQuery(path, query, { period: prev.start })} variant="secondary">
+        <div className="ml-auto flex flex-wrap gap-2">
+          <ButtonLink href={`${path}?date=${shiftDay(date, -1)}`} variant="secondary">
             <ChevronLeft aria-hidden />
             {t.prev}
           </ButtonLink>
-          <ButtonLink href={withQuery(path, query, { period: next.start })} variant="secondary">
+          <ButtonLink href={`${path}?date=${today()}`} variant="secondary">
+            {t.today}
+          </ButtonLink>
+          <ButtonLink href={`${path}?date=${shiftDay(date, 1)}`} variant="secondary">
             {t.next}
             <ChevronRight aria-hidden />
           </ButtonLink>
         </div>
       </div>
-      {!projectId && <p className="rounded-(--radius-panel) border border-dashed border-line-strong bg-surface px-4 py-10 text-center text-sm text-ink-muted">{t.pickProject}</p>}
-      {sheet && 'error' in sheet && <Alert tone="error">{sheet.error}</Alert>}
-      {sheet && !('error' in sheet) && (
-        <TimesheetGrid
-          key={`${projectId}-${period.start}`}
-          apiPath={hrApi.timesheets(companyId)}
-          contractorsApi={hrApi.contractors(companyId)}
-          sheet={sheet}
-          canManage={can(ctx.permissions, hrPerms.timesheetManage)}
-        />
+      {'error' in sheet ? (
+        <Alert tone="error">{sheet.error}</Alert>
+      ) : (
+        <DaySheetForm key={date} apiPath={hrApi.daySheets(companyId)} sheet={sheet} projects={projects} canManage={can(ctx.permissions, hrPerms.timesheetManage)} />
       )}
     </div>
   )

@@ -21,15 +21,40 @@ export type Contractor = {
 
 export type Rate = { id: string; project: Ref | null; effective_from: string; daily_rate: string; ot_hourly_rate: string; note: string }
 
-export type TimesheetEntry = { contractor: Ref; project: Ref; date: string; days: string; ot_hours: string; note: string }
+export type WorkKind = 'work' | 'leave' | 'absent'
 
-export type Timesheet = {
-  project: Ref
+export type DayEntry = { kind: WorkKind; project: Ref | null; days: string; ot_hours: string; note: string }
+
+export type LockedPeriod = { start: string; end: string; document_no: string }
+
+export type DaySheet = {
+  date: string
+  locked: LockedPeriod | null
+  rows: { contractor: Ref; status: 'active' | 'inactive'; entry: DayEntry | null }[]
+}
+
+export type Calendar = {
   from: string
   to: string
-  entries: TimesheetEntry[]
-  elsewhere: TimesheetEntry[]
-  locked: { start: string; end: string; document_no: string }[]
+  rows: { contractor: Ref; days: (DayEntry & { date: string })[] }[]
+  locked: LockedPeriod[]
+}
+
+export type AdvanceStatus = 'active' | 'cancelled'
+
+export type Advance = {
+  id: string
+  document_no: string
+  contractor: Ref
+  date: string
+  amount: string
+  deducted: string
+  outstanding: string
+  fund_id: string
+  voucher: { id: string; document_no: string }
+  note: string
+  status: AdvanceStatus
+  deductions: { pay_run: { id: string; document_no: string }; amount: string }[]
 }
 
 export type Job = {
@@ -65,6 +90,8 @@ export type Slip = {
   gross: string
   additions: string
   deductions: string
+  advance: string
+  advances: { id: string; document_no: string; date: string; amount: string }[]
   net: string
   wht_rate: string
   wht_estimate: string
@@ -75,7 +102,17 @@ export type Slip = {
   missing_rates: { project: Ref; date: string }[]
 }
 
-export type Totals = { days: string; ot_hours: string; labor: string; ot: string; lump_sum: string; additions: string; deductions: string; net: string }
+export type Totals = {
+  days: string
+  ot_hours: string
+  labor: string
+  ot: string
+  lump_sum: string
+  additions: string
+  deductions: string
+  advance: string
+  net: string
+}
 
 export type PayRun = {
   id: string
@@ -110,6 +147,7 @@ export type PayRunRow = {
 export const CONTRACTOR_QUERY_KEYS = ['q', 'status', 'tax_type', 'sort', 'page', 'page_size'] as const
 export const JOB_QUERY_KEYS = ['q', 'contractor_id', 'project_site_id', 'from', 'to', 'sort', 'page', 'page_size'] as const
 export const PAY_RUN_QUERY_KEYS = ['q', 'status', 'from', 'to', 'sort', 'page', 'page_size'] as const
+export const ADVANCE_QUERY_KEYS = ['q', 'contractor_id', 'status', 'outstanding', 'from', 'to', 'sort', 'page', 'page_size'] as const
 export const ADJUSTMENT_TYPE_QUERY_KEYS = ['q', 'kind', 'status', 'sort', 'page', 'page_size'] as const
 
 export const hrPerms = {
@@ -117,6 +155,8 @@ export const hrPerms = {
   contractorManage: 'hr.contractor:manage',
   timesheetRead: 'hr.timesheet:read',
   timesheetManage: 'hr.timesheet:manage',
+  advanceRead: 'hr.advance:read',
+  advanceManage: 'hr.advance:manage',
   payRunRead: 'hr.pay_run:read',
   payRunManage: 'hr.pay_run:manage',
   payRunApprove: 'hr.pay_run:approve',
@@ -129,7 +169,10 @@ export const hrApi = {
   settings: (c: string) => `/companies/${c}/hr-settings`,
   contractors: (c: string) => `/companies/${c}/hr-contractors`,
   rates: (c: string, contractorId: string) => `/companies/${c}/hr-contractors/${contractorId}/rates`,
-  timesheets: (c: string) => `/companies/${c}/hr-timesheets`,
+  daySheets: (c: string) => `/companies/${c}/hr-day-sheets`,
+  calendar: (c: string) => `/companies/${c}/hr-calendar`,
+  advances: (c: string) => `/companies/${c}/hr-advances`,
+  funds: (c: string) => `/companies/${c}/petty-cash-funds`,
   jobs: (c: string) => `/companies/${c}/hr-jobs`,
   adjustmentTypes: (c: string) => `/companies/${c}/hr-adjustment-types`,
   payRuns: (c: string) => `/companies/${c}/hr-pay-runs`,
@@ -139,8 +182,24 @@ export const hrApi = {
   journals: (c: string) => `/companies/${c}/journals`,
 }
 
-/** เมนูของแอปบุคคล: timesheets, jobs, pay-runs, contractors, reports, adjustment-types, settings */
+/** เมนูของแอปบุคคล: timesheets (ลงงานรายวัน), calendar, advances, jobs, pay-runs, contractors, reports, adjustment-types, settings */
 export const hrPage = (c: string, menu: string) => companyPath(c, 'hr', menu)
+
+export const WORK_TONES: Record<WorkKind, 'success' | 'neutral' | 'warning' | 'info'> = { work: 'info', leave: 'warning', absent: 'neutral' }
+
+/** วันถัดไป / ก่อนหน้า (YYYY-MM-DD) */
+export function shiftDay(date: string, step: number): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + step)
+  return d.toISOString().slice(0, 10)
+}
+
+/** วันแรก / วันสุดท้ายของเดือน (YYYY-MM) */
+export function monthRange(month: string): { start: string; end: string } {
+  const [y, m] = month.split('-').map(Number) as [number, number]
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return { start: `${month}-01`, end: `${month}-${String(last).padStart(2, '0')}` }
+}
 
 export const PAY_RUN_TONES: Record<string, 'success' | 'neutral' | 'warning' | 'info'> = {
   draft: 'neutral',
