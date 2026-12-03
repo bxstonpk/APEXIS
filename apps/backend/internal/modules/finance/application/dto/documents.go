@@ -56,6 +56,7 @@ type PaymentLineInput struct {
 type PaymentInput struct {
 	Kind               vo.PaymentKind
 	SupplierID         *uuid.UUID // kind = supplier
+	ContractorID       *uuid.UUID // kind = contractor (hr)
 	PettyCashRequestID *uuid.UUID // kind = petty_cash
 	Payee              PartyInput // kind = other
 	Date               time.Time
@@ -260,6 +261,7 @@ type OpenInvoice struct {
 	Kind        string
 	VatUndue    vo.Money
 	TaxInvoice  bool
+	WhtRate     vo.Money
 }
 
 // WithholdingRow: ภาษีหัก ณ ที่จ่าย 1 บรรทัด (ใบจ่าย) หรือภาษีถูกหัก 1 ใบรับ

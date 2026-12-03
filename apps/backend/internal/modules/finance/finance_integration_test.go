@@ -6,8 +6,8 @@ package finance_test
 
 import (
 	"bytes"
-	"io"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -139,7 +139,7 @@ func setupApp(t *testing.T, hooks []integration.CompanyCreatedHook) api {
 	sal.RegisterRoutes(mux)
 	pc := pettycash.New(db, idm, org, led)
 	pc.RegisterRoutes(mux)
-	fin := finance.New(db, idm, org, led, sal, pur, pc)
+	fin := finance.New(db, idm, org, led, sal, pur, pc, nil)
 	fin.RegisterRoutes(mux)
 	if hooks != nil {
 		for _, h := range append([]integration.CompanyCreatedHook{led.ProvisionCompany, sal.ProvisionCompany, pur.ProvisionCompany, inv.ProvisionCompany, fin.ProvisionCompany, pc.ProvisionCompany}, hooks...) {

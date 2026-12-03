@@ -98,6 +98,8 @@ type FiscalRepository interface {
 type DimensionRepository interface {
 	// Missing คืนชื่อชนิดมิติที่มี id ไม่พบ เช่น ["branch"] — ว่าง = ครบ
 	Missing(ctx context.Context, companyID vo.CompanyID, d dto.Dimensions) ([]string, error)
+	// ProjectSites: โครงการตาม id ที่ยังไม่ถูกลบ (ไม่พบ = ไม่อยู่ในผล) — query เดียว
+	ProjectSites(ctx context.Context, companyID vo.CompanyID, ids []vo.ProjectSiteID) ([]dto.ProjectSite, error)
 }
 
 // NumberingRepository: รูปแบบเลขที่ที่บริษัทตั้งไว้ (ไม่มีแถว = ใช้ค่าเริ่มต้นของชนิดเอกสาร)

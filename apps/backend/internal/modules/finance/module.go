@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"apexis/backend/internal/modules/finance/application/ports"
 	"apexis/backend/internal/modules/finance/application/usecases"
 	vo "apexis/backend/internal/modules/finance/domain/value_objects"
 	gp "apexis/backend/internal/modules/finance/infrastructure/persistence/gorm"
@@ -45,6 +46,7 @@ type (
 	Receivables  = services.ReceivablesAccess
 	Payables     = services.PayablesAccess
 	PettyCash    = services.PettyCashAccess
+	Wages        = services.WagesAccess
 )
 
 type Module struct {
@@ -53,8 +55,13 @@ type Module struct {
 	handler  *handlers.Handler
 }
 
-// New: pettyCash = การเงินจ่ายคำขอตั้ง / เพิ่มวงเงิน / เบิกชดเชยของเงินสดย่อย และรวมภาษีซื้อของใบสำคัญจ่ายเงินสดย่อยใน ภ.พ.30
-func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, receivables Receivables, payables Payables, pettyCash PettyCash) *Module {
+// New: pettyCash = การเงินจ่ายคำขอตั้ง / เพิ่มวงเงิน / เบิกชดเชยของเงินสดย่อย และรวมภาษีซื้อของใบสำคัญจ่ายเงินสดย่อยใน ภ.พ.30;
+// wages = การเงินจ่ายค่าแรงผู้รับเหมาตามใบสรุปค่าแรงของ hr (nil = ไม่มีใบจ่ายชนิด contractor)
+func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, receivables Receivables, payables Payables, pettyCash PettyCash, wages Wages) *Module {
+	var wageSettlements *services.Settlements
+	if wages != nil {
+		wageSettlements = services.NewWages(wages)
+	}
 	org.RegisterDocumentTypes(DocumentTypes()...)
 	uc := usecases.New(usecases.Deps{
 		Tx:          gp.NewTransactionManager(db),
@@ -63,6 +70,7 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, receiv
 		Ledger:      services.NewLedger(ledger),
 		Receivables: services.NewReceivables(receivables),
 		Payables:    services.NewPayables(payables),
+		Wages:       settlementsOrNil(wageSettlements),
 		PettyCash:   services.NewPettyCash(pettyCash),
 		Vat:         services.NewVat(receivables, payables, services.VatSource{Totals: pettyCash.InputVat, Rows: pettyCash.InputVatRows}),
 		Accounts:    gormrepo.NewCashAccountRepository(db),
@@ -133,3 +141,11 @@ type PermissionMigration = vo.PermissionMigration
 
 // PermissionMigrations: สิทธิ์รับ / จ่ายเงินเดิมของ sales / purchasing / cashbank -> finance
 func PermissionMigrations() []PermissionMigration { return vo.PermissionMigrations }
+
+// settlementsOrNil: nil pointer -> nil interface (use case เช็ค uc.wages == nil)
+func settlementsOrNil(s *services.Settlements) ports.Settlements {
+	if s == nil {
+		return nil
+	}
+	return s
+}

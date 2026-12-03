@@ -238,6 +238,7 @@ type OpenInvoice struct {
 	Kind        string `json:"kind"`        // ขาย: invoice | service_invoice | deposit; จัดซื้อ: goods | service
 	VatUndue    string `json:"vat_undue"`   // ขายบริการ: ภาษีขายยังไม่ถึงกำหนด
 	TaxInvoice  bool   `json:"tax_invoice"` // ขายบริการที่ออกใบกำกับภาษีแล้ว
+	WhtRate     string `json:"wht_rate"`    // ค่าแรงผู้รับเหมา: อัตราภาษีหัก ณ ที่จ่ายที่แนะนำ (%)
 }
 
 // PettyCashRequest คือคำขอเงินสดย่อยที่รอการเงินจ่าย (kind: establish | increase | replenish)
@@ -264,7 +265,8 @@ func FromOpenInvoices(rows []dto.OpenInvoice) []OpenInvoice {
 	out := make([]OpenInvoice, len(rows))
 	for i, r := range rows {
 		out[i] = OpenInvoice{ID: r.ID, DocumentNo: r.DocumentNo, PartnerRef: r.PartnerRef, Date: date(r.Date), DueDate: date(r.DueDate),
-			Net: str(r.Net), Gross: str(r.Gross), Outstanding: str(r.Outstanding), Kind: r.Kind, VatUndue: str(r.VatUndue), TaxInvoice: r.TaxInvoice}
+			Net: str(r.Net), Gross: str(r.Gross), Outstanding: str(r.Outstanding), Kind: r.Kind, VatUndue: str(r.VatUndue), TaxInvoice: r.TaxInvoice,
+			WhtRate: str(r.WhtRate)}
 	}
 	return out
 }

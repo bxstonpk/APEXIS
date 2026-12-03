@@ -162,6 +162,25 @@ func (m *Module) MissingDimensions(ctx context.Context, companyID uuid.UUID, bra
 	})
 }
 
+// ProjectSites คืนโครงการตาม id ที่ยังไม่ถูกลบ (ไม่พบ = ไม่อยู่ในผล) — วันที่เป็นเที่ยงคืน UTC
+func (m *Module) ProjectSites(ctx context.Context, companyID uuid.UUID, projectIDs []uuid.UUID) ([]integration.ProjectSite, error) {
+	rows, err := m.UseCases.Lookups.ProjectSites(ctx, vo.CompanyID(companyID), ids[vo.ProjectSiteID](projectIDs))
+	if err != nil {
+		return nil, err
+	}
+	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	out := make([]integration.ProjectSite, len(rows))
+	for i, p := range rows {
+		id, _ := uuid.Parse(p.ID)
+		out[i] = integration.ProjectSite{ID: id, Code: p.Code, Name: p.Name, Status: p.Status, StartDate: day(p.StartDate)}
+		if p.EndDate != nil {
+			e := day(*p.EndDate)
+			out[i].EndDate = &e
+		}
+	}
+	return out, nil
+}
+
 func ids[T ~[16]byte](in []uuid.UUID) []T {
 	out := make([]T, len(in))
 	for i, id := range in {

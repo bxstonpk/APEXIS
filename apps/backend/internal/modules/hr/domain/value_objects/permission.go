@@ -1,0 +1,28 @@
+package valueobjects
+
+// Permission ของ hr module (รูปแบบเดียวกับ identity: "<resource>:<action>")
+type Permission string
+
+const (
+	PermContractorRead   Permission = "hr.contractor:read"
+	PermContractorManage Permission = "hr.contractor:manage" // ผู้รับเหมา + อัตราค่าจ้าง
+	PermTimesheetRead    Permission = "hr.timesheet:read"
+	PermTimesheetManage  Permission = "hr.timesheet:manage" // ลงงานรายวัน + งานเหมา
+	PermPayRunRead       Permission = "hr.pay_run:read"
+	PermPayRunManage     Permission = "hr.pay_run:manage"  // สร้าง / แก้ / ยกเลิกร่าง
+	PermPayRunApprove    Permission = "hr.pay_run:approve" // อนุมัติ / ยกเลิกที่อนุมัติแล้ว
+	PermSettingsRead     Permission = "hr.settings:read"
+	PermSettingsManage   Permission = "hr.settings:manage" // ค่าตั้ง + ประเภทเงินบวก / หัก
+	PermReportRead       Permission = "hr.report:read"
+)
+
+func (p Permission) String() string { return string(p) }
+
+// AllPermissions คือสิทธิ์ทั้งหมดของ hr (ลงทะเบียนกับ platform/permissions ผ่าน Module.Permissions)
+var AllPermissions = []Permission{
+	PermContractorRead, PermContractorManage,
+	PermTimesheetRead, PermTimesheetManage,
+	PermPayRunRead, PermPayRunManage, PermPayRunApprove,
+	PermSettingsRead, PermSettingsManage,
+	PermReportRead,
+}
