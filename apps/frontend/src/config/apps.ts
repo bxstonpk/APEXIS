@@ -2,6 +2,7 @@ import {
   BookOpenCheck,
   Building2,
   Factory,
+  HardHat,
   Landmark,
   type LucideIcon,
   Package,
@@ -154,6 +155,20 @@ export const apps: readonly AppDefinition[] = [
       { path: 'tax-filings', permission: 'finance.report:read' },
       { path: 'wht-types', permission: 'finance.settings:read' },
       { path: 'settings', permission: 'finance.settings:read' },
+    ],
+  },
+  {
+    key: 'hr',
+    icon: HardHat,
+    tone: 'bg-app-hr',
+    menu: [
+      { path: 'timesheets', permission: 'hr.timesheet:read' },
+      { path: 'jobs', permission: 'hr.timesheet:read' },
+      { path: 'pay-runs', permission: 'hr.pay_run:read' },
+      { path: 'contractors', permission: 'hr.contractor:read' },
+      { path: 'reports', permission: 'hr.report:read' },
+      { path: 'adjustment-types', permission: 'hr.settings:read' },
+      { path: 'settings', permission: 'hr.settings:read' },
     ],
   },
   {

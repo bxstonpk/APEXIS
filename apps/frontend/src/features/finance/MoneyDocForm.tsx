@@ -40,6 +40,8 @@ export type MoneyDocApi = {
   billingNotes?: string
   /** จ่ายเงิน: คำขอเงินสดย่อยที่รอจ่าย (GET /payments/petty-cash-requests) — มี = แสดงชนิด "ชดเชยเงินสดย่อย" */
   pettyCash?: string
+  /** จ่ายเงิน: ค่าแรงผู้รับเหมา (hr) — มี = แสดงชนิด "จ่ายค่าแรงผู้รับเหมา" (ผู้รับเหมา + ใบรายคนค้างจ่าย) */
+  contractors?: { parties: string; open: string }
 }
 
 /** คำขอเงินสดย่อยที่รอการเงินจ่าย (ตั้งวงเงิน / เพิ่มวงเงิน / เบิกชดเชย) */
@@ -90,11 +92,17 @@ export function MoneyDocForm({
   const formRef = useRef<HTMLFormElement>(null)
   const partyKind = mode === 'receipt' ? 'customer' : 'supplier'
   const kinds = Object.fromEntries(
-    Object.entries(mode === 'receipt' ? t.kinds.receipt : t.kinds.payment).filter(([k]) => k !== 'petty_cash' || !!api.pettyCash),
+    Object.entries(mode === 'receipt' ? t.kinds.receipt : t.kinds.payment).filter(
+      ([k]) => (k !== 'petty_cash' || !!api.pettyCash) && (k !== 'contractor' || !!api.contractors),
+    ),
   )
-  const partyLabel = mode === 'receipt' ? t.fields.customer : t.fields.supplier
 
   const [kind, setKind] = useState<string>(partyKind)
+  const isContractor = kind === 'contractor' && !!api.contractors
+  const partyLabel = isContractor ? t.fields.contractor : mode === 'receipt' ? t.fields.customer : t.fields.supplier
+  const partyKey = isContractor ? 'contractor' : partyKind
+  const partySource = isContractor ? api.contractors!.parties : api.parties
+  const openSource = isContractor ? api.contractors!.open : api.open
   const [head, setHead] = useState({ date: today(), description: '' })
   const [party, setParty] = useState<Ref | null>(initialParty)
   const [payee, setPayee] = useState({ name: '', tax_id: '', branch_no: '', address: '', tax_type: '' })
@@ -110,11 +118,19 @@ export function MoneyDocForm({
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const isParty = kind === partyKind
+  const isParty = kind === partyKind || isContractor
   const isPetty = kind === 'petty_cash'
   const [requests, setRequests] = useState<PettyCashRequest[] | null>(null)
   const [requestId, setRequestId] = useState('')
   const request = requests?.find((r) => r.id === requestId) ?? null
+
+  // เปลี่ยนชนิดระหว่างผู้ขาย / ผู้รับเหมา = ล้างคู่ค้าที่เลือก (คนละทะเบียน)
+  const [partyFor, setPartyFor] = useState(partyKey)
+  if (partyFor !== partyKey) {
+    setPartyFor(partyKey)
+    setParty(null)
+    setSelected({})
+  }
 
   useEffect(() => {
     if (!isPetty || !api.pettyCash || requests) return
@@ -150,12 +166,19 @@ export function MoneyDocForm({
     }
     let live = true
     setLoadingInvoices(true)
-    const q = new URLSearchParams({ [`${partyKind}_id`]: party.id })
+    const q = new URLSearchParams({ [`${partyKey}_id`]: party.id })
     if (note) q.set('billing_note_id', note)
-    apiRequest<OpenInvoice[]>(`${api.open}?${q.toString()}`)
+    apiRequest<OpenInvoice[]>(`${openSource}?${q.toString()}`)
       .then((rows) => {
         if (!live) return
         setInvoices(rows)
+        if (partyKey === 'contractor') {
+          // ค่าแรง: เลือกทุกใบเต็มยอดค้าง + ประเภทภาษีที่อัตราตรงกับที่ผู้รับเหมาตั้งไว้
+          const whtFor = (rate?: string) =>
+            rate && toUnits(rate) > 0n ? (whtTypesRef.current.find((w) => toUnits(w.rate) === toUnits(rate))?.id ?? '') : ''
+          setSelected(Object.fromEntries(rows.map((r) => [r.id, { on: true, amount: r.outstanding, wht: '', whtType: whtFor(r.wht_rate) }])))
+          return
+        }
         setSelected(note ? Object.fromEntries(rows.map((r) => [r.id, { on: true, amount: r.outstanding, wht: '', whtType: '' }])) : {})
       })
       .catch((err: unknown) => live && (setInvoices([]), setFormError(errorMessage(err))))
@@ -163,8 +186,12 @@ export function MoneyDocForm({
     return () => {
       live = false
     }
-  }, [party, note, api.open, partyKind])
+  }, [party, note, openSource, partyKey])
 
+  const whtTypesRef = useRef<WhtType[]>([])
+  useEffect(() => {
+    whtTypesRef.current = whtTypes
+  }, [whtTypes])
   const rateOf = (id: string) => toUnits(whtTypes.find((w) => w.id === id)?.rate ?? '0')
 
   // ---------- ยอดรวม ----------
@@ -245,7 +272,7 @@ export function MoneyDocForm({
     if (isPetty) {
       body.petty_cash_request_id = request!.id
     } else if (isParty) {
-      body[`${partyKind}_id`] = party!.id
+      body[`${partyKey}_id`] = party!.id
       if (note) body.billing_note_id = note
       body.lines = (invoices ?? [])
         .filter((inv) => selected[inv.id]?.on)
@@ -345,7 +372,8 @@ export function MoneyDocForm({
             <ReferenceSelect
               label={partyLabel}
               required
-              source={api.parties}
+              key={partyKey}
+              source={partySource}
               params={{ status: 'active' }}
               value={party}
               onChange={(p) => {

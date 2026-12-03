@@ -28,6 +28,10 @@ export default async function Page({ params }: { params: Promise<{ companyId: st
           cashAccounts: financeApi.cashAccounts(companyId),
           whtTypes: financeApi.paymentWhtTypes(companyId),
           pettyCash: `${financeApi.payments(companyId)}/petty-cash-requests`,
+          // ค่าแรงผู้รับเหมา: ต้องดูทะเบียนผู้รับเหมาของแอปบุคคลได้
+          contractors: can(ctx.permissions, 'hr.contractor:read')
+            ? { parties: `/companies/${companyId}/hr-contractors`, open: `${financeApi.payments(companyId)}/open-pay-slips` }
+            : undefined,
         }}
       />
     </FormPage>
