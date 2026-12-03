@@ -20,6 +20,8 @@ type SettingsRepository interface {
 	Save(ctx context.Context, companyID vo.CompanyID, s entities.Settings) error
 	// Unprovisioned: บริษัทที่ยังไม่มีค่าตั้ง HR (สร้างก่อนมี module hr) พร้อมประเภทธุรกิจ
 	Unprovisioned(ctx context.Context) ([]UnprovisionedCompany, error)
+	// WithoutAdvanceAccount: บริษัทที่มีค่าตั้งแล้วแต่ยังไม่มีบัญชีเงินทดรองจ่าย (ตั้งค่าก่อนมีเงินเบิก)
+	WithoutAdvanceAccount(ctx context.Context) ([]vo.CompanyID, error)
 }
 
 type UnprovisionedCompany struct {

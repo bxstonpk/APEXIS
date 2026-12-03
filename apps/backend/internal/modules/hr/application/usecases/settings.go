@@ -155,7 +155,29 @@ func (uc *SettingsUseCases) ProvisionExisting(ctx context.Context) (int, error) 
 			return 0, err
 		}
 	}
-	return len(companies), nil
+	// ค่าตั้งที่สร้างก่อนมีเงินเบิก: เติมบัญชีเงินทดรองจ่ายจากผังมาตรฐาน (ไม่มีในผัง = คงว่าง ให้ตั้งเอง)
+	missing, err := uc.settings.WithoutAdvanceAccount(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range missing {
+		err := uc.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+			accounts, err := uc.ledger.AccountsByCode(ctx, id, []string{codeAdvance})
+			if err != nil || pick(accounts, codeAdvance) == nil {
+				return err
+			}
+			s, err := uc.settings.Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			s.AdvanceAccountID = pick(accounts, codeAdvance)
+			return uc.settings.Save(ctx, id, s)
+		})
+		if err != nil {
+			return 0, err
+		}
+	}
+	return len(companies) + len(missing), nil
 }
 
 // pick คืน id ของรหัส (nil เมื่อไม่พบในผัง)
