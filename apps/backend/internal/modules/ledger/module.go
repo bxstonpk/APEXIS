@@ -98,6 +98,10 @@ func (m *Module) PostEntry(ctx context.Context, companyID, userID, journalID uui
 	}
 	for i, l := range lines {
 		data.Lines[i] = entities.LineData{AccountID: vo.AccountID(l.AccountID), Description: l.Description, Debit: l.Debit, Credit: l.Credit}
+		if l.ProjectSiteID != nil {
+			p := vo.ProjectSiteID(*l.ProjectSiteID)
+			data.Lines[i].ProjectSiteID = &p
+		}
 	}
 	id, no, err := m.UseCases.Entries.PostSystem(ctx, dto.Actor{UserID: vo.UserID(userID), CompanyID: vo.CompanyID(companyID)}, data)
 	if err != nil {

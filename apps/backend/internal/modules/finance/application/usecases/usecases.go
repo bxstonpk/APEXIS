@@ -28,6 +28,7 @@ type Deps struct {
 	Ledger      ports.Ledger
 	Receivables ports.Settlements // sales
 	Payables    ports.Settlements // purchasing
+	Wages       ports.Settlements // hr: ค่าแรงผู้รับเหมา (nil = ไม่มี module hr)
 	PettyCash   ports.PettyCash   // คำขอเงินสดย่อยที่การเงินจ่าย (nil = ไม่มี module เงินสดย่อย)
 	Vat         ports.Vat         // ภาษีขาย (sales) / ภาษีซื้อ (purchasing + เงินสดย่อย) — สรุป ภ.พ.30
 	Accounts    repositories.CashAccountRepository
@@ -63,7 +64,7 @@ func New(d Deps) *UseCases {
 		Settings:  &SettingsUseCases{base: b},
 		WhtTypes:  &WhtTypeUseCases{base: b, repo: d.WhtTypes},
 		Receipts:  &ReceiptUseCases{base: b, receipts: d.Receipts, receivables: d.Receivables},
-		Payments:  &PaymentUseCases{base: b, payments: d.Payments, payables: d.Payables, pettyCash: d.PettyCash, whtTypes: d.WhtTypes, reports: d.Reports},
+		Payments:  &PaymentUseCases{base: b, payments: d.Payments, payables: d.Payables, wages: d.Wages, pettyCash: d.PettyCash, whtTypes: d.WhtTypes, reports: d.Reports},
 		Transfers: &TransferUseCases{base: b, transfers: d.Transfers},
 		Reports:   &ReportUseCases{base: b, reports: d.Reports, vat: d.Vat},
 		Tax:       &TaxUseCases{base: b, reports: d.Reports, filings: d.TaxFilings, payments: d.Payments, vat: d.Vat},

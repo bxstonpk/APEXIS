@@ -137,7 +137,9 @@ func TestTaxForms(t *testing.T) {
 	a.expect(a.do("GET", base+"/tax-forms/vat-report?kind=x&month=2026-10", owner, nil), 400, "bad kind")
 
 	// ---------- ทะเบียนการยื่น ----------
-	filing := func(body obj, status int, what string) resp { return a.expect(a.do("POST", base+"/tax-filings", owner, body), status, what) }
+	filing := func(body obj, status int, what string) resp {
+		return a.expect(a.do("POST", base+"/tax-filings", owner, body), status, what)
+	}
 	a.expect(a.do("POST", base+"/tax-filings", outsider, obj{"form": "pnd3", "month": "2026-10", "filed_date": "2026-11-07", "amount": "0"}), 403, "outsider filing")
 	a.expect(a.do("GET", base+"/tax-filings", outsider, nil), 403, "outsider list")
 	filing(obj{"form": "pnd53", "month": "2026-10", "filed_date": "2026-11-07", "amount": "300", "carry_forward": "10"}, 400, "carry forward on pnd")

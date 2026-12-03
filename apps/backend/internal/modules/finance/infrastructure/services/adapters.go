@@ -176,6 +176,20 @@ type PayablesAccess interface {
 	InputVatRows(ctx context.Context, companyID uuid.UUID, start, end time.Time) ([]integration.VatRow, error)
 }
 
+// WagesAccess คือ public API ของ hr ที่ finance ใช้ (*hr.Module) — ใบรายคนของใบสรุปค่าแรงผู้รับเหมา
+type WagesAccess interface {
+	SettleWages(ctx context.Context, companyID, contractorID uuid.UUID, doc integration.SettlementDoc, lines []integration.Settlement) (integration.SettlementResult, error)
+	UnsettleWages(ctx context.Context, companyID, documentID uuid.UUID) error
+	OpenWages(ctx context.Context, companyID, contractorID uuid.UUID) ([]integration.OpenInvoice, error)
+}
+
+func NewWages(w WagesAccess) *Settlements {
+	open := func(ctx context.Context, companyID, partyID uuid.UUID, _ *uuid.UUID) ([]integration.OpenInvoice, error) {
+		return w.OpenWages(ctx, companyID, partyID)
+	}
+	return &Settlements{settle: w.SettleWages, unsettle: w.UnsettleWages, open: open}
+}
+
 type settleFunc func(ctx context.Context, companyID, partyID uuid.UUID, doc integration.SettlementDoc, lines []integration.Settlement) (integration.SettlementResult, error)
 
 // Settlements แปลง public API ของ sales / purchasing เป็น ports.Settlements
@@ -232,7 +246,7 @@ func (s *Settlements) Open(ctx context.Context, companyID vo.CompanyID, partyID 
 	out := make([]ports.OpenInvoice, len(rows))
 	for i, r := range rows {
 		out[i] = ports.OpenInvoice{ID: vo.InvoiceID(r.ID), DocumentNo: r.DocumentNo, PartnerRef: r.PartnerRef, Date: r.Date, DueDate: r.DueDate,
-			Net: r.Net, Gross: r.Gross, Outstanding: r.Outstanding, Kind: r.Kind, VatUndue: r.VatUndue, TaxInvoice: r.TaxInvoice}
+			Net: r.Net, Gross: r.Gross, Outstanding: r.Outstanding, Kind: r.Kind, VatUndue: r.VatUndue, TaxInvoice: r.TaxInvoice, WhtRate: r.WhtRate}
 	}
 	return out, err
 }

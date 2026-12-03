@@ -121,6 +121,7 @@ type OpenInvoice struct {
 	Kind        string   // ขาย: invoice | service_invoice | deposit
 	VatUndue    vo.Money // ขายบริการ: ภาษีขายยังไม่ถึงกำหนด
 	TaxInvoice  bool     // ขายบริการที่ออกใบกำกับภาษีแล้ว
+	WhtRate     vo.Money // ค่าแรงผู้รับเหมา: อัตราภาษีหัก ณ ที่จ่ายที่แนะนำ (%)
 }
 
 // Settlements: ตัดยอด / คืนยอดใบแจ้งหนี้ของ sales (ลูกหนี้) หรือ purchasing (เจ้าหนี้)

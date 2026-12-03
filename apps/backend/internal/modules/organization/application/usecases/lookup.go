@@ -34,3 +34,11 @@ func (uc *LookupUseCases) PeriodAt(ctx context.Context, companyID vo.CompanyID, 
 func (uc *LookupUseCases) MissingDimensions(ctx context.Context, companyID vo.CompanyID, d dto.Dimensions) ([]string, error) {
 	return uc.dimensions.Missing(ctx, companyID, d)
 }
+
+// ProjectSites: โครงการตาม id (module อื่นใช้ตรวจสถานะ / ช่วงวันที่ และแสดงชื่อ)
+func (uc *LookupUseCases) ProjectSites(ctx context.Context, companyID vo.CompanyID, ids []vo.ProjectSiteID) ([]dto.ProjectSite, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return uc.dimensions.ProjectSites(ctx, companyID, ids)
+}

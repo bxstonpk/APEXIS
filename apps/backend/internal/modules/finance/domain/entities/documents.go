@@ -305,7 +305,7 @@ func NewPayment(s PaymentState, amountDecimals int) (*Payment, error) {
 	if err = normalizeParty(&s.Party); err != nil {
 		return nil, err
 	}
-	if s.Kind != vo.PaymentSupplier && s.Party.Name == "" {
+	if !s.Kind.SettlesDocuments() && s.Party.Name == "" {
 		return nil, bad("payee name is required")
 	}
 	if len(s.Lines) == 0 || len(s.Lines) > MaxLines {
@@ -319,9 +319,9 @@ func NewPayment(s PaymentState, amountDecimals int) (*Payment, error) {
 			return nil, err
 		}
 		switch {
-		case s.Kind == vo.PaymentSupplier && (l.InvoiceID == nil || l.AccountID != nil):
-			return nil, bad("line %d: invoice_id is required (and account_id is not used) for a supplier payment", i+1)
-		case s.Kind != vo.PaymentSupplier && (l.AccountID == nil || l.InvoiceID != nil):
+		case s.Kind.SettlesDocuments() && (l.InvoiceID == nil || l.AccountID != nil):
+			return nil, bad("line %d: invoice_id is required (and account_id is not used) for a %s payment", i+1, s.Kind)
+		case !s.Kind.SettlesDocuments() && (l.AccountID == nil || l.InvoiceID != nil):
 			return nil, bad("line %d: account_id is required (and invoice_id is not used) for other payments", i+1)
 		case s.Kind == vo.PaymentPettyCash && (l.WhtTypeID != nil || !l.Wht.IsZero()):
 			return nil, bad("line %d: withholding tax does not apply to petty cash requests", i+1)
@@ -364,10 +364,11 @@ func (p *Payment) SetEntry(id vo.EntryID, no string) {
 	p.s.Posting.EntryID, p.s.Posting.EntryNo = &id, no
 }
 
-// Journal: Dr เจ้าหนี้ (supplier) หรือ Dr บัญชีของบรรทัด (other) / Cr เงินสด / ธนาคาร + Cr ภาษีหัก ณ ที่จ่ายค้างจ่าย
+// Journal: Dr เจ้าหนี้ (supplier) / ค่าแรงค้างจ่าย (contractor) หรือ Dr บัญชีของบรรทัด (other)
+// / Cr เงินสด / ธนาคาร + Cr ภาษีหัก ณ ที่จ่ายค้างจ่าย
 func (p *Payment) Journal(ap, whtPayable vo.GLAccountID) []services.JournalLine {
 	j := services.NewJournal()
-	if p.s.Kind == vo.PaymentSupplier {
+	if p.s.Kind.SettlesDocuments() {
 		j.Debit(ap, p.s.Totals.Amount)
 	} else {
 		for _, l := range p.s.Lines {

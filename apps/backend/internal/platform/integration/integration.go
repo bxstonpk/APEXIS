@@ -47,12 +47,26 @@ type JournalLine struct {
 	Debit       decimal.Decimal
 	Credit      decimal.Decimal
 	Description string
+	// ProjectSiteID: มิติโครงการของบรรทัด (ไม่บังคับ — ledger ตรวจว่ามีอยู่ในบริษัท)
+	ProjectSiteID *uuid.UUID
 }
 
 // PostedEntry คือผลของการลงบัญชี
 type PostedEntry struct {
 	EntryID uuid.UUID
 	EntryNo string
+}
+
+// ---------- organization ----------
+
+// ProjectSite คือโครงการ / ไซต์งานของ organization (module อื่นใช้ตรวจสถานะ / ช่วงวันที่ และแสดงชื่อ)
+type ProjectSite struct {
+	ID        uuid.UUID
+	Code      string
+	Name      string
+	Status    string // planned / active / closed
+	StartDate time.Time
+	EndDate   *time.Time
 }
 
 // ---------- inventory ----------
@@ -196,6 +210,7 @@ type OpenInvoice struct {
 	Kind        string          // ขาย: invoice | service_invoice | deposit
 	VatUndue    decimal.Decimal // ขายบริการ: ภาษีขายที่ยังไม่ถึงกำหนด
 	TaxInvoice  bool            // ขายบริการที่ออกใบกำกับภาษีแล้ว
+	WhtRate     decimal.Decimal // ค่าแรงผู้รับเหมา: อัตราภาษีหัก ณ ที่จ่ายที่แนะนำ (%) — 0 = ไม่มีคำแนะนำ
 }
 
 // PartyMerge คือคู่ค้ารหัสซ้ำ (เลขผู้เสียภาษีเดียวกัน) ที่ถูกรวมตอน migrate — From ถูกลบ, เอกสารย้ายไป To

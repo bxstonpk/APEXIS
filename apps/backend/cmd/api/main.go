@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"apexis/backend/internal/modules/finance"
+	"apexis/backend/internal/modules/hr"
 	"apexis/backend/internal/modules/identity"
 	"apexis/backend/internal/modules/inventory"
 	"apexis/backend/internal/modules/ledger"
@@ -70,6 +71,9 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	if err := pettycash.Migrate(db); err != nil {
+		return err
+	}
+	if err := hr.Migrate(db); err != nil {
 		return err
 	}
 	// ผู้ขายรหัสซ้ำ (เลขผู้เสียภาษีเดียวกัน) ถูกรวม — ใบจ่ายเงินของ finance ต้องชี้รหัสที่เก็บไว้
@@ -132,7 +136,10 @@ func run(logger *slog.Logger) error {
 	pettyCashModule := pettycash.New(db, identityModule, organizationModule, ledgerModule)
 	pettyCashModule.RegisterRoutes(mux)
 	// การเงินเป็นเจ้าของเงินเข้า-ออกทั้งหมด — ตัดยอดใบแจ้งหนี้ผ่าน public API ของ sales / purchasing, จ่ายคำขอเงินสดย่อย
-	financeModule := finance.New(db, identityModule, organizationModule, ledgerModule, salesModule, purchasingModule, pettyCashModule)
+	// บุคคล (ผู้รับเหมา): ลงงาน / ใบสรุปค่าแรง (ตั้งค้างจ่าย) — การเงินจ่ายค่าแรง (ใบจ่าย kind=contractor)
+	hrModule := hr.New(db, identityModule, organizationModule, ledgerModule)
+	hrModule.RegisterRoutes(mux)
+	financeModule := finance.New(db, identityModule, organizationModule, ledgerModule, salesModule, purchasingModule, pettyCashModule, hrModule)
 	financeModule.RegisterRoutes(mux)
 	// การผลิต (เฉพาะบริษัทประเภทผลิต): สูตร / ใบสั่งผลิต — สต็อกผ่าน inventory, ลงบัญชีผ่าน ledger (ระบบต่อเนื่อง)
 	manufacturingModule := manufacturing.New(db, identityModule, organizationModule, ledgerModule, inventoryModule)
@@ -145,6 +152,13 @@ func run(logger *slog.Logger) error {
 	organizationModule.OnCompanyCreated(financeModule.ProvisionCompany)
 	organizationModule.OnCompanyCreated(manufacturingModule.ProvisionCompany)
 	organizationModule.OnCompanyCreated(pettyCashModule.ProvisionCompany)
+	organizationModule.OnCompanyCreated(hrModule.ProvisionCompany)
+	// บริษัทที่สร้างก่อนมี module hr: เติมค่าตั้งการลงบัญชีค่าแรง + ประเภทเงินบวก / หักมาตรฐาน (ครั้งเดียว — ทำซ้ำได้)
+	if n, err := hrModule.ProvisionExisting(context.Background()); err != nil {
+		return err
+	} else if n > 0 {
+		logger.Info("hr settings provisioned for existing companies", "companies", n)
+	}
 	// สร้างปีบัญชีใหม่ -> ผ่านรายการกลับอัตโนมัติของรายการปรับปรุงที่รอปีนั้น (transaction เดียวกัน)
 	organizationModule.OnFiscalYearCreated(ledgerModule.FiscalYearCreated)
 	// ค้นหาผู้จด VAT จากกรมสรรพากร (เติมฟอร์มลูกค้า / ผู้ขาย) — ใช้ได้เมื่อจัดการลูกค้าหรือผู้ขายได้
@@ -159,12 +173,13 @@ func run(logger *slog.Logger) error {
 	financeModule.RegisterReports(reportBooks)
 	manufacturingModule.RegisterReports(reportBooks)
 	pettyCashModule.RegisterReports(reportBooks)
+	hrModule.RegisterReports(reportBooks)
 	mux.Handle("GET /api/v1/companies/{companyID}/reports", identityModule.Authenticate(reportBooks))
 
 	// รายการสิทธิ์ทั้งหมด (หน้ากำหนดบทบาทของ frontend) — แต่ละ module ลงทะเบียนของตัวเอง
 	permissionCatalog := permissions.NewCatalog()
 	for _, m := range []interface{ Permissions() []string }{
-		salesModule, purchasingModule, inventoryModule, manufacturingModule, ledgerModule, financeModule, pettyCashModule, organizationModule, identityModule,
+		salesModule, purchasingModule, inventoryModule, manufacturingModule, ledgerModule, financeModule, pettyCashModule, hrModule, organizationModule, identityModule,
 	} {
 		permissionCatalog.Register(m.Permissions()...)
 	}

@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -60,6 +61,26 @@ func (r *DimensionRepository) Missing(ctx context.Context, companyID vo.CompanyI
 		}
 	}
 	return missing, nil
+}
+
+// ProjectSites — 1 query: เฉพาะ column ที่ module อื่นใช้ (ไม่ JOIN สาขา / ศูนย์ต้นทุน)
+func (r *DimensionRepository) ProjectSites(ctx context.Context, companyID vo.CompanyID, ids []vo.ProjectSiteID) ([]dto.ProjectSite, error) {
+	type row struct {
+		ID        uuid.UUID
+		Code      string
+		Name      string
+		Status    string
+		StartDate time.Time
+		EndDate   *time.Time
+	}
+	var rows []row
+	err := database.Conn(ctx, r.db).Table("organization_project_sites").Select("id, code, name, status, start_date, end_date").
+		Where("company_id = ? AND id IN ? AND deleted_at IS NULL", uuidOf(companyID), uniqueUUIDs(ids)).Scan(&rows).Error
+	out := make([]dto.ProjectSite, len(rows))
+	for i, x := range rows {
+		out[i] = dto.ProjectSite{ID: x.ID.String(), Code: x.Code, Name: x.Name, Status: x.Status, StartDate: x.StartDate, EndDate: x.EndDate}
+	}
+	return out, err
 }
 
 func uniqueUUIDs[T ~[16]byte](in []T) []uuid.UUID {

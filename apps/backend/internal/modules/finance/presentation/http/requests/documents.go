@@ -225,9 +225,11 @@ type PaymentLine struct {
 
 // Payment: POST /payments — kind: supplier (supplier_id + lines.invoice_id) / other (payee + lines.account_id)
 // / petty_cash (petty_cash_request_id — บรรทัดมาจากคำขอของเงินสดย่อย, lines ไม่ใช้)
+// / contractor (contractor_id + lines.invoice_id = id ใบรายคนของใบสรุปค่าแรง)
 type Payment struct {
 	Kind               string        `json:"kind"`
 	SupplierID         *string       `json:"supplier_id"`
+	ContractorID       *string       `json:"contractor_id"`
 	PettyCashRequestID *string       `json:"petty_cash_request_id"`
 	Payee              *Party        `json:"payee"`
 	Date               string        `json:"date"`
@@ -239,7 +241,7 @@ type Payment struct {
 func (r Payment) ToInput() (dto.PaymentInput, error) {
 	kind, err := vo.ParsePaymentKind(r.Kind)
 	if err != nil {
-		return dto.PaymentInput{}, invalid("kind must be supplier, other or petty_cash")
+		return dto.PaymentInput{}, invalid("kind must be supplier, other, petty_cash or contractor")
 	}
 	out := dto.PaymentInput{Kind: kind, Description: r.Description}
 	if out.Date, err = date("date", r.Date); err != nil {
@@ -260,6 +262,12 @@ func (r Payment) ToInput() (dto.PaymentInput, error) {
 	}
 	if kind == vo.PaymentSupplier && out.SupplierID == nil {
 		return out, invalid("supplier_id is required for kind supplier")
+	}
+	if out.ContractorID, err = partyID("contractor_id", r.ContractorID); err != nil {
+		return out, err
+	}
+	if kind == vo.PaymentContractor && out.ContractorID == nil {
+		return out, invalid("contractor_id is required for kind contractor")
 	}
 	if out.Payee, err = r.Payee.input(); err != nil {
 		return out, err
