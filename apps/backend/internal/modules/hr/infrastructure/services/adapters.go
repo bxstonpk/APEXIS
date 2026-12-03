@@ -195,3 +195,26 @@ func (l *Ledger) Reverse(ctx context.Context, companyID vo.CompanyID, userID vo.
 	_, err := l.ledger.ReverseEntry(ctx, uuid.UUID(companyID), uuid.UUID(userID), uuid.UUID(entryID), date, description)
 	return err
 }
+
+// ---------- เงินสดย่อย (pettycash) ----------
+
+type PettyCashAccess interface {
+	IssueVoucher(ctx context.Context, companyID, userID uuid.UUID, in integration.PettyCashVoucher) (integration.IssuedDocument, error)
+	CancelVoucher(ctx context.Context, companyID, voucherID uuid.UUID) error
+}
+
+var _ ports.PettyCash = (*PettyCash)(nil)
+
+type PettyCash struct{ pc PettyCashAccess }
+
+func NewPettyCash(pc PettyCashAccess) *PettyCash { return &PettyCash{pc: pc} }
+
+func (p *PettyCash) Issue(ctx context.Context, companyID vo.CompanyID, userID vo.UserID, v ports.PettyCashVoucher) (vo.VoucherID, string, error) {
+	doc, err := p.pc.IssueVoucher(ctx, uuid.UUID(companyID), uuid.UUID(userID), integration.PettyCashVoucher{FundID: uuid.UUID(v.FundID), Date: v.Date,
+		PayeeName: v.PayeeName, PayeeTaxID: v.PayeeTaxID, AccountID: uuid.UUID(v.AccountID), Description: v.Description, Amount: v.Amount})
+	return vo.VoucherID(doc.ID), doc.DocumentNo, err
+}
+
+func (p *PettyCash) Cancel(ctx context.Context, companyID vo.CompanyID, id vo.VoucherID) error {
+	return p.pc.CancelVoucher(ctx, uuid.UUID(companyID), uuid.UUID(id))
+}

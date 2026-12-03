@@ -42,7 +42,7 @@ func (uc *PayRunUseCases) Get(ctx context.Context, in dto.ByPayRun) (dto.PayRun,
 			if err != nil {
 				return r, err
 			}
-			c, err := uc.compute(ctx, in.CompanyID, periodOf(r), r.Adjustments, dec)
+			c, err := uc.compute(ctx, in.CompanyID, periodOf(r), r.Adjustments, dec, false)
 			if err != nil {
 				return r, err
 			}
@@ -112,7 +112,7 @@ func (uc *PayRunUseCases) Update(ctx context.Context, in dto.PayRunUpdate) (dto.
 			return err
 		}
 		if len(in.Adjustments) > 0 {
-			if _, err := uc.compute(ctx, in.CompanyID, r.State().Period, r.State().Adjustments, dec); err != nil {
+			if _, err := uc.compute(ctx, in.CompanyID, r.State().Period, r.State().Adjustments, dec, false); err != nil {
 				return err
 			}
 		}
@@ -155,7 +155,7 @@ func (uc *PayRunUseCases) Approve(ctx context.Context, in dto.ByPayRun) (dto.Pay
 		if err := uc.runs.LockPeriods(ctx, in.CompanyID, []time.Time{st.Period.Start()}); err != nil {
 			return err
 		}
-		c, err := uc.compute(ctx, in.CompanyID, st.Period, st.Adjustments, dec)
+		c, err := uc.compute(ctx, in.CompanyID, st.Period, st.Adjustments, dec, true)
 		if err != nil {
 			return err
 		}
@@ -164,7 +164,13 @@ func (uc *PayRunUseCases) Approve(ctx context.Context, in dto.ByPayRun) (dto.Pay
 		if err := r.Approve(c.pays, payees, rates, posting, in.UserID, uc.now(), dec); err != nil {
 			return err
 		}
-		if lines := services.PayRunJournal(c.pays, *s.LaborAccountID, *s.PayableAccountID); len(lines) > 0 {
+		var advanceAccount vo.AccountID
+		if entities.SumTotals(c.pays).Advance.IsPositive() {
+			if advanceAccount, err = s.RequireAdvance(); err != nil {
+				return err
+			}
+		}
+		if lines := services.PayRunJournal(c.pays, *s.LaborAccountID, *s.PayableAccountID, advanceAccount); len(lines) > 0 {
 			entryID, entryNo, err := uc.ledger.Post(ctx, in.CompanyID, in.UserID, *s.JournalID, st.Period.End(),
 				"Contractor pay run "+st.DocumentNo, st.DocumentNo, lines)
 			if err != nil {
@@ -219,9 +225,10 @@ type computed struct {
 	adjTypes    map[vo.AdjustmentTypeID]entities.AdjustmentTypeState
 }
 
-// compute: ลงงาน + งานเหมาของรอบ, ผู้รับเหมา, อัตรา, ประเภทเงินบวก / หัก (query 5) -> ค่าแรงรายคนเรียงตามรหัส
-// เงินบวก / หัก: ประเภทต้องมีอยู่และใช้งานอยู่, ผู้รับเหมาต้องมีงานในรอบ
-func (uc *PayRunUseCases) compute(ctx context.Context, companyID vo.CompanyID, p vo.PayPeriod, adjustments []entities.Adjustment, dec int) (computed, error) {
+// compute: ลงงาน (เฉพาะวันทำงาน) + งานเหมาของรอบ, ผู้รับเหมา, อัตรา, ประเภทเงินบวก / หัก, เงินเบิกคงค้าง (query 6)
+// -> ค่าแรงรายคนเรียงตามรหัส; เงินบวก / หัก: ประเภทต้องมีอยู่และใช้งานอยู่, ผู้รับเหมาต้องมีงานในรอบ
+// lock: อนุมัติ = lock แถวเงินเบิก (กันยกเลิกเงินเบิกพร้อมกัน)
+func (uc *PayRunUseCases) compute(ctx context.Context, companyID vo.CompanyID, p vo.PayPeriod, adjustments []entities.Adjustment, dec int, lock bool) (computed, error) {
 	var c computed
 	work, err := uc.logs.Rows(ctx, companyID, p.Start(), p.End())
 	if err != nil {
@@ -278,7 +285,11 @@ func (uc *PayRunUseCases) compute(ctx context.Context, companyID vo.CompanyID, p
 	}
 	order := slices.Clone(ids)
 	sort.SliceStable(order, func(i, j int) bool { return c.contractors[order[i]].Code < c.contractors[order[j]].Code })
-	c.pays = services.Calculate(work, jobs, rates, rows, order, dec)
+	advances, err := uc.advances.Outstanding(ctx, companyID, ids, p.End(), lock)
+	if err != nil {
+		return c, err
+	}
+	c.pays = services.Calculate(work, jobs, rates, rows, advances, order, dec)
 	return c, nil
 }
 
@@ -311,6 +322,7 @@ func SlipView(s entities.PaySlip, types map[vo.AdjustmentTypeID]entities.Adjustm
 	out := dto.Slip{ID: s.ID.String(), Contractor: dto.Ref{ID: s.ContractorID.String(), Code: s.Payee.Code, Name: s.Payee.Name},
 		TaxType: s.Payee.TaxType, TaxID: s.Payee.TaxID, BranchNo: s.Payee.BranchNo, Address: s.Payee.Address,
 		Days: s.Days, OtHours: s.OtHours, Labor: s.Labor, Ot: s.Ot, LumpSum: s.LumpSum, Additions: s.Additions, Deductions: s.Deductions,
+		Advance: s.Advance, Advances: make([]dto.SlipAdvance, len(s.Advances)),
 		Net: s.Net, WhtRate: s.WhtRate, WhtEstimate: s.WhtEstimate, Paid: s.Paid, Outstanding: s.Outstanding(),
 		Projects: make([]dto.SlipProject, len(s.Projects)), Adjustments: make([]dto.SlipAdjustment, len(s.Adjustments)),
 		Missing: make([]dto.MissingRate, len(s.Missing))}
@@ -321,6 +333,9 @@ func SlipView(s entities.PaySlip, types map[vo.AdjustmentTypeID]entities.Adjustm
 	for i, a := range s.Adjustments {
 		t := types[a.TypeID]
 		out.Adjustments[i] = dto.SlipAdjustment{Type: dto.Ref{ID: a.TypeID.String(), Code: t.Code, Name: t.Name}, Kind: a.Kind, Amount: a.Amount, Note: a.Note}
+	}
+	for i, a := range s.Advances {
+		out.Advances[i] = dto.SlipAdvance{ID: a.AdvanceID.String(), DocumentNo: a.DocumentNo, Date: a.Date, Amount: a.Amount}
 	}
 	for i, m := range s.Missing {
 		out.Missing[i] = dto.MissingRate{Project: dto.Ref{ID: m.ProjectSiteID.String()}, Date: m.Date}

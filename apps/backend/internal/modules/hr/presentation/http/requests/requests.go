@@ -120,6 +120,7 @@ type Settings struct {
 	JournalID        *string `json:"journal_id"`
 	LaborAccountID   *string `json:"labor_account_id"`
 	PayableAccountID *string `json:"payable_account_id"`
+	AdvanceAccountID *string `json:"advance_account_id"`
 }
 
 func (r Settings) ToSettings() (entities.Settings, error) {
@@ -131,7 +132,10 @@ func (r Settings) ToSettings() (entities.Settings, error) {
 	if s.LaborAccountID, err = optionalID[vo.AccountID]("labor_account_id", r.LaborAccountID); err != nil {
 		return s, err
 	}
-	s.PayableAccountID, err = optionalID[vo.AccountID]("payable_account_id", r.PayableAccountID)
+	if s.PayableAccountID, err = optionalID[vo.AccountID]("payable_account_id", r.PayableAccountID); err != nil {
+		return s, err
+	}
+	s.AdvanceAccountID, err = optionalID[vo.AccountID]("advance_account_id", r.AdvanceAccountID)
 	return s, err
 }
 
@@ -215,33 +219,25 @@ func (r Rate) ToInput(a dto.Actor, contractorID vo.ContractorID) (dto.RateInput,
 
 // ---------- ลงงาน ----------
 
-type TimesheetEntry struct {
-	ContractorID string   `json:"contractor_id"`
-	Date         string   `json:"date"`
-	Days         *Decimal `json:"days"`
-	OtHours      *Decimal `json:"ot_hours"`
-	Note         string   `json:"note"`
+type DayEntry struct {
+	ContractorID  string   `json:"contractor_id"`
+	Kind          string   `json:"kind"`
+	ProjectSiteID *string  `json:"project_site_id"`
+	Days          *Decimal `json:"days"`
+	OtHours       *Decimal `json:"ot_hours"`
+	Note          string   `json:"note"`
 }
 
-// Timesheet: PUT /hr-timesheets — แทนที่ลงงานของโครงการในช่วง from–to ทั้งหมด (entries ว่าง = ลบทั้งช่วง)
-// days ไม่ส่ง = 1, ot_hours ไม่ส่ง = 0
-type Timesheet struct {
-	ProjectSiteID string           `json:"project_site_id"`
-	From          string           `json:"from"`
-	To            string           `json:"to"`
-	Entries       []TimesheetEntry `json:"entries"`
+// DaySheet: PUT /hr-day-sheets — แทนที่ลงงานทั้งวัน; kind: work (+ project_site_id, days 1 / 0.5 ไม่ส่ง = 1, ot_hours) / leave / absent
+type DaySheet struct {
+	Date    string     `json:"date"`
+	Entries []DayEntry `json:"entries"`
 }
 
-func (r Timesheet) ToInput(a dto.Actor) (dto.TimesheetInput, error) {
-	out := dto.TimesheetInput{Actor: a}
+func (r DaySheet) ToInput(a dto.Actor) (dto.DaySheetInput, error) {
+	out := dto.DaySheetInput{Actor: a}
 	var err error
-	if out.ProjectSiteID, err = id[vo.ProjectSiteID]("project_site_id", r.ProjectSiteID); err != nil {
-		return out, err
-	}
-	if out.From, err = date("from", r.From); err != nil {
-		return out, err
-	}
-	if out.To, err = date("to", r.To); err != nil {
+	if out.Date, err = date("date", r.Date); err != nil {
 		return out, err
 	}
 	out.Entries = make([]entities.WorkLog, len(r.Entries))
@@ -251,7 +247,14 @@ func (r Timesheet) ToInput(a dto.Actor) (dto.TimesheetInput, error) {
 		if w.ContractorID, err = id[vo.ContractorID](fmt.Sprintf("entries[%d].contractor_id", n), e.ContractorID); err != nil {
 			return out, err
 		}
-		if w.Date, err = date(fmt.Sprintf("entries[%d].date", n), e.Date); err != nil {
+		kind := e.Kind
+		if kind == "" {
+			kind = string(vo.WorkDay)
+		}
+		if w.Kind, err = vo.ParseWorkKind(kind); err != nil {
+			return out, invalid("entries[%d].kind must be work, leave or absent", n)
+		}
+		if w.ProjectSiteID, err = optionalID[vo.ProjectSiteID](fmt.Sprintf("entries[%d].project_site_id", n), e.ProjectSiteID); err != nil {
 			return out, err
 		}
 		if w.Days, err = e.Days.optional(fmt.Sprintf("entries[%d].days", n), decimal.NewFromInt(1)); err != nil {
@@ -265,27 +268,66 @@ func (r Timesheet) ToInput(a dto.Actor) (dto.TimesheetInput, error) {
 	return out, nil
 }
 
-// GET /hr-timesheets?project_site_id=&from=&to=&contractor_ids=a,b
-func ParseTimesheetQuery(v url.Values) (dto.TimesheetQuery, error) {
-	var q dto.TimesheetQuery
+// GET /hr-day-sheets?date=YYYY-MM-DD
+func ParseDay(v url.Values) (time.Time, error) { return date("date", v.Get("date")) }
+
+// GET /hr-calendar?from=&to=&project_site_id=&contractor_id= (ช่วง ≤ 31 วัน)
+func ParseCalendarQuery(v url.Values) (dto.CalendarQuery, error) {
+	q := &query{v: v}
+	out := dto.CalendarQuery{ProjectSiteID: optional[vo.ProjectSiteID](q, "project_site_id"), ContractorID: optional[vo.ContractorID](q, "contractor_id")}
+	if q.err != nil {
+		return out, q.err
+	}
 	var err error
-	if q.ProjectSiteID, err = id[vo.ProjectSiteID]("project_site_id", v.Get("project_site_id")); err != nil {
-		return q, err
+	if out.From, err = date("from", v.Get("from")); err != nil {
+		return out, err
 	}
-	if q.From, err = date("from", v.Get("from")); err != nil {
-		return q, err
+	out.To, err = date("to", v.Get("to"))
+	return out, err
+}
+
+// ---------- เงินเบิก ----------
+
+// Advance: POST /hr-advances — จ่ายจากกองทุนเงินสดย่อย fund_id ทันที
+type Advance struct {
+	ContractorID string   `json:"contractor_id"`
+	Date         string   `json:"date"`
+	Amount       *Decimal `json:"amount"`
+	FundID       string   `json:"fund_id"`
+	Note         string   `json:"note"`
+}
+
+func (r Advance) ToInput(a dto.Actor) (dto.AdvanceInput, error) {
+	out := dto.AdvanceInput{Actor: a}
+	var err error
+	d := &out.Data
+	if d.ContractorID, err = id[vo.ContractorID]("contractor_id", r.ContractorID); err != nil {
+		return out, err
 	}
-	if q.To, err = date("to", v.Get("to")); err != nil {
-		return q, err
+	if d.FundID, err = id[vo.FundID]("fund_id", r.FundID); err != nil {
+		return out, err
 	}
-	q.ContractorIDs, err = listing.ParseList(v, "contractor_ids", func(s string) (vo.ContractorID, error) {
-		c, err := vo.ParseID[vo.ContractorID](s)
-		if err != nil {
-			return c, invalid("contractor_ids must be UUIDs")
-		}
-		return c, nil
-	})
-	return q, err
+	if d.Date, err = date("date", r.Date); err != nil {
+		return out, err
+	}
+	if d.Amount, err = r.Amount.required("amount"); err != nil {
+		return out, err
+	}
+	d.Note = r.Note
+	return out, nil
+}
+
+// GET /hr-advances?q=&contractor_id=&status=&outstanding=true&from=&to=&sort=date|document_no|amount&page=&page_size=
+func ParseAdvanceFilter(v url.Values) (dto.AdvanceFilter, error) {
+	q := &query{v: v}
+	f := dto.AdvanceFilter{Search: q.search(), ContractorID: optional[vo.ContractorID](q, "contractor_id"),
+		Status: parse(q, func() ([]vo.AdvanceStatus, error) { return listing.ParseList(v, "status", vo.ParseAdvanceStatus) }),
+		Sort:   q.sort(dto.AdvanceSortKeys, dto.DefaultAdvanceSort), Page: q.page()}
+	f.From, f.To = q.dates("from", "to")
+	if raw := v.Get("outstanding"); raw != "" && q.err == nil {
+		f.Outstanding, q.err = listing.ParseBool(raw)
+	}
+	return f, q.err
 }
 
 // ---------- งานเหมา ----------

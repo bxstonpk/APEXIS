@@ -20,6 +20,7 @@ type SettingsModel struct {
 	JournalID        *uuid.UUID `gorm:"type:uuid"`
 	LaborAccountID   *uuid.UUID `gorm:"type:uuid"`
 	PayableAccountID *uuid.UUID `gorm:"type:uuid"`
+	AdvanceAccountID *uuid.UUID `gorm:"type:uuid"`
 	UpdatedAt        time.Time  `gorm:"not null"`
 }
 
@@ -64,13 +65,14 @@ type RateModel struct {
 
 func (RateModel) TableName() string { return "hr_contractor_rates" }
 
-// WorkLogModel: ลงงาน 1 คน 1 วัน (1 โครงการ — uq_hr_work_logs_day)
+// WorkLogModel: ลงงาน 1 คน 1 วัน (uq_hr_work_logs_day) — ทำงาน (มีโครงการ) / ลา / ขาด (ไม่มีโครงการ)
 type WorkLogModel struct {
 	ID            uuid.UUID        `gorm:"type:uuid;primaryKey"`
 	CompanyID     uuid.UUID        `gorm:"type:uuid;not null;uniqueIndex:uq_hr_work_logs_day,priority:1;index:idx_hr_work_logs_project,priority:1;index:idx_hr_work_logs_date,priority:1"`
 	ContractorID  uuid.UUID        `gorm:"type:uuid;not null;uniqueIndex:uq_hr_work_logs_day,priority:2"`
 	Contractor    *ContractorModel `gorm:"foreignKey:ContractorID;constraint:OnDelete:RESTRICT"`
-	ProjectSiteID uuid.UUID        `gorm:"type:uuid;not null;index:idx_hr_work_logs_project,priority:2"`
+	Kind          string           `gorm:"size:10;not null;default:'work';check:chk_hr_work_logs_kind,kind IN ('work','leave','absent')"`
+	ProjectSiteID *uuid.UUID       `gorm:"type:uuid;index:idx_hr_work_logs_project,priority:2;check:chk_hr_work_logs_project,(kind = 'work') = (project_site_id IS NOT NULL)"`
 	WorkDate      time.Time        `gorm:"type:date;not null;uniqueIndex:uq_hr_work_logs_day,priority:3;index:idx_hr_work_logs_project,priority:3;index:idx_hr_work_logs_date,priority:2"`
 	Days          decimal.Decimal  `gorm:"type:numeric(3,1);not null;check:chk_hr_work_logs_days,days IN (0.5, 1)"`
 	OtHours       decimal.Decimal  `gorm:"type:numeric(5,2);not null;default:0;check:chk_hr_work_logs_ot,ot_hours >= 0 AND ot_hours <= 24"`
@@ -135,7 +137,8 @@ type PayRunModel struct {
 	LumpSum          decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
 	Additions        decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
 	Deductions       decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
-	Net              decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:chk_hr_pay_runs_net,net = labor + ot + lump_sum + additions - deductions"`
+	Advance          decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
+	Net              decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:chk_hr_pay_runs_net_adv,net = labor + ot + lump_sum + additions - deductions - advance"`
 	CreatedBy        uuid.UUID       `gorm:"type:uuid;not null"`
 	ApprovedBy       *uuid.UUID      `gorm:"type:uuid"`
 	ApprovedAt       *time.Time
@@ -186,7 +189,8 @@ type PaySlipModel struct {
 	LumpSum      decimal.Decimal  `gorm:"type:numeric(24,6);not null"`
 	Additions    decimal.Decimal  `gorm:"type:numeric(24,6);not null"`
 	Deductions   decimal.Decimal  `gorm:"type:numeric(24,6);not null"`
-	Net          decimal.Decimal  `gorm:"type:numeric(24,6);not null;check:chk_hr_pay_slips_net,net >= 0 AND net = labor + ot + lump_sum + additions - deductions"`
+	Advance      decimal.Decimal  `gorm:"type:numeric(24,6);not null;default:0;check:chk_hr_pay_slips_advance,advance >= 0"`
+	Net          decimal.Decimal  `gorm:"type:numeric(24,6);not null;check:chk_hr_pay_slips_net_adv,net >= 0 AND net = labor + ot + lump_sum + additions - deductions - advance"`
 	WhtRate      decimal.Decimal  `gorm:"type:numeric(5,2);not null;default:0"`
 	WhtEstimate  decimal.Decimal  `gorm:"type:numeric(24,6);not null;default:0"`
 	Paid         decimal.Decimal  `gorm:"type:numeric(24,6);not null;default:0;check:chk_hr_pay_slips_paid,paid >= 0 AND paid <= net"`
@@ -223,6 +227,39 @@ type SettlementModel struct {
 
 func (SettlementModel) TableName() string { return "hr_pay_slip_settlements" }
 
+// AdvanceModel: เงินเบิกล่วงหน้า — voucher_* = ใบสำคัญจ่ายเงินสดย่อยที่ออกพร้อมกัน (pettycash, ไม่มี FK ข้าม module)
+type AdvanceModel struct {
+	ID           uuid.UUID        `gorm:"type:uuid;primaryKey"`
+	CompanyID    uuid.UUID        `gorm:"type:uuid;not null;uniqueIndex:uq_hr_advances_no,priority:1;index:idx_hr_advances_contractor,priority:1"`
+	DocumentNo   string           `gorm:"size:30;not null;uniqueIndex:uq_hr_advances_no,priority:2"`
+	ContractorID uuid.UUID        `gorm:"type:uuid;not null;index:idx_hr_advances_contractor,priority:2"`
+	Contractor   *ContractorModel `gorm:"foreignKey:ContractorID;constraint:OnDelete:RESTRICT"`
+	DocDate      time.Time        `gorm:"type:date;not null;index:idx_hr_advances_contractor,priority:3"`
+	Amount       decimal.Decimal  `gorm:"type:numeric(24,6);not null;check:chk_hr_advances_amount,amount > 0"`
+	FundID       uuid.UUID        `gorm:"type:uuid;not null"`
+	VoucherID    uuid.UUID        `gorm:"type:uuid;not null"`
+	VoucherNo    string           `gorm:"size:30;not null"`
+	Note         string           `gorm:"size:300;not null;default:''"`
+	Status       string           `gorm:"size:20;not null;check:chk_hr_advances_status,status IN ('active','cancelled')"`
+	CreatedBy    uuid.UUID        `gorm:"type:uuid;not null"`
+	CreatedAt    time.Time        `gorm:"not null"`
+	CancelledAt  *time.Time
+}
+
+func (AdvanceModel) TableName() string { return "hr_advances" }
+
+// AdvanceDeductionModel: ยอดเงินเบิกที่หักในใบสรุปค่าแรงที่อนุมัติ (ยกเลิกใบสรุปค่าแรง = ลบแถว)
+type AdvanceDeductionModel struct {
+	PayRunID  uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	PayRun    *PayRunModel    `gorm:"foreignKey:PayRunID;constraint:OnDelete:CASCADE"`
+	AdvanceID uuid.UUID       `gorm:"type:uuid;primaryKey;index"`
+	Advance   *AdvanceModel   `gorm:"foreignKey:AdvanceID;constraint:OnDelete:RESTRICT"`
+	SlipID    uuid.UUID       `gorm:"type:uuid;not null;index"`
+	Amount    decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_hr_advance_deductions_amount,amount > 0"`
+}
+
+func (AdvanceDeductionModel) TableName() string { return "hr_advance_deductions" }
+
 type SequenceModel struct {
 	CompanyID uuid.UUID `gorm:"type:uuid;primaryKey"`
 	DocType   string    `gorm:"size:50;primaryKey"`
@@ -233,7 +270,27 @@ type SequenceModel struct {
 func (SequenceModel) TableName() string { return "hr_number_sequences" }
 
 // AutoMigrate สร้าง / อัปเดตตารางของ hr (เรียงตาม FK) — production แนะนำ versioned migration
+//
+// ลงงานเพิ่มลา / ขาด: project_site_id เป็น NULL ได้ (ลา / ขาด) — ตารางเดิมต้องปลด NOT NULL เอง
 func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(&SettingsModel{}, &ContractorModel{}, &RateModel{}, &WorkLogModel{}, &JobModel{}, &AdjustmentTypeModel{},
-		&PayRunModel{}, &PayRunAdjustmentModel{}, &PaySlipModel{}, &PaySlipProjectModel{}, &SettlementModel{}, &SequenceModel{})
+	if m := db.Migrator(); m.HasTable(&WorkLogModel{}) && !m.HasColumn(&WorkLogModel{}, "kind") {
+		if err := db.Exec("ALTER TABLE hr_work_logs ALTER COLUMN project_site_id DROP NOT NULL").Error; err != nil {
+			return err
+		}
+	}
+	if err := db.AutoMigrate(&SettingsModel{}, &ContractorModel{}, &RateModel{}, &WorkLogModel{}, &JobModel{}, &AdjustmentTypeModel{},
+		&PayRunModel{}, &PayRunAdjustmentModel{}, &PaySlipModel{}, &PaySlipProjectModel{}, &SettlementModel{}, &AdvanceModel{},
+		&AdvanceDeductionModel{}, &SequenceModel{}); err != nil {
+		return err
+	}
+	// CHECK สูตรยอดสุทธิเดิม (ก่อนมีเงินเบิก) — ตัวใหม่ชื่อ *_net_adv; AutoMigrate ไม่ลบตัวเดิมให้
+	for _, q := range []string{
+		"ALTER TABLE hr_pay_runs DROP CONSTRAINT IF EXISTS chk_hr_pay_runs_net",
+		"ALTER TABLE hr_pay_slips DROP CONSTRAINT IF EXISTS chk_hr_pay_slips_net",
+	} {
+		if err := db.Exec(q).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

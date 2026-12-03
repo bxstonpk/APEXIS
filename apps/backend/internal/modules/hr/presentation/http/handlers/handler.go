@@ -72,6 +72,7 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	{Err: domain.ErrAdjustmentTypeNotFound, Status: notFound},
 	{Err: domain.ErrPayRunNotFound, Status: notFound},
 	{Err: domain.ErrPaySlipNotFound, Status: notFound},
+	{Err: domain.ErrAdvanceNotFound, Status: notFound},
 	{Err: domain.ErrCodeExists, Status: conflict},
 	{Err: domain.ErrTaxIDExists, Status: conflict},
 	{Err: domain.ErrRateExists, Status: conflict},
@@ -103,6 +104,7 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	{Err: domain.ErrSettingsMissing, Status: rejected},
 	{Err: domain.ErrAccountInvalid, Status: rejected},
 	{Err: domain.ErrJournalInvalid, Status: rejected},
+	{Err: domain.ErrAdvanceDeducted, Status: rejected},
 	{Err: integration.ErrRejected, Status: rejected},
 }, requests.ErrValidation, domain.ErrInvalidAmount, domain.ErrInvalidEntry, domain.ErrContractorNotFound, domain.ErrAdjustmentTypeNotFound,
 	domain.ErrPaySlipNotFound, domain.ErrOtherProjectSameDay, domain.ErrDuplicateContractorIn, domain.ErrContractorInactive,
@@ -310,20 +312,20 @@ func (h *Handler) DeleteRate(w http.ResponseWriter, r *http.Request) {
 
 // ---------- ลงงาน ----------
 
-func (h *Handler) GetTimesheet(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) GetDay(w http.ResponseWriter, r *http.Request) {
 	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
-		q, err := requests.ParseTimesheetQuery(r.URL.Query())
+		d, err := requests.ParseDay(r.URL.Query())
 		if err != nil {
 			return nil, err
 		}
-		t, err := h.uc.Timesheets.Get(r.Context(), a, q)
-		return one(responses.FromTimesheet(t), err)
+		out, err := h.uc.Timesheets.Day(r.Context(), a, d)
+		return one(responses.FromDaySheet(out), err)
 	})
 }
 
-func (h *Handler) SaveTimesheet(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) SaveDay(w http.ResponseWriter, r *http.Request) {
 	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
-		req, err := decode[requests.Timesheet](w, r)
+		req, err := decode[requests.DaySheet](w, r)
 		if err != nil {
 			return nil, err
 		}
@@ -331,8 +333,69 @@ func (h *Handler) SaveTimesheet(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		t, err := h.uc.Timesheets.Save(r.Context(), in)
-		return one(responses.FromTimesheet(t), err)
+		out, err := h.uc.Timesheets.SaveDay(r.Context(), in)
+		return one(responses.FromDaySheet(out), err)
+	})
+}
+
+func (h *Handler) Calendar(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+		q, err := requests.ParseCalendarQuery(r.URL.Query())
+		if err != nil {
+			return nil, err
+		}
+		out, err := h.uc.Timesheets.Calendar(r.Context(), a, q)
+		return one(responses.FromCalendar(out), err)
+	})
+}
+
+// ---------- เงินเบิก ----------
+
+func (h *Handler) ListAdvances(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+		f, err := requests.ParseAdvanceFilter(r.URL.Query())
+		if err != nil {
+			return nil, err
+		}
+		res, err := h.uc.Advances.List(r.Context(), a, f)
+		return many(res, err, responses.FromAdvance)
+	})
+}
+
+func (h *Handler) GetAdvance(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+		id, err := pathID[vo.AdvanceID](r, "advanceID")
+		if err != nil {
+			return nil, err
+		}
+		out, err := h.uc.Advances.Get(r.Context(), a, id)
+		return one(responses.FromAdvance(out), err)
+	})
+}
+
+func (h *Handler) CreateAdvance(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusCreated, func(a dto.Actor) (any, error) {
+		req, err := decode[requests.Advance](w, r)
+		if err != nil {
+			return nil, err
+		}
+		in, err := req.ToInput(a)
+		if err != nil {
+			return nil, err
+		}
+		out, err := h.uc.Advances.Create(r.Context(), in)
+		return one(responses.FromAdvance(out), err)
+	})
+}
+
+func (h *Handler) CancelAdvance(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+		id, err := pathID[vo.AdvanceID](r, "advanceID")
+		if err != nil {
+			return nil, err
+		}
+		out, err := h.uc.Advances.Cancel(r.Context(), a, id)
+		return one(responses.FromAdvance(out), err)
 	})
 }
 

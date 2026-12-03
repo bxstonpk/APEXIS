@@ -43,12 +43,17 @@ func (r *ReportRepository) Attendance(ctx context.Context, companyID vo.CompanyI
 	type row struct {
 		ContractorID  uuid.UUID
 		Code, Name    string
-		ProjectSiteID uuid.UUID
+		ProjectSiteID *uuid.UUID
 		WorkDays      int
+		Leave, Absent int
 		Days, OtHours decimal.Decimal
 	}
+	// วันทำงานแยกโครงการ; ลา / ขาดไม่มีโครงการ (แถวของคนนั้นที่ project_site_id = NULL)
 	q := database.Conn(ctx, r.db).Table("hr_work_logs AS w").
-		Select("w.contractor_id, c.code, c.name, w.project_site_id, COUNT(*) AS work_days, SUM(w.days) AS days, SUM(w.ot_hours) AS ot_hours").
+		Select(`w.contractor_id, c.code, c.name, w.project_site_id,
+			COUNT(*) FILTER (WHERE w.kind = 'work') AS work_days, COUNT(*) FILTER (WHERE w.kind = 'leave') AS leave,
+			COUNT(*) FILTER (WHERE w.kind = 'absent') AS absent,
+			COALESCE(SUM(w.days) FILTER (WHERE w.kind = 'work'), 0) AS days, SUM(w.ot_hours) AS ot_hours`).
 		Joins("JOIN hr_contractors c ON c.id = w.contractor_id").
 		Where("w.company_id = ? AND w.work_date BETWEEN ? AND ?", uuidOf(companyID), f.From, f.To)
 	if f.ProjectSiteID != nil {
@@ -58,11 +63,14 @@ func (r *ReportRepository) Attendance(ctx context.Context, companyID vo.CompanyI
 		q = q.Where("w.contractor_id = ?", uuidOf(*f.ContractorID))
 	}
 	var rows []row
-	err := q.Group("w.contractor_id, c.code, c.name, w.project_site_id").Order("c.code, w.project_site_id").Scan(&rows).Error
+	err := q.Group("w.contractor_id, c.code, c.name, w.project_site_id").Order("c.code, w.project_site_id NULLS LAST").Scan(&rows).Error
 	out := make([]dto.AttendanceRow, len(rows))
 	for i, x := range rows {
 		out[i] = dto.AttendanceRow{Contractor: dto.Ref{ID: x.ContractorID.String(), Code: x.Code, Name: x.Name},
-			Project: dto.Ref{ID: x.ProjectSiteID.String()}, WorkDays: x.WorkDays, Days: x.Days, OtHours: x.OtHours}
+			WorkDays: x.WorkDays, Leave: x.Leave, Absent: x.Absent, Days: x.Days, OtHours: x.OtHours}
+		if x.ProjectSiteID != nil {
+			out[i].Project = dto.Ref{ID: x.ProjectSiteID.String()}
+		}
 	}
 	return out, err
 }
@@ -96,11 +104,12 @@ func (r *ReportRepository) ContractorSummary(ctx context.Context, companyID vo.C
 		Code, Name, TaxType, TaxID                       string
 		Slips                                            int
 		Days, OtHours, Gross, Additions, Deductions, Net decimal.Decimal
+		Advance                                          decimal.Decimal
 		WhtEstimate, Paid                                decimal.Decimal
 	}
 	q := r.approvedSlips(ctx, companyID, f).Select(`s.contractor_id, c.code, c.name, c.tax_type, c.tax_id, COUNT(*) AS slips,
 		SUM(s.days) AS days, SUM(s.ot_hours) AS ot_hours, SUM(s.labor + s.ot + s.lump_sum) AS gross, SUM(s.additions) AS additions,
-		SUM(s.deductions) AS deductions, SUM(s.net) AS net, SUM(s.wht_estimate) AS wht_estimate, SUM(s.paid) AS paid`)
+		SUM(s.deductions) AS deductions, SUM(s.advance) AS advance, SUM(s.net) AS net, SUM(s.wht_estimate) AS wht_estimate, SUM(s.paid) AS paid`)
 	if f.ProjectSiteID != nil {
 		q = q.Where("EXISTS (SELECT 1 FROM hr_pay_slip_projects p WHERE p.slip_id = s.id AND p.project_site_id = ?)", uuidOf(*f.ProjectSiteID))
 	}
@@ -110,7 +119,7 @@ func (r *ReportRepository) ContractorSummary(ctx context.Context, companyID vo.C
 	for i, x := range rows {
 		out[i] = dto.ContractorSummaryRow{Contractor: dto.Ref{ID: x.ContractorID.String(), Code: x.Code, Name: x.Name},
 			TaxType: vo.TaxType(x.TaxType), TaxID: x.TaxID, Slips: x.Slips, Days: x.Days, OtHours: x.OtHours, Gross: x.Gross,
-			Additions: x.Additions, Deductions: x.Deductions, Net: x.Net, WhtEstimate: x.WhtEstimate, Paid: x.Paid, Outstanding: x.Net.Sub(x.Paid)}
+			Additions: x.Additions, Deductions: x.Deductions, Advance: x.Advance, Net: x.Net, WhtEstimate: x.WhtEstimate, Paid: x.Paid, Outstanding: x.Net.Sub(x.Paid)}
 	}
 	return out, err
 }

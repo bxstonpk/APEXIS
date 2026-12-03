@@ -32,6 +32,9 @@ type (
 	AdjustmentTypeID uuid.UUID
 	PayRunID         uuid.UUID
 	PaySlipID        uuid.UUID
+	AdvanceID        uuid.UUID
+	FundID           uuid.UUID // กองทุนเงินสดย่อย (pettycash)
+	VoucherID        uuid.UUID // ใบสำคัญจ่ายเงินสดย่อย (pettycash)
 )
 
 type anyID interface{ ~[16]byte }
@@ -57,6 +60,8 @@ func (id ContractorID) String() string     { return IDString(id) }
 func (id AdjustmentTypeID) String() string { return IDString(id) }
 func (id PayRunID) String() string         { return IDString(id) }
 func (id PaySlipID) String() string        { return IDString(id) }
+func (id AdvanceID) String() string        { return IDString(id) }
+func (id FundID) String() string           { return IDString(id) }
 
 // ---------- ข้อความ ----------
 
@@ -155,6 +160,35 @@ func ParseTaxType(raw string) (TaxType, error) {
 	return parseEnum(raw, TaxTypes, domain.ErrInvalidKind)
 }
 
+// WorkKind: work = ทำงาน (ระบุโครงการ, 1 / ½ วัน), leave = ลา (แจ้งหยุด), absent = ขาด — ลา / ขาดไม่ได้ค่าแรง
+type WorkKind string
+
+const (
+	WorkDay    WorkKind = "work"
+	WorkLeave  WorkKind = "leave"
+	WorkAbsent WorkKind = "absent"
+)
+
+var WorkKinds = []WorkKind{WorkDay, WorkLeave, WorkAbsent}
+
+func ParseWorkKind(raw string) (WorkKind, error) {
+	return parseEnum(raw, WorkKinds, domain.ErrInvalidKind)
+}
+
+// AdvanceStatus: active = ใช้อยู่ (หักคืนตอนสรุปรอบ), cancelled = ยกเลิก (ยกเลิกใบสำคัญจ่ายเงินสดย่อยด้วย)
+type AdvanceStatus string
+
+const (
+	AdvanceActive    AdvanceStatus = "active"
+	AdvanceCancelled AdvanceStatus = "cancelled"
+)
+
+var AdvanceStatuses = []AdvanceStatus{AdvanceActive, AdvanceCancelled}
+
+func ParseAdvanceStatus(raw string) (AdvanceStatus, error) {
+	return parseEnum(raw, AdvanceStatuses, domain.ErrInvalidStatus)
+}
+
 // AdjustmentKind: addition = เงินบวก (Dr บัญชีของประเภท), deduction = เงินหัก (Cr บัญชีของประเภท)
 type AdjustmentKind string
 
@@ -243,11 +277,23 @@ func CheckRange(from, to time.Time) error {
 
 type DocType string
 
-const DocPayRun DocType = "hr.pay_run"
+const (
+	DocPayRun  DocType = "hr.pay_run"
+	DocAdvance DocType = "hr.advance"
+)
 
-var DocTypes = []DocType{DocPayRun}
+var DocTypes = []DocType{DocPayRun, DocAdvance}
 
-func (t DocType) Prefix() string { return "WG" }
+func (t DocType) Prefix() string {
+	if t == DocAdvance {
+		return "ADV"
+	}
+	return "WG"
+}
+
 func (t DocType) Name() string {
+	if t == DocAdvance {
+		return "ใบเบิกเงินล่วงหน้าผู้รับเหมา"
+	}
 	return "ใบสรุปค่าแรงผู้รับเหมา"
 }

@@ -53,6 +53,23 @@ type Organization interface {
 	Projects(ctx context.Context, companyID vo.CompanyID, ids []vo.ProjectSiteID) (map[vo.ProjectSiteID]Project, error)
 }
 
+// PettyCash: ออก / ยกเลิกใบสำคัญจ่ายเงินสดย่อยของเงินเบิก (อนุมัติทันที, เข้าร่วม transaction ของ use case)
+// กฎของเงินสดย่อย (กองทุนปิด / เงินไม่พอ / อยู่ในคำขอเบิกชดเชยแล้ว) คืนเป็น integration.ErrRejected
+type PettyCash interface {
+	Issue(ctx context.Context, companyID vo.CompanyID, userID vo.UserID, v PettyCashVoucher) (vo.VoucherID, string, error)
+	Cancel(ctx context.Context, companyID vo.CompanyID, id vo.VoucherID) error
+}
+
+type PettyCashVoucher struct {
+	FundID      vo.FundID
+	Date        time.Time
+	PayeeName   string
+	PayeeTaxID  string
+	AccountID   vo.AccountID
+	Description string
+	Amount      vo.Money
+}
+
 // Ref คือรหัส / ชื่อของบัญชี / สมุดรายวัน
 type Ref struct {
 	Code string

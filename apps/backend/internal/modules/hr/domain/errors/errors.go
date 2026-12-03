@@ -30,6 +30,7 @@ var (
 	ErrAdjustmentTypeNotFound = errors.New("adjustment type not found") // detailed
 	ErrPayRunNotFound         = errors.New("pay run not found")
 	ErrPaySlipNotFound        = errors.New("pay slip not found") // detailed
+	ErrAdvanceNotFound        = errors.New("advance not found")
 )
 
 // ขัดแย้งกับข้อมูลที่มีอยู่ (409)
@@ -69,6 +70,7 @@ var (
 	ErrSettingsMissing        = errors.New("hr settings are incomplete")               // detailed
 	ErrAccountInvalid         = errors.New("account is not a postable active account") // detailed
 	ErrJournalInvalid         = errors.New("journal is not usable")
+	ErrAdvanceDeducted        = errors.New("advance has been deducted in a pay run; cancel the pay run first")
 )
 
 var ErrForbidden = errors.New("permission denied")
@@ -77,6 +79,7 @@ var all = []error{
 	ErrInvalidID, ErrInvalidCode, ErrInvalidName, ErrInvalidText, ErrInvalidStatus, ErrInvalidKind, ErrInvalidDate,
 	ErrInvalidTaxID, ErrInvalidBranch, ErrInvalidAmount, ErrInvalidEntry, ErrInvalidPeriod, ErrInvalidRange, ErrInvalidWhtRate,
 	ErrContractorNotFound, ErrRateNotFound, ErrJobNotFound, ErrAdjustmentTypeNotFound, ErrPayRunNotFound, ErrPaySlipNotFound,
+	ErrAdvanceNotFound, ErrAdvanceDeducted,
 	ErrCodeExists, ErrTaxIDExists, ErrRateExists, ErrOtherProjectSameDay, ErrPayRunExists, ErrDocumentNoUsed,
 	ErrAdjustmentTypeInUse, ErrDuplicateContractorIn,
 	ErrCompanyInactive, ErrContractorInactive, ErrProjectNotFound, ErrProjectNotActive, ErrDateOutsideProject, ErrPeriodLocked,

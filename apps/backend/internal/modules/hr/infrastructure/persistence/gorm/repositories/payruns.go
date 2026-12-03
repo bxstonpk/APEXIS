@@ -87,7 +87,7 @@ func (r *PayRunRepository) SaveApproval(ctx context.Context, x *entities.PayRun)
 	if err := tx.Model(&models.PayRunModel{}).Where("id = ?", m.ID).Updates(map[string]any{
 		"status": m.Status, "journal_id": m.JournalID, "labor_account_id": m.LaborAccountID, "payable_account_id": m.PayableAccountID,
 		"entry_id": m.EntryID, "entry_no": m.EntryNo, "days": m.Days, "ot_hours": m.OtHours, "labor": m.Labor, "ot": m.Ot,
-		"lump_sum": m.LumpSum, "additions": m.Additions, "deductions": m.Deductions, "net": m.Net,
+		"lump_sum": m.LumpSum, "additions": m.Additions, "deductions": m.Deductions, "advance": m.Advance, "net": m.Net,
 		"approved_by": m.ApprovedBy, "approved_at": m.ApprovedAt, "updated_at": time.Now().UTC(),
 	}).Error; err != nil {
 		return err
@@ -95,11 +95,15 @@ func (r *PayRunRepository) SaveApproval(ctx context.Context, x *entities.PayRun)
 	s := x.State()
 	var slips []models.PaySlipModel
 	var projects []models.PaySlipProjectModel
+	var advances []models.AdvanceDeductionModel
 	for i, sl := range s.Slips {
+		for _, a := range sl.Advances {
+			advances = append(advances, models.AdvanceDeductionModel{PayRunID: m.ID, AdvanceID: uuidOf(a.AdvanceID), SlipID: uuidOf(sl.ID), Amount: a.Amount})
+		}
 		slips = append(slips, models.PaySlipModel{ID: uuidOf(sl.ID), PayRunID: m.ID, CompanyID: m.CompanyID, ContractorID: uuidOf(sl.ContractorID),
 			LineNo: i + 1, PayeeCode: sl.Payee.Code, PayeeName: sl.Payee.Name, TaxType: string(sl.Payee.TaxType), TaxID: sl.Payee.TaxID,
 			BranchNo: sl.Payee.BranchNo, Address: sl.Payee.Address, Days: sl.Days, OtHours: sl.OtHours, Labor: sl.Labor, Ot: sl.Ot,
-			LumpSum: sl.LumpSum, Additions: sl.Additions, Deductions: sl.Deductions, Net: sl.Net, WhtRate: sl.WhtRate,
+			LumpSum: sl.LumpSum, Additions: sl.Additions, Deductions: sl.Deductions, Advance: sl.Advance, Net: sl.Net, WhtRate: sl.WhtRate,
 			WhtEstimate: sl.WhtEstimate, Paid: sl.Paid})
 		for j, p := range sl.Projects {
 			projects = append(projects, models.PaySlipProjectModel{SlipID: uuidOf(sl.ID), ProjectSiteID: uuidOf(p.ProjectSiteID), LineNo: j + 1,
@@ -117,15 +121,31 @@ func (r *PayRunRepository) SaveApproval(ctx context.Context, x *entities.PayRun)
 		}
 	}
 	if len(projects) > 0 {
-		return tx.CreateInBatches(projects, 500).Error
+		if err := tx.CreateInBatches(projects, 500).Error; err != nil {
+			return err
+		}
+	}
+	if len(advances) > 0 {
+		return tx.CreateInBatches(advances, 500).Error
 	}
 	return nil
 }
 
+// SaveStatus — ยกเลิก: คืนยอดเงินเบิกที่หักในใบนี้ (ลบแถวหัก) ใน transaction เดียวกัน
 func (r *PayRunRepository) SaveStatus(ctx context.Context, x *entities.PayRun) error {
+	tx, err := database.TxConn(ctx)
+	if err != nil {
+		return err
+	}
 	m := gp.PayRunToModel(x)
-	return database.Conn(ctx, r.db).Model(&models.PayRunModel{}).Where("id = ?", m.ID).Updates(map[string]any{
-		"status": m.Status, "cancelled_by": m.CancelledBy, "cancelled_at": m.CancelledAt, "updated_at": time.Now().UTC()}).Error
+	if err := tx.Model(&models.PayRunModel{}).Where("id = ?", m.ID).Updates(map[string]any{
+		"status": m.Status, "cancelled_by": m.CancelledBy, "cancelled_at": m.CancelledAt, "updated_at": time.Now().UTC()}).Error; err != nil {
+		return err
+	}
+	if m.Status == string(vo.PayRunCancelled) {
+		return tx.Where("pay_run_id = ?", m.ID).Delete(&models.AdvanceDeductionModel{}).Error
+	}
+	return nil
 }
 
 // FindForUpdate — query 3: หัว (FOR UPDATE) + เงินบวก-หัก + ยอดจ่ายของใบรายคน
@@ -164,7 +184,7 @@ func (r *PayRunRepository) Get(ctx context.Context, companyID vo.CompanyID, id v
 	out := dto.PayRun{ID: m.ID.String(), DocumentNo: m.DocumentNo, PeriodStart: dateOnly(m.PeriodStart), PeriodEnd: dateOnly(m.PeriodEnd),
 		Description: m.Description, Status: vo.PayRunStatus(m.Status), Paid: decimal.Zero,
 		Totals: entities.Totals{Days: m.Days, OtHours: m.OtHours, Labor: m.Labor, Ot: m.Ot, LumpSum: m.LumpSum, Additions: m.Additions,
-			Deductions: m.Deductions, Net: m.Net},
+			Deductions: m.Deductions, Advance: m.Advance, Net: m.Net},
 		CreatedBy: dto.Ref{ID: m.CreatedBy.String()}, CreatedAt: m.CreatedAt, ApprovedAt: m.ApprovedAt, CancelledAt: m.CancelledAt}
 	if m.ApprovedBy != nil {
 		out.ApprovedBy = &dto.Ref{ID: m.ApprovedBy.String()}
@@ -206,13 +226,31 @@ func (r *PayRunRepository) Get(ctx context.Context, companyID vo.CompanyID, id v
 			return out, err
 		}
 	}
+	var advances []struct {
+		SlipID, AdvanceID uuid.UUID
+		DocumentNo        string
+		DocDate           time.Time
+		Amount            decimal.Decimal
+	}
+	if len(slips) > 0 {
+		if err := conn.Table("hr_advance_deductions AS d").Select("d.slip_id, d.advance_id, a.document_no, a.doc_date, d.amount").
+			Joins("JOIN hr_advances a ON a.id = d.advance_id").Where("d.pay_run_id = ?", m.ID).Order("a.doc_date, a.document_no").
+			Scan(&advances).Error; err != nil {
+			return out, err
+		}
+	}
 	out.Slips = make([]dto.Slip, len(slips))
 	for i, s := range slips {
 		sl := dto.Slip{ID: s.ID.String(), Contractor: dto.Ref{ID: s.ContractorID.String(), Code: s.PayeeCode, Name: s.PayeeName},
 			TaxType: vo.TaxType(s.TaxType), TaxID: s.TaxID, BranchNo: s.BranchNo, Address: s.Address, Days: s.Days, OtHours: s.OtHours,
-			Labor: s.Labor, Ot: s.Ot, LumpSum: s.LumpSum, Additions: s.Additions, Deductions: s.Deductions, Net: s.Net, WhtRate: s.WhtRate,
+			Labor: s.Labor, Ot: s.Ot, LumpSum: s.LumpSum, Additions: s.Additions, Deductions: s.Deductions, Advance: s.Advance, Net: s.Net, WhtRate: s.WhtRate,
 			WhtEstimate: s.WhtEstimate, Paid: s.Paid, Outstanding: s.Net.Sub(s.Paid), Projects: []dto.SlipProject{}, Adjustments: []dto.SlipAdjustment{},
-			Missing: []dto.MissingRate{}}
+			Missing: []dto.MissingRate{}, Advances: []dto.SlipAdvance{}}
+		for _, a := range advances {
+			if a.SlipID == s.ID {
+				sl.Advances = append(sl.Advances, dto.SlipAdvance{ID: a.AdvanceID.String(), DocumentNo: a.DocumentNo, Date: dateOnly(a.DocDate), Amount: a.Amount})
+			}
+		}
 		for _, p := range projects {
 			if p.SlipID == s.ID {
 				total := p.Labor.Add(p.Ot).Add(p.LumpSum)

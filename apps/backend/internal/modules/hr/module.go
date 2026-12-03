@@ -40,6 +40,7 @@ type Identity interface {
 type (
 	Organization = services.OrganizationAccess
 	Ledger       = services.LedgerAccess
+	PettyCash    = services.PettyCashAccess
 )
 
 type Module struct {
@@ -48,7 +49,8 @@ type Module struct {
 	handler  *handlers.Handler
 }
 
-func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger) *Module {
+// New: pettyCash = ออกใบสำคัญจ่ายเงินสดย่อยของเงินเบิกล่วงหน้า
+func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, pettyCash PettyCash) *Module {
 	org.RegisterDocumentTypes(DocumentTypes()...)
 	idAdapter := services.NewIdentity(identity)
 	uc := usecases.New(usecases.Deps{
@@ -65,6 +67,8 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger) *Modul
 		AdjustmentTypes: gormrepo.NewAdjustmentTypeRepository(db),
 		PayRuns:         gormrepo.NewPayRunRepository(db),
 		Slips:           gormrepo.NewSlipRepository(db),
+		Advances:        gormrepo.NewAdvanceRepository(db),
+		PettyCash:       services.NewPettyCash(pettyCash),
 		Sequence:        gormrepo.NewSequenceRepository(),
 		Reports:         gormrepo.NewReportRepository(db),
 	})

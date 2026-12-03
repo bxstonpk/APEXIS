@@ -67,7 +67,7 @@ func TestCalculateAndJournal(t *testing.T) {
 		{ContractorID: somchai, Kind: vo.Deduction, AccountID: advance, Amount: d("500")},
 		{ContractorID: nobody, Kind: vo.Addition, AccountID: travel, Amount: d("999")}, // ไม่มีงาน -> ไม่นับ
 	}
-	pays := services.Calculate(work, jobs, rates, adj, []vo.ContractorID{somsri, somchai}, 2)
+	pays := services.Calculate(work, jobs, rates, adj, nil, []vo.ContractorID{somsri, somchai}, 2)
 	if len(pays) != 2 || pays[0].ContractorID != somsri || pays[1].ContractorID != somchai {
 		t.Fatalf("order = %+v", pays)
 	}
@@ -85,7 +85,7 @@ func TestCalculateAndJournal(t *testing.T) {
 	}
 
 	labor, payable := vo.AccountID(uuid.New()), vo.AccountID(uuid.New())
-	lines := services.PayRunJournal(pays, labor, payable)
+	lines := services.PayRunJournal(pays, labor, payable, vo.AccountID(uuid.New()))
 	dr, cr := decimal.Zero, decimal.Zero
 	byProject := map[vo.ProjectSiteID]decimal.Decimal{}
 	for _, l := range lines {
@@ -119,5 +119,31 @@ func TestPayPeriods(t *testing.T) {
 	}
 	if err := vo.CheckRange(day("2026-12-01"), day("2027-01-01")); err == nil {
 		t.Fatal("32 days accepted")
+	}
+}
+
+// เงินเบิก: หักตามลำดับวันเบิก ไม่เกินสุทธิ — ส่วนที่เหลือยกไปรอบหน้า; บัญชี Cr เงินทดรองจ่าย
+func TestAdvanceDeduction(t *testing.T) {
+	a := vo.ProjectSiteID(uuid.New())
+	c := vo.ContractorID(uuid.New())
+	rates := []services.RateRow{{ContractorID: c, EffectiveFrom: day("2026-01-01"), DailyRate: d("500")}}
+	work := []services.WorkRow{
+		{ContractorID: c, ProjectSiteID: a, Date: day("2026-12-01"), Days: d("1"), OtHours: d("0")},
+		{ContractorID: c, ProjectSiteID: a, Date: day("2026-12-02"), Days: d("1"), OtHours: d("0")},
+	}
+	a1, a2 := vo.AdvanceID(uuid.New()), vo.AdvanceID(uuid.New())
+	advances := []services.AdvanceRow{
+		{ContractorID: c, AdvanceID: a1, Date: day("2026-12-01"), Outstanding: d("600")},
+		{ContractorID: c, AdvanceID: a2, Date: day("2026-12-05"), Outstanding: d("700")},
+	}
+	pays := services.Calculate(work, nil, rates, nil, advances, nil, 2)
+	p := pays[0]
+	if !p.Advance.Equal(d("1000")) || !p.Net.IsZero() || len(p.Advances) != 2 || !p.Advances[1].Amount.Equal(d("400")) {
+		t.Fatalf("pay = %+v", p)
+	}
+	adv := vo.AccountID(uuid.New())
+	lines := services.PayRunJournal(pays, vo.AccountID(uuid.New()), vo.AccountID(uuid.New()), adv)
+	if len(lines) != 2 || lines[1].AccountID != adv || !lines[1].Credit.Equal(d("1000")) {
+		t.Fatalf("journal = %+v", lines)
 	}
 }

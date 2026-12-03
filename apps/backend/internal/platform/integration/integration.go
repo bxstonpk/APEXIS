@@ -57,6 +57,26 @@ type PostedEntry struct {
 	EntryNo string
 }
 
+// ---------- เงินสดย่อย (pettycash) ----------
+
+// PettyCashVoucher: ใบสำคัญจ่ายที่ module อื่นออกจากกองทุน (อนุมัติทันที) เช่นเงินเบิกล่วงหน้าของผู้รับเหมา (hr)
+// บรรทัดเดียว ไม่มี VAT: Dr AccountID / เงินออกจากกองทุน (การเงินชดเชยกองทุนภายหลังตามปกติ)
+type PettyCashVoucher struct {
+	FundID      uuid.UUID
+	Date        time.Time
+	PayeeName   string
+	PayeeTaxID  string
+	AccountID   uuid.UUID
+	Description string
+	Amount      decimal.Decimal
+}
+
+// IssuedDocument คือเอกสารที่ module ปลายทางออกให้
+type IssuedDocument struct {
+	ID         uuid.UUID
+	DocumentNo string
+}
+
 // ---------- organization ----------
 
 // ProjectSite คือโครงการ / ไซต์งานของ organization (module อื่นใช้ตรวจสถานะ / ช่วงวันที่ และแสดงชื่อ)

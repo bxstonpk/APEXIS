@@ -8,6 +8,8 @@ const (
 	PermContractorManage Permission = "hr.contractor:manage" // ผู้รับเหมา + อัตราค่าจ้าง
 	PermTimesheetRead    Permission = "hr.timesheet:read"
 	PermTimesheetManage  Permission = "hr.timesheet:manage" // ลงงานรายวัน + งานเหมา
+	PermAdvanceRead      Permission = "hr.advance:read"
+	PermAdvanceManage    Permission = "hr.advance:manage" // บันทึก / ยกเลิกเงินเบิก (จ่ายจากเงินสดย่อยทันที)
 	PermPayRunRead       Permission = "hr.pay_run:read"
 	PermPayRunManage     Permission = "hr.pay_run:manage"  // สร้าง / แก้ / ยกเลิกร่าง
 	PermPayRunApprove    Permission = "hr.pay_run:approve" // อนุมัติ / ยกเลิกที่อนุมัติแล้ว
@@ -22,6 +24,7 @@ func (p Permission) String() string { return string(p) }
 var AllPermissions = []Permission{
 	PermContractorRead, PermContractorManage,
 	PermTimesheetRead, PermTimesheetManage,
+	PermAdvanceRead, PermAdvanceManage,
 	PermPayRunRead, PermPayRunManage, PermPayRunApprove,
 	PermSettingsRead, PermSettingsManage,
 	PermReportRead,

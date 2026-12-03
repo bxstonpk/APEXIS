@@ -15,91 +15,81 @@ import (
 
 type TimesheetUseCases struct{ base }
 
-// Get: ลงงานของโครงการในช่วง + วันที่ลงโครงการอื่น + รอบที่อนุมัติแล้ว — query 2 + organization 1
-func (uc *TimesheetUseCases) Get(ctx context.Context, a dto.Actor, q dto.TimesheetQuery) (dto.Timesheet, error) {
-	return read(ctx, uc.base, a, vo.PermTimesheetRead, func() (dto.Timesheet, error) {
-		if err := vo.CheckRange(q.From, q.To); err != nil {
-			return dto.Timesheet{}, err
+// Day: ลงงานของทุกคนในวันเดียว — query 2 (ผู้รับเหมา + ลงงาน JOIN เดียว, รอบที่อนุมัติแล้ว) + organization 1 (ชื่อโครงการ)
+func (uc *TimesheetUseCases) Day(ctx context.Context, a dto.Actor, date time.Time) (dto.DaySheet, error) {
+	return read(ctx, uc.base, a, vo.PermTimesheetRead, func() (dto.DaySheet, error) {
+		if !vo.IsDateOnly(date) {
+			return dto.DaySheet{}, domain.ErrInvalidDate
 		}
-		entries, elsewhere, err := uc.logs.Timesheet(ctx, a.CompanyID, q)
+		rows, err := uc.logs.DaySheet(ctx, a.CompanyID, date)
 		if err != nil {
-			return dto.Timesheet{}, err
+			return dto.DaySheet{}, err
 		}
-		locked, err := uc.runs.Locked(ctx, a.CompanyID, q.From, q.To)
+		locked, err := uc.runs.Locked(ctx, a.CompanyID, date, date)
 		if err != nil {
-			return dto.Timesheet{}, err
+			return dto.DaySheet{}, err
 		}
-		out := dto.Timesheet{Project: dto.Ref{ID: q.ProjectSiteID.String()}, From: q.From, To: q.To,
-			Entries: entries, Elsewhere: elsewhere, Locked: locked}
-		refs := []*dto.Ref{&out.Project}
-		for i := range out.Entries {
-			refs = append(refs, &out.Entries[i].Project)
+		out := dto.DaySheet{Date: date, Rows: rows}
+		if len(locked) > 0 {
+			out.Locked = &locked[0]
 		}
-		for i := range out.Elsewhere {
-			refs = append(refs, &out.Elsewhere[i].Project)
+		refs := make([]*dto.Ref, 0, len(rows))
+		for i := range out.Rows {
+			if e := out.Rows[i].Entry; e != nil {
+				refs = append(refs, e.Project)
+			}
 		}
-		if err := uc.projectRefs(ctx, a.CompanyID, refs); err != nil {
-			return out, err
-		}
-		if out.Project.Code == "" {
-			return out, wrap(domain.ErrProjectNotFound, q.ProjectSiteID.String())
-		}
-		return out, nil
+		return out, uc.projectRefs(ctx, a.CompanyID, refs)
 	})
 }
 
-// Save แทนที่ลงงานของโครงการในช่วงวันที่ทั้งหมดใน transaction เดียว:
-// ตรวจรูปแบบ -> lock รอบ + รอบต้องยังไม่อนุมัติ -> โครงการใช้ได้ -> ผู้รับเหมา (คนที่เพิ่มใหม่ต้อง active)
-// -> 1 คน 1 วัน 1 โครงการ (ตรวจก่อนเพื่อบอกวันที่ที่ชน; unique index ใน DB เป็นผู้ตัดสินสุดท้าย) -> ลบ + เพิ่ม
-func (uc *TimesheetUseCases) Save(ctx context.Context, in dto.TimesheetInput) (dto.Timesheet, error) {
-	var ids []vo.ContractorID
+// SaveDay แทนที่ลงงานทั้งวันใน transaction เดียว:
+// ตรวจรูปแบบ -> lock รอบ + รอบต้องยังไม่อนุมัติ -> โครงการของคนที่ทำงานใช้ได้ -> ผู้รับเหมา (คนที่เพิ่มใหม่ต้อง active) -> ลบ + เพิ่ม
+func (uc *TimesheetUseCases) SaveDay(ctx context.Context, in dto.DaySheetInput) (dto.DaySheet, error) {
 	err := uc.writeWith(ctx, in.Actor, vo.PermTimesheetManage, func(ctx context.Context, _ int) error {
-		ts, err := entities.NewTimesheet(in.ProjectSiteID, in.From, in.To, in.Entries)
+		sheet, err := entities.NewDaySheet(in.Date, in.Entries)
 		if err != nil {
 			return err
 		}
-		if err := uc.unlockedDates(ctx, in.CompanyID, in.From, in.To); err != nil {
+		if err := uc.unlockedDates(ctx, in.CompanyID, in.Date, in.Date); err != nil {
 			return err
 		}
-		dates := map[vo.ProjectSiteID][]time.Time{in.ProjectSiteID: nil}
-		for _, e := range ts.Entries {
-			dates[in.ProjectSiteID] = append(dates[in.ProjectSiteID], e.Date)
+		if projects := sheet.Projects(); len(projects) > 0 {
+			dates := make(map[vo.ProjectSiteID][]time.Time, len(projects))
+			for _, p := range projects {
+				dates[p] = []time.Time{in.Date}
+			}
+			if _, err := uc.usableProjects(ctx, in.CompanyID, dates); err != nil {
+				return err
+			}
 		}
-		if _, err := uc.usableProjects(ctx, in.CompanyID, dates); err != nil {
+		if err := uc.checkContractors(ctx, in, sheet); err != nil {
 			return err
 		}
-		ids = ts.ContractorIDs()
-		if err := uc.checkContractors(ctx, in, ts, ids); err != nil {
-			return err
-		}
-		conflicts, err := uc.logs.Conflicts(ctx, in.CompanyID, ts)
-		if err != nil {
-			return err
-		}
-		if len(conflicts) > 0 {
-			return wrap(domain.ErrOtherProjectSameDay, uc.contractorCode(ctx, in.CompanyID, conflicts[0].ContractorID)+" "+conflicts[0].Date.Format(time.DateOnly))
-		}
-		return uc.logs.Replace(ctx, in.CompanyID, ts, in.UserID)
+		return uc.logs.Replace(ctx, in.CompanyID, sheet, in.UserID)
 	})
 	if err != nil {
-		return dto.Timesheet{}, err
+		return dto.DaySheet{}, err
 	}
-	return uc.Get(ctx, in.Actor, dto.TimesheetQuery{ProjectSiteID: in.ProjectSiteID, From: in.From, To: in.To, ContractorIDs: ids})
+	return uc.Day(ctx, in.Actor, in.Date)
 }
 
-// checkContractors: ทุกคนต้องมีอยู่; คนที่ไม่ได้ลงโครงการนี้ในช่วงเดิมต้อง active (คนที่ปิดใช้งานภายหลังยังคงลงงานเดิมไว้ได้)
-func (uc *TimesheetUseCases) checkContractors(ctx context.Context, in dto.TimesheetInput, ts *entities.Timesheet, ids []vo.ContractorID) error {
+// checkContractors: ทุกคนต้องมีอยู่; คนที่ยังไม่มีลงงานวันนี้ต้อง active (คนที่ปิดใช้งานภายหลังคงรายการเดิมไว้ได้)
+func (uc *TimesheetUseCases) checkContractors(ctx context.Context, in dto.DaySheetInput, sheet *entities.DaySheet) error {
+	ids := sheet.ContractorIDs()
 	found, err := uc.contractors.States(ctx, in.CompanyID, ids)
 	if err != nil {
 		return err
 	}
-	current, _, err := uc.logs.Timesheet(ctx, in.CompanyID, dto.TimesheetQuery{ProjectSiteID: in.ProjectSiteID, From: in.From, To: in.To})
+	current, err := uc.logs.DaySheet(ctx, in.CompanyID, in.Date)
 	if err != nil {
 		return err
 	}
 	had := map[string]bool{}
-	for _, e := range current {
-		had[e.Contractor.ID] = true
+	for _, r := range current {
+		if r.Entry != nil {
+			had[r.Contractor.ID] = true
+		}
 	}
 	for _, id := range ids {
 		c, ok := found[id]
@@ -113,12 +103,29 @@ func (uc *TimesheetUseCases) checkContractors(ctx context.Context, in dto.Timesh
 	return nil
 }
 
-func (uc *TimesheetUseCases) contractorCode(ctx context.Context, companyID vo.CompanyID, id vo.ContractorID) string {
-	found, err := uc.contractors.States(ctx, companyID, []vo.ContractorID{id})
-	if c, ok := found[id]; err == nil && ok {
-		return c.Code
-	}
-	return id.String()
+// Calendar: ลงงานของช่วงวันที่ (≤ 31 วัน) รายคน — query 2 + organization 1
+func (uc *TimesheetUseCases) Calendar(ctx context.Context, a dto.Actor, q dto.CalendarQuery) (dto.Calendar, error) {
+	return read(ctx, uc.base, a, vo.PermTimesheetRead, func() (dto.Calendar, error) {
+		if err := vo.CheckRange(q.From, q.To); err != nil {
+			return dto.Calendar{}, err
+		}
+		rows, err := uc.logs.Calendar(ctx, a.CompanyID, q)
+		if err != nil {
+			return dto.Calendar{}, err
+		}
+		locked, err := uc.runs.Locked(ctx, a.CompanyID, q.From, q.To)
+		if err != nil {
+			return dto.Calendar{}, err
+		}
+		out := dto.Calendar{From: q.From, To: q.To, Rows: rows, Locked: locked}
+		var refs []*dto.Ref
+		for i := range out.Rows {
+			for j := range out.Rows[i].Days {
+				refs = append(refs, out.Rows[i].Days[j].Project)
+			}
+		}
+		return out, uc.projectRefs(ctx, a.CompanyID, refs)
+	})
 }
 
 // ---------- งานเหมา ----------
