@@ -1,0 +1,31 @@
+import type { Metadata } from 'next'
+import { Alert, PageHeader } from '@/components'
+import { texts } from '@/config'
+import { LeaveTypesEditor } from '@/features/payroll/Forms'
+import { payrollApi, payrollPerms, type LeaveType } from '@/features/payroll/types'
+import { errorMessage } from '@/lib/http'
+import { can } from '@/lib/permissions'
+import { backendGet } from '@/lib/server/backend'
+import { getCompanyContext } from '@/lib/server/company'
+
+export const metadata: Metadata = { title: texts.payroll.leaveTypes.pageTitle }
+
+export default async function Page({ params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params
+  const ctx = await getCompanyContext(companyId)
+  if (!ctx) return null
+  const res = await backendGet<LeaveType[]>(payrollApi.leaveTypes(companyId)).then(
+    (r) => r.data,
+    (err: unknown) => ({ error: errorMessage(err) }),
+  )
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader title={texts.payroll.leaveTypes.heading} />
+      {'error' in res ? (
+        <Alert tone="error">{res.error}</Alert>
+      ) : (
+        <LeaveTypesEditor apiPath={payrollApi.leaveTypes(companyId)} canManage={can(ctx.permissions, payrollPerms.settingsManage)} initial={res} />
+      )}
+    </div>
+  )
+}

@@ -51,6 +51,8 @@ type Organization interface {
 	PeriodAt(ctx context.Context, companyID vo.CompanyID, date time.Time) (Period, error)
 	DocumentFormat(ctx context.Context, companyID vo.CompanyID, docType vo.DocType) (numbering.Format, error)
 	Projects(ctx context.Context, companyID vo.CompanyID, ids []vo.ProjectSiteID) (map[vo.ProjectSiteID]Project, error)
+	// Departments: แผนกที่ยังไม่ถูกลบ (ไม่พบ = ไม่อยู่ในผล)
+	Departments(ctx context.Context, companyID vo.CompanyID, ids []vo.DepartmentID) (map[vo.DepartmentID]Ref, error)
 }
 
 // PettyCash: ออก / ยกเลิกใบสำคัญจ่ายเงินสดย่อยของเงินเบิก (อนุมัติทันที, เข้าร่วม transaction ของ use case)

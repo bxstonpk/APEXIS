@@ -35,6 +35,14 @@ func (uc *LookupUseCases) MissingDimensions(ctx context.Context, companyID vo.Co
 	return uc.dimensions.Missing(ctx, companyID, d)
 }
 
+// Departments: แผนกตาม id (module อื่นใช้ตรวจว่ามีอยู่ และแสดงชื่อ)
+func (uc *LookupUseCases) Departments(ctx context.Context, companyID vo.CompanyID, ids []vo.DepartmentID) ([]dto.Ref, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return uc.dimensions.Departments(ctx, companyID, ids)
+}
+
 // ProjectSites: โครงการตาม id (module อื่นใช้ตรวจสถานะ / ช่วงวันที่ และแสดงชื่อ)
 func (uc *LookupUseCases) ProjectSites(ctx context.Context, companyID vo.CompanyID, ids []vo.ProjectSiteID) ([]dto.ProjectSite, error) {
 	if len(ids) == 0 {

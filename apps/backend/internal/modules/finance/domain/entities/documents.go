@@ -323,7 +323,7 @@ func NewPayment(s PaymentState, amountDecimals int) (*Payment, error) {
 			return nil, bad("line %d: invoice_id is required (and account_id is not used) for a %s payment", i+1, s.Kind)
 		case !s.Kind.SettlesDocuments() && (l.AccountID == nil || l.InvoiceID != nil):
 			return nil, bad("line %d: account_id is required (and invoice_id is not used) for other payments", i+1)
-		case s.Kind == vo.PaymentPettyCash && (l.WhtTypeID != nil || !l.Wht.IsZero()):
+		case (s.Kind == vo.PaymentPettyCash || s.Kind == vo.PaymentPayroll) && (l.WhtTypeID != nil || !l.Wht.IsZero()):
 			return nil, bad("line %d: withholding tax does not apply to petty cash requests", i+1)
 		case l.InvoiceID != nil && invoices[*l.InvoiceID]:
 			return nil, bad("line %d: invoice appears more than once", i+1)

@@ -226,6 +226,7 @@ type PaymentLine struct {
 // Payment: POST /payments — kind: supplier (supplier_id + lines.invoice_id) / other (payee + lines.account_id)
 // / petty_cash (petty_cash_request_id — บรรทัดมาจากคำขอของเงินสดย่อย, lines ไม่ใช้)
 // / contractor (contractor_id + lines.invoice_id = id ใบรายคนของใบสรุปค่าแรง)
+// / payroll (lines[0].invoice_id = id งวดเงินเดือน, ยอด = สุทธิทั้งงวด)
 type Payment struct {
 	Kind               string        `json:"kind"`
 	SupplierID         *string       `json:"supplier_id"`
@@ -241,7 +242,7 @@ type Payment struct {
 func (r Payment) ToInput() (dto.PaymentInput, error) {
 	kind, err := vo.ParsePaymentKind(r.Kind)
 	if err != nil {
-		return dto.PaymentInput{}, invalid("kind must be supplier, other, petty_cash or contractor")
+		return dto.PaymentInput{}, invalid("kind must be supplier, other, petty_cash, contractor or payroll")
 	}
 	out := dto.PaymentInput{Kind: kind, Description: r.Description}
 	if out.Date, err = date("date", r.Date); err != nil {

@@ -16,6 +16,14 @@ const (
 	PermSettingsRead     Permission = "hr.settings:read"
 	PermSettingsManage   Permission = "hr.settings:manage" // ค่าตั้ง + ประเภทเงินบวก / หัก
 	PermReportRead       Permission = "hr.report:read"
+
+	PermEmployeeRead     Permission = "hr.employee:read"
+	PermEmployeeManage   Permission = "hr.employee:manage" // พนักงาน + เงินเดือน + ค่าลดหย่อน
+	PermAttendanceRead   Permission = "hr.attendance:read"
+	PermAttendanceManage Permission = "hr.attendance:manage" // ลงเวลา / OT / ลา
+	PermPayrollRead      Permission = "hr.payroll:read"
+	PermPayrollManage    Permission = "hr.payroll:manage"  // สร้าง / แก้ / ยกเลิกร่าง + เงินกู้พนักงาน
+	PermPayrollApprove   Permission = "hr.payroll:approve" // อนุมัติ / ยกเลิกที่อนุมัติแล้ว
 )
 
 func (p Permission) String() string { return string(p) }
@@ -28,4 +36,7 @@ var AllPermissions = []Permission{
 	PermPayRunRead, PermPayRunManage, PermPayRunApprove,
 	PermSettingsRead, PermSettingsManage,
 	PermReportRead,
+	PermEmployeeRead, PermEmployeeManage,
+	PermAttendanceRead, PermAttendanceManage,
+	PermPayrollRead, PermPayrollManage, PermPayrollApprove,
 }

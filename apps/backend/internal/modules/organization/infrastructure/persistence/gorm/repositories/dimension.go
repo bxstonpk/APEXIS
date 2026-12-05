@@ -83,6 +83,21 @@ func (r *DimensionRepository) ProjectSites(ctx context.Context, companyID vo.Com
 	return out, err
 }
 
+// Departments — 1 query
+func (r *DimensionRepository) Departments(ctx context.Context, companyID vo.CompanyID, ids []vo.DepartmentID) ([]dto.Ref, error) {
+	var rows []struct {
+		ID         uuid.UUID
+		Code, Name string
+	}
+	err := database.Conn(ctx, r.db).Table("organization_departments").Select("id, code, name").
+		Where("company_id = ? AND id IN ? AND deleted_at IS NULL", uuidOf(companyID), uniqueUUIDs(ids)).Scan(&rows).Error
+	out := make([]dto.Ref, len(rows))
+	for i, x := range rows {
+		out[i] = dto.Ref{ID: x.ID.String(), Code: x.Code, Name: x.Name}
+	}
+	return out, err
+}
+
 func uniqueUUIDs[T ~[16]byte](in []T) []uuid.UUID {
 	out := make([]uuid.UUID, 0, len(in))
 	for _, id := range in {

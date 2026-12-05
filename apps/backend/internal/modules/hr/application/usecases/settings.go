@@ -140,7 +140,8 @@ func (uc *SettingsUseCases) Provision(ctx context.Context, companyID vo.CompanyI
 				return err
 			}
 		}
-		return nil
+		// เงินเดือนพนักงาน: ค่าตั้ง + ประเภทลา / เงินได้-เงินหักมาตรฐาน
+		return uc.provisionPayroll(ctx, companyID)
 	})
 }
 
@@ -177,7 +178,17 @@ func (uc *SettingsUseCases) ProvisionExisting(ctx context.Context) (int, error) 
 			return 0, err
 		}
 	}
-	return len(companies) + len(missing), nil
+	// บริษัทที่ตั้งค่า HR ก่อนมีเงินเดือนพนักงาน
+	noPayroll, err := uc.paySettings.Unprovisioned(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range noPayroll {
+		if err := uc.tx.WithinTransaction(ctx, func(ctx context.Context) error { return uc.provisionPayroll(ctx, c.CompanyID) }); err != nil {
+			return 0, err
+		}
+	}
+	return len(companies) + len(missing) + len(noPayroll), nil
 }
 
 // pick คืน id ของรหัส (nil เมื่อไม่พบในผัง)

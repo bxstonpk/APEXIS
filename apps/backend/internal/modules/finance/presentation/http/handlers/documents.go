@@ -230,7 +230,7 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler, authenticate func(http.Handl
 	handle("GET "+base+"/receipts/{receiptID}", getDoc(h, "receiptID", uc.Receipts.Get, responses.FromReceipt))
 	handle("PATCH "+base+"/receipts/{receiptID}", cancelDoc(h, "receiptID", uc.Receipts.Cancel, responses.FromReceipt))
 
-	handle("GET "+base+"/payments", listDocs(h, kinds("supplier", "other", "petty_cash", "contractor"), uc.Payments.List, responses.FromPaymentSummary))
+	handle("GET "+base+"/payments", listDocs(h, kinds("supplier", "other", "petty_cash", "contractor", "payroll"), uc.Payments.List, responses.FromPaymentSummary))
 	handle("POST "+base+"/payments", createDoc[requests.Payment](h, uc.Payments.Create, responses.FromPayment))
 	handle("GET "+base+"/payments/open-invoices", openInvoices(h, "supplier_id", func(ctx context.Context, a dto.Actor, id uuid.UUID, _ *uuid.UUID) ([]dto.OpenInvoice, error) {
 		return uc.Payments.OpenInvoices(ctx, a, id)
@@ -239,6 +239,13 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler, authenticate func(http.Handl
 	handle("GET "+base+"/payments/open-pay-slips", openInvoices(h, "contractor_id", func(ctx context.Context, a dto.Actor, id uuid.UUID, _ *uuid.UUID) ([]dto.OpenInvoice, error) {
 		return uc.Payments.OpenPaySlips(ctx, a, id)
 	}))
+	// งวดเงินเดือนที่อนุมัติแล้วรอจ่าย (หน้าจ่ายเงินชนิด payroll)
+	handle("GET "+base+"/payments/open-payrolls", func(w http.ResponseWriter, r *http.Request) {
+		h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+			rows, err := uc.Payments.OpenPayrolls(r.Context(), a)
+			return one(responses.FromOpenInvoices(rows), err)
+		})
+	})
 	// คำขอเงินสดย่อยที่รอการเงินจ่าย (หน้าจ่ายเงินชนิด petty_cash)
 	handle("GET "+base+"/payments/petty-cash-requests", func(w http.ResponseWriter, r *http.Request) {
 		h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {

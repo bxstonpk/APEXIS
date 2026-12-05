@@ -1,16 +1,20 @@
-// Package hr คือบุคคล — รอบ 1: ผู้รับเหมารายคน (ค่าจ้างรายวัน + OT + งานเหมา) ตัดรอบครึ่งเดือน
+// Package hr คือบุคคล — ผู้รับเหมารายคน (ค่าจ้างรายวัน + OT + งานเหมา ตัดรอบครึ่งเดือน) และพนักงานประจำ (เงินเดือน)
 //
 //   - ผู้รับเหมา + อัตราค่าจ้าง (ทั่วไป / เฉพาะโครงการ มีวันที่เริ่มใช้)
 //   - ลงงานรายวัน: 1 คน 1 วัน 1 โครงการ (unique index), ครึ่งวันได้; งานเหมาตามวันที่ตรวจรับ
 //   - ใบสรุปค่าแรง (1–15 / 16–สิ้นเดือน): อนุมัติ = แช่ยอดรายคน + ลงบัญชีตั้งค้างจ่าย
 //     Dr ค่าแรง (แยกตามโครงการ) + Dr เงินบวก / Cr เงินหัก / Cr ค่าแรงค้างจ่าย
 //   - จ่ายเงินที่การเงินเท่านั้น: finance เรียก SettleWages / UnsettleWages ใน transaction ของใบจ่าย (ภาษีหัก ณ ที่จ่าย ภ.ง.ด.3 / 53 ที่การเงิน)
+//   - พนักงานประจำ: เงินเดือน (เดือนละครั้ง / 2 รอบ), ลา + สิทธิ์, ลงเวลา / OT, ประกันสังคม, ภาษี ภ.ง.ด.1, กองทุนสำรองเลี้ยงชีพ,
+//     เงินกู้พนักงาน (จ่ายจากเงินสดย่อย ผ่อนหักในงวด); อนุมัติงวด = ลงบัญชีตั้งเงินเดือนค้างจ่าย (มิติแผนก);
+//     การเงินจ่ายทั้งงวดในใบเดียว: OpenPayroll / SettlePayroll / UnsettlePayroll
 //
 // พึ่งพา module อื่นผ่าน interface เท่านั้น: identity (สิทธิ์ / ชื่อ), organization (บริษัท / งวด / เลขที่ / โครงการ), ledger (ลงบัญชี)
 package hr
 
 import (
 	"context"
+	"fmt"
 	nethttp "net/http"
 
 	"github.com/google/uuid"
@@ -18,6 +22,7 @@ import (
 
 	"apexis/backend/internal/modules/hr/application/dto"
 	"apexis/backend/internal/modules/hr/application/usecases"
+	"apexis/backend/internal/modules/hr/domain/entities"
 	domain "apexis/backend/internal/modules/hr/domain/errors"
 	vo "apexis/backend/internal/modules/hr/domain/value_objects"
 	gp "apexis/backend/internal/modules/hr/infrastructure/persistence/gorm"
@@ -69,6 +74,17 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, pettyC
 		Slips:           gormrepo.NewSlipRepository(db),
 		Advances:        gormrepo.NewAdvanceRepository(db),
 		PettyCash:       services.NewPettyCash(pettyCash),
+		PayrollSettings: gormrepo.NewPayrollSettingsRepository(db),
+		Employees:       gormrepo.NewEmployeeRepository(db),
+		Salaries:        gormrepo.NewSalaryRepository(db),
+		Allowances:      gormrepo.NewAllowanceRepository(db),
+		LeaveTypes:      gormrepo.NewLeaveTypeRepository(db),
+		Leaves:          gormrepo.NewLeaveRepository(db),
+		Times:           gormrepo.NewTimeRepository(db),
+		IncomeTypes:     gormrepo.NewIncomeTypeRepository(db),
+		Loans:           gormrepo.NewLoanRepository(db),
+		Payrolls:        gormrepo.NewPayrollRepository(db),
+		PayrollReports:  gormrepo.NewPayrollReportRepository(db),
 		Sequence:        gormrepo.NewSequenceRepository(),
 		Reports:         gormrepo.NewReportRepository(db),
 	})
@@ -165,4 +181,44 @@ func (m *Module) OpenWages(ctx context.Context, companyID, contractorID uuid.UUI
 			Net: r.Net, Gross: r.Net, Outstanding: r.Outstanding, Kind: "wages", WhtRate: r.WhtRate}
 	}
 	return out, nil
+}
+
+// ---------- public API ของการเงิน: เงินเดือนพนักงาน (จ่ายทั้งงวดในใบเดียว — รูปแบบเดียวกับ SettleWages) ----------
+
+// OpenPayroll: งวดเงินเดือนที่อนุมัติแล้วรอจ่าย (partyID ไม่ใช้; ไม่ตรวจสิทธิ์ — finance ตรวจ finance.payment:read แล้ว)
+func (m *Module) OpenPayroll(ctx context.Context, companyID, _ uuid.UUID) ([]integration.OpenInvoice, error) {
+	rows, err := m.UseCases.PayrollFinance.Open(ctx, vo.CompanyID(companyID))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]integration.OpenInvoice, len(rows))
+	for i, r := range rows {
+		out[i] = integration.OpenInvoice{ID: uuid.UUID(r.ID), DocumentNo: r.DocumentNo, PartnerRef: r.Description, Date: r.PeriodEnd,
+			DueDate: r.PeriodEnd, Net: r.Amount, Gross: r.Amount, Outstanding: r.Amount, Kind: "payroll"}
+	}
+	return out, nil
+}
+
+// SettlePayroll: ใบจ่าย 1 บรรทัด = 1 งวด (lines[0].InvoiceID = id งวด, ยอด = สุทธิทั้งงวด) — คืนบัญชีเงินเดือนค้างจ่าย
+// กฎของ HR (ไม่ได้อนุมัติ, จ่ายแล้ว, ยอดไม่เต็มงวด, จ่ายก่อนสิ้นงวด) ถูกห่อเป็น integration.ErrRejected
+func (m *Module) SettlePayroll(ctx context.Context, companyID, _ uuid.UUID, doc integration.SettlementDoc, lines []integration.Settlement) (integration.SettlementResult, error) {
+	if len(lines) != 1 {
+		return integration.SettlementResult{}, reject(fmt.Errorf("%w: a payroll payment must have exactly one line", domain.ErrInvalidAmount))
+	}
+	l := lines[0]
+	res, err := m.UseCases.PayrollFinance.Pay(ctx, vo.CompanyID(companyID), vo.PayrollRunID(l.InvoiceID),
+		entities.PayrollPayment{DocumentID: doc.DocumentID, DocumentNo: doc.DocumentNo, Date: doc.Date}, l.Amount)
+	if err != nil {
+		return integration.SettlementResult{}, reject(err)
+	}
+	return integration.SettlementResult{
+		Party:            integration.Counterparty{ID: l.InvoiceID, Code: res.DocumentNo, Name: res.Name, TaxType: "individual"},
+		ControlAccountID: uuid.UUID(res.AccountID),
+		Invoices:         []integration.SettledInvoice{{InvoiceID: l.InvoiceID, DocumentNo: res.DocumentNo, Net: res.Amount, Gross: res.Amount}},
+	}, nil
+}
+
+// UnsettlePayroll: การเงินยกเลิกใบจ่าย documentID — งวดกลับเป็นรอจ่าย
+func (m *Module) UnsettlePayroll(ctx context.Context, companyID, documentID uuid.UUID) error {
+	return reject(m.UseCases.PayrollFinance.Unpay(ctx, vo.CompanyID(companyID), documentID))
 }

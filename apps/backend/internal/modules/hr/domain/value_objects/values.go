@@ -34,6 +34,15 @@ type (
 	PaySlipID        uuid.UUID
 	AdvanceID        uuid.UUID
 	FundID           uuid.UUID // กองทุนเงินสดย่อย (pettycash)
+	DepartmentID     uuid.UUID // แผนก (organization)
+	EmployeeID       uuid.UUID
+	LeaveTypeID      uuid.UUID
+	LeaveID          uuid.UUID
+	TimeRecordID     uuid.UUID
+	IncomeTypeID     uuid.UUID
+	LoanID           uuid.UUID
+	PayrollRunID     uuid.UUID
+	PayrollSlipID    uuid.UUID
 	VoucherID        uuid.UUID // ใบสำคัญจ่ายเงินสดย่อย (pettycash)
 )
 
@@ -62,6 +71,13 @@ func (id PayRunID) String() string         { return IDString(id) }
 func (id PaySlipID) String() string        { return IDString(id) }
 func (id AdvanceID) String() string        { return IDString(id) }
 func (id FundID) String() string           { return IDString(id) }
+func (id DepartmentID) String() string     { return IDString(id) }
+func (id EmployeeID) String() string       { return IDString(id) }
+func (id LeaveTypeID) String() string      { return IDString(id) }
+func (id IncomeTypeID) String() string     { return IDString(id) }
+func (id LoanID) String() string           { return IDString(id) }
+func (id PayrollRunID) String() string     { return IDString(id) }
+func (id PayrollSlipID) String() string    { return IDString(id) }
 
 // ---------- ข้อความ ----------
 
@@ -189,6 +205,43 @@ func ParseAdvanceStatus(raw string) (AdvanceStatus, error) {
 	return parseEnum(raw, AdvanceStatuses, domain.ErrInvalidStatus)
 }
 
+// PaySchedule: monthly = เดือนละครั้ง, semimonthly = เดือนละ 2 รอบ (1–15 / 16–สิ้นเดือน)
+type PaySchedule string
+
+const (
+	ScheduleMonthly     PaySchedule = "monthly"
+	ScheduleSemiMonthly PaySchedule = "semimonthly"
+)
+
+var PaySchedules = []PaySchedule{ScheduleMonthly, ScheduleSemiMonthly}
+
+func ParsePaySchedule(raw string) (PaySchedule, error) {
+	return parseEnum(raw, PaySchedules, domain.ErrInvalidKind)
+}
+
+// PayrollPart: ส่วนของเดือนในงวดเงินเดือน — full = ทั้งเดือน, first = 1–15, second = 16–สิ้นเดือน (หักภาษี / ประกันสังคมรอบนี้)
+type PayrollPart string
+
+const (
+	PartFull   PayrollPart = "full"
+	PartFirst  PayrollPart = "first"
+	PartSecond PayrollPart = "second"
+)
+
+// IncomeKind: earning = เงินได้เพิ่ม (OT พิเศษ, ค่าตำแหน่ง, โบนัส), deduction = เงินหัก (หักสาย, ค่าเครื่องแบบ)
+type IncomeKind string
+
+const (
+	IncomeEarning   IncomeKind = "earning"
+	IncomeDeduction IncomeKind = "deduction"
+)
+
+var IncomeKinds = []IncomeKind{IncomeEarning, IncomeDeduction}
+
+func ParseIncomeKind(raw string) (IncomeKind, error) {
+	return parseEnum(raw, IncomeKinds, domain.ErrInvalidKind)
+}
+
 // AdjustmentKind: addition = เงินบวก (Dr บัญชีของประเภท), deduction = เงินหัก (Cr บัญชีของประเภท)
 type AdjustmentKind string
 
@@ -280,20 +333,18 @@ type DocType string
 const (
 	DocPayRun  DocType = "hr.pay_run"
 	DocAdvance DocType = "hr.advance"
+	DocPayroll DocType = "hr.payroll"
+	DocLoan    DocType = "hr.loan"
 )
 
-var DocTypes = []DocType{DocPayRun, DocAdvance}
+var DocTypes = []DocType{DocPayRun, DocAdvance, DocPayroll, DocLoan}
 
-func (t DocType) Prefix() string {
-	if t == DocAdvance {
-		return "ADV"
-	}
-	return "WG"
+var docTypeInfo = map[DocType][2]string{
+	DocPayRun:  {"WG", "ใบสรุปค่าแรงผู้รับเหมา"},
+	DocAdvance: {"ADV", "ใบเบิกเงินล่วงหน้าผู้รับเหมา"},
+	DocPayroll: {"PY", "งวดเงินเดือนพนักงาน"},
+	DocLoan:    {"LN", "ใบเบิกเงินล่วงหน้า / เงินกู้พนักงาน"},
 }
 
-func (t DocType) Name() string {
-	if t == DocAdvance {
-		return "ใบเบิกเงินล่วงหน้าผู้รับเหมา"
-	}
-	return "ใบสรุปค่าแรงผู้รับเหมา"
-}
+func (t DocType) Prefix() string { return docTypeInfo[t][0] }
+func (t DocType) Name() string   { return docTypeInfo[t][1] }

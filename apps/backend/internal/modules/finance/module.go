@@ -56,11 +56,11 @@ type Module struct {
 }
 
 // New: pettyCash = การเงินจ่ายคำขอตั้ง / เพิ่มวงเงิน / เบิกชดเชยของเงินสดย่อย และรวมภาษีซื้อของใบสำคัญจ่ายเงินสดย่อยใน ภ.พ.30;
-// wages = การเงินจ่ายค่าแรงผู้รับเหมาตามใบสรุปค่าแรงของ hr (nil = ไม่มีใบจ่ายชนิด contractor)
+// wages = การเงินจ่ายค่าแรงผู้รับเหมาตามใบสรุปค่าแรง / เงินเดือนพนักงานทั้งงวดของ hr (nil = ไม่มีใบจ่ายชนิด contractor / payroll)
 func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, receivables Receivables, payables Payables, pettyCash PettyCash, wages Wages) *Module {
-	var wageSettlements *services.Settlements
+	var wageSettlements, payrollSettlements *services.Settlements
 	if wages != nil {
-		wageSettlements = services.NewWages(wages)
+		wageSettlements, payrollSettlements = services.NewWages(wages), services.NewPayroll(wages)
 	}
 	org.RegisterDocumentTypes(DocumentTypes()...)
 	uc := usecases.New(usecases.Deps{
@@ -71,6 +71,7 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, receiv
 		Receivables: services.NewReceivables(receivables),
 		Payables:    services.NewPayables(payables),
 		Wages:       settlementsOrNil(wageSettlements),
+		Payroll:     settlementsOrNil(payrollSettlements),
 		PettyCash:   services.NewPettyCash(pettyCash),
 		Vat:         services.NewVat(receivables, payables, services.VatSource{Totals: pettyCash.InputVat, Rows: pettyCash.InputVatRows}),
 		Accounts:    gormrepo.NewCashAccountRepository(db),

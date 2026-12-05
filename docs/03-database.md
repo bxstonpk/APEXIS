@@ -152,6 +152,23 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `sales_invoice_settlements` | id, company_id, document_id / document_no (เอกสารรับเงินของ finance), settled_on, invoice_id, amount, status | FK invoice RESTRICT; index (company_id, document_id), invoice_id; CHECK amount > 0 — อายุลูกหนี้รวมยอดตาม settled_on |
 | `sales_number_sequences` | company_id, doc_type, period_key, last_no | PK `(company_id, doc_type, period_key)` |
 
+## 3.3.6 ตาราง — hr (เงินเดือนพนักงานประจำ)
+
+| ตาราง | หลัก | constraint |
+|---|---|---|
+| `hr_payroll_settings` | ค่าตั้งเงินเดือนต่อบริษัท (PK company_id) | CHECK sso_ceiling >= sso_floor |
+| `hr_employees` | พนักงาน | UNIQUE (company, code), (company, national_id); CHECK schedule / status / pf 0–15 / end >= start |
+| `hr_employee_salaries` | ประวัติเงินเดือน | UNIQUE (employee, effective_from); CHECK amount > 0; FK RESTRICT |
+| `hr_tax_allowances` | ค่าลดหย่อนต่อปี (PK employee, year) | CHECK จำนวนบุตร / บิดามารดา |
+| `hr_leave_types`, `hr_leaves` | ประเภทลา / การลา | UNIQUE (company, code); CHECK to >= from, days > 0; FK ประเภท RESTRICT (ลบที่ถูกใช้ = 409) |
+| `hr_time_records` | ลงเวลา | UNIQUE (company, employee, work_date); CHECK late >= 0, OT 0–24 |
+| `hr_income_types` | ประเภทเงินได้ / เงินหัก | UNIQUE (company, code); FK จากบรรทัดของงวด RESTRICT |
+| `hr_employee_loans` | เงินกู้ | UNIQUE (company, document_no); CHECK 0 < installment <= amount |
+| `hr_payroll_runs` | งวดเงินเดือน | UNIQUE (company, document_no); partial UNIQUE (company, schedule, period_start) WHERE status <> 'cancelled'; CHECK payment_document_id / payment_date มาด้วยกัน |
+| `hr_payroll_lines` | เงินได้ / เงินหักที่กรอกในร่าง | PK (run, line_no) CASCADE |
+| `hr_payroll_slips` (+ `_lines`) | ใบรายคนที่แช่ยอดตอนอนุมัติ | UNIQUE (run, employee); CHECK net >= 0 AND net = gross - deductions - sso - pf - tax - loan |
+| `hr_loan_deductions` | ยอดหักเงินกู้ต่องวด (PK run, loan) | CHECK amount > 0; ยกเลิกงวด = ลบแถว |
+
 ## 3.4 ข้อตกลงด้านข้อมูล
 
 | เรื่อง | ข้อตกลง |

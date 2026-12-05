@@ -181,6 +181,17 @@ func (m *Module) ProjectSites(ctx context.Context, companyID uuid.UUID, projectI
 	return out, nil
 }
 
+// Departments คืนแผนกตาม id ที่ยังไม่ถูกลบ (ไม่พบ = ไม่อยู่ในผล)
+func (m *Module) Departments(ctx context.Context, companyID uuid.UUID, departmentIDs []uuid.UUID) ([]integration.Ref, error) {
+	rows, err := m.UseCases.Lookups.Departments(ctx, vo.CompanyID(companyID), ids[vo.DepartmentID](departmentIDs))
+	out := make([]integration.Ref, len(rows))
+	for i, r := range rows {
+		id, _ := uuid.Parse(r.ID)
+		out[i] = integration.Ref{ID: id, Code: r.Code, Name: r.Name}
+	}
+	return out, err
+}
+
 func ids[T ~[16]byte](in []uuid.UUID) []T {
 	out := make([]T, len(in))
 	for i, id := range in {
