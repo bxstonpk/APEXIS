@@ -23,7 +23,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const builtin = builtinTemplate(docType)
   const listHref = `/c/${companyId}/organization/templates`
   return (
-    <FormPage crumb={{ app: texts.apps.organization.name, label: t.heading, href: listHref }} title={t.newTitle}>
+    <FormPage wide crumb={{ app: texts.apps.organization.name, label: t.heading, href: listHref }} title={t.newTitle}>
       <TemplateEditor
         companyId={companyId}
         listHref={listHref}

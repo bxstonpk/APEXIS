@@ -5,6 +5,21 @@ import type { Letterhead } from '@/features/sales/types'
 import { familyOf, type PrintFamily } from './builtin'
 import { documentPrintData } from './data'
 import type { TemplateDocType } from './types'
+import { texts } from '@/config'
+
+/** ตัวอย่างเอกสารตามชนิด: เลขที่ / ข้อมูลหัว / คู่ค้า ให้ตัวอย่างตรงกับชนิดที่เลือก */
+const SAMPLE_DOC: Partial<Record<TemplateDocType, { no: string; info: [string, string][]; title?: string; party?: string; signatures?: string[] }>> = {
+  'sales.quotation': { no: 'QT2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['ยืนราคาถึง', '26 ธ.ค. 2569']], signatures: ['ผู้อนุมัติซื้อ / ลูกค้า', 'ผู้เสนอราคา'] },
+  'sales.invoice': { title: 'ใบส่งของ / ใบแจ้งหนี้ / ใบกำกับภาษี', no: 'IV2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['ครบกำหนด', '26 ธ.ค. 2569']] },
+  'sales.service_invoice': { title: 'ใบแจ้งหนี้', no: 'SV2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['ครบกำหนด', '26 ธ.ค. 2569']] },
+  'sales.tax_invoice': { title: 'ใบกำกับภาษี', no: 'TX2026-000001', info: [['วันที่', '26 พ.ย. 2569']] },
+  'sales.deposit': { title: 'ใบรับเงินมัดจำ / ใบกำกับภาษี', no: 'DP2026-000001', info: [['วันที่', '26 พ.ย. 2569']] },
+  'sales.billing_note': { no: 'BN2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['นัดชำระ', '26 ธ.ค. 2569']], signatures: ['ผู้รับวางบิล', 'ผู้วางบิล'] },
+  'sales.credit_note': { no: 'CN2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['อ้างอิง', 'IV2026-000001']] },
+  'purchasing.order': { no: 'PO2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['กำหนดส่ง', '3 ธ.ค. 2569']], party: 'ผู้ขาย', signatures: ['ผู้ขาย', 'ผู้มีอำนาจลงนาม'] },
+  'purchasing.work_order': { no: 'WO2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['กำหนดเสร็จ', '10 ธ.ค. 2569']], party: 'ผู้รับจ้าง', signatures: ['ผู้รับจ้าง', 'ผู้มีอำนาจลงนาม'] },
+  'finance.receipt': { no: 'RV2026-000001', info: [['วันที่', '26 พ.ย. 2569']], signatures: ['ผู้จ่ายเงิน', 'ผู้รับเงิน'] },
+}
 
 /**
  * ตัวแปรของแม่แบบแต่ละกลุ่มข้อมูล (หน้าแก้แม่แบบแสดงให้คลิกแทรก) + ข้อมูลตัวอย่างสำหรับดูตัวอย่าง
@@ -166,10 +181,10 @@ export function sampleData(docType: TemplateDocType): Record<string, unknown> {
     default:
       return documentPrintData({
         letterhead: SAMPLE_LETTERHEAD,
-        title: 'ใบส่งของ / ใบแจ้งหนี้ / ใบกำกับภาษี',
-        docNo: 'IV2026-000001',
-        info: [['วันที่', '26 พ.ย. 2569'], ['ครบกำหนด', '26 ธ.ค. 2569']],
-        party: { label: 'ลูกค้า', name: 'บริษัท ลูกค้า จำกัด', taxId: '0105561000011', branchNo: '00000', address: '99/1 ถนนสีลม แขวงสีลม เขตบางรัก กรุงเทพมหานคร 10500' },
+        title: SAMPLE_DOC[docType]?.title ?? texts.printTemplates.docTypes[docType] ?? 'ใบส่งของ / ใบแจ้งหนี้ / ใบกำกับภาษี',
+        docNo: SAMPLE_DOC[docType]?.no ?? 'IV2026-000001',
+        info: SAMPLE_DOC[docType]?.info ?? [['วันที่', '26 พ.ย. 2569'], ['ครบกำหนด', '26 ธ.ค. 2569']],
+        party: { label: SAMPLE_DOC[docType]?.party ?? 'ลูกค้า', name: 'บริษัท ลูกค้า จำกัด', taxId: '0105561000011', branchNo: '00000', address: '99/1 ถนนสีลม แขวงสีลม เขตบางรัก กรุงเทพมหานคร 10500' },
         lines: [
           { description: 'สินค้า A', quantity: '2', unitPrice: '500', amount: '1000' },
           { description: 'ค่าติดตั้ง', detail: 'ติดตั้งและตั้งค่า', quantity: '1', unitPrice: '300', amount: '300' },
@@ -180,7 +195,7 @@ export function sampleData(docType: TemplateDocType): Record<string, unknown> {
           { label: 'จำนวนเงินรวมทั้งสิ้น', value: '1391', strong: true },
         ],
         amountInWords: '1391',
-        signatures: ['ผู้รับสินค้า / ลูกค้า', 'ผู้มีอำนาจลงนาม'],
+        signatures: SAMPLE_DOC[docType]?.signatures ?? ['ผู้รับสินค้า / ลูกค้า', 'ผู้มีอำนาจลงนาม'],
       })
   }
 }
