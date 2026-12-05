@@ -3,7 +3,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Alert, Button, ButtonLink, ReferenceSelect, SelectField, TextField } from '@/components'
+import { Alert, Button, ButtonLink, ReferenceSelect, TextField } from '@/components'
 import { format, texts } from '@/config'
 import { formatAmount, normalizeAmount, toString, toUnits } from '@/features/accounting/money'
 import { FormBar, FormSection } from '@/features/forms/FormParts'
@@ -15,6 +15,7 @@ import { lineAmounts, sumAmounts } from './calc'
 import { DepositsApply, depositsBody, depositTotals, useOpenDeposits, validateDeposits, type DepositInput } from './DepositsApply'
 import type { Vat } from './SalesDocForm'
 import type { ItemType, Order, Ref, SaleKind } from './types'
+import { PickField } from '@/features/forms/PickField'
 
 /**
  * ฟอร์มเอกสารขาย (ลงบัญชีทันทีที่บันทึก; รับเงินยืนยันที่แอปการเงิน) — ใช้ร่วม 2 ชนิด:
@@ -208,7 +209,7 @@ export function SaleForm({ kind, apis, docsPath, listHref, vat, order }: { kind:
           />
         )}
         {branchOptions.length > 1 && (
-          <SelectField label={t.fields.customerBranch} value={branchNo} options={branchOptions} onChange={(e) => setBranchNo(e.target.value)} className="sm:col-span-2" />
+          <PickField label={t.fields.customerBranch} value={branchNo} options={branchOptions} onChange={(v) => setBranchNo(v)} className="sm:col-span-2" />
         )}
         <TextField label={t.fields.date} required type="date" value={head.date} error={errors.date} onChange={(e) => setHead((h) => ({ ...h, date: e.target.value }))} />
         <TextField label={t.fields.reference} value={head.reference} maxLength={100} onChange={(e) => setHead((h) => ({ ...h, reference: e.target.value }))} />

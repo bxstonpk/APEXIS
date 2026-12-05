@@ -13,6 +13,7 @@ import { apiRequest, errorMessage } from '@/lib/http'
 import { showToast } from '@/lib/toast'
 import { focusFirstInvalid, normalizeCode, requiredMessage } from '@/lib/validation'
 import { recentPeriods, type AdjustmentType, type Contractor, type Job, type Rate, type Ref, type Slip } from './types'
+import { PickField } from '@/features/forms/PickField'
 
 const numField = '[&_input]:text-right [&_input]:tabular-nums'
 
@@ -545,10 +546,10 @@ export function AdjustmentsEditor({ apiPath, description, slips, types, initial 
         {lines.length === 0 && <p className="text-sm text-ink-muted">{t.empty}</p>}
         {lines.map((l, i) => (
           <div key={l.key} className="grid items-start gap-2 sm:grid-cols-[1.4fr_1.2fr_9rem_1fr_auto]">
-            <SelectField label={t.contractor} hideLabel={i > 0} value={l.contractor} options={contractorOptions} error={errors[`c-${l.key}`]}
-              onChange={(e) => update(l.key, { contractor: e.target.value })} />
-            <SelectField label={t.type} hideLabel={i > 0} value={l.type} options={typeOptions} error={errors[`t-${l.key}`]}
-              onChange={(e) => update(l.key, { type: e.target.value })} />
+            <PickField label={t.contractor} hideLabel={i > 0} value={l.contractor} options={contractorOptions} error={errors[`c-${l.key}`]}
+              onChange={(v) => update(l.key, { contractor: v })} />
+            <PickField label={t.type} hideLabel={i > 0} value={l.type} options={typeOptions} error={errors[`t-${l.key}`]}
+              onChange={(v) => update(l.key, { type: v })} />
             <TextField label={t.amount} hideLabel={i > 0} inputMode="decimal" value={l.amount} error={errors[`a-${l.key}`]} className={numField}
               onChange={(e) => update(l.key, { amount: e.target.value })} />
             <TextField label={t.note} hideLabel={i > 0} value={l.note} maxLength={200} onChange={(e) => update(l.key, { note: e.target.value })} />

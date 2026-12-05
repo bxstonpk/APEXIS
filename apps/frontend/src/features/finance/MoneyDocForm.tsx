@@ -14,6 +14,7 @@ import { showToast } from '@/lib/toast'
 import { focusFirstInvalid, requiredMessage } from '@/lib/validation'
 import { methodLine, methodsBody, MethodsBalance, MethodsEditor, methodsTotal, validateMethods, type MethodLine } from './MethodsEditor'
 import type { OpenInvoice, Ref, WhtType } from './types'
+import { PickField } from '@/features/forms/PickField'
 
 /**
  * ฟอร์มรับเงิน / จ่ายเงิน (ใช้ร่วม — สองเอกสารเป็นภาพสะท้อนกัน)
@@ -352,7 +353,7 @@ export function MoneyDocForm({
 
       {isPayroll ? (
         <FormSection title={t.sections.payroll}>
-          <SelectField
+          <PickField
             label={t.fields.payroll}
             required
             value={payrollId}
@@ -365,12 +366,12 @@ export function MoneyDocForm({
                 label: `${r.document_no} · ${formatDate(r.date)}${r.partner_ref ? ` · ${r.partner_ref}` : ''} · ${formatAmount(r.outstanding)}`,
               })),
             ]}
-            onChange={(e) => setPayrollId(e.target.value)}
+            onChange={(v) => setPayrollId(v)}
           />
         </FormSection>
       ) : isPetty ? (
         <FormSection title={t.sections.pettyCash}>
-          <SelectField
+          <PickField
             label={t.fields.pettyCashRequest}
             required
             value={requestId}
@@ -383,7 +384,7 @@ export function MoneyDocForm({
                 label: `${r.document_no} · ${r.fund_code} ${r.fund_name} · ${t.pettyCashKinds[r.kind] ?? r.kind} · ${formatAmount(r.amount)}`,
               })),
             ]}
-            onChange={(e) => setRequestId(e.target.value)}
+            onChange={(v) => setRequestId(v)}
           />
           {request && (
             <dl className="grid gap-x-6 gap-y-2 text-sm sm:col-span-2 sm:grid-cols-3">
@@ -423,14 +424,14 @@ export function MoneyDocForm({
             />
             {api.billingNotes && party && (
               <div className="flex flex-col gap-1 sm:col-span-2">
-                <SelectField
+                <PickField
                   label={tr.billingNote}                  value={note}
                   options={[
                     { value: '', label: texts.common.none },
                     ...notes.map((n) => ({ value: n.id, label: `${n.document_no} · ${formatDate(n.due_date)} · ${formatAmount(n.outstanding)}` })),
                     ...(note && !notes.some((n) => n.id === note) ? [{ value: note, label: note }] : []),
                   ]}
-                  onChange={(e) => setNote(e.target.value)}
+                  onChange={(v) => setNote(v)}
                 />              </div>
             )}
           </>
@@ -558,14 +559,14 @@ export function MoneyDocForm({
                               onChange={(e) => setSel(inv.id, { wht: e.target.value })}
                             />
                           ) : (
-                            <SelectField
+                            <PickField
                               label={`${t.fields.whtType} ${inv.document_no}`}
                               hideLabel
                               disabled={!s?.on}
                               value={s?.whtType ?? ''}
                               options={[{ value: '', label: t.noWht }, ...whtTypes.map((w) => ({ value: w.id, label: `${w.name} ${w.rate}%` }))]}
                               className="w-48"
-                              onChange={(e) => setSel(inv.id, { whtType: e.target.value })}
+                              onChange={(v) => setSel(inv.id, { whtType: v })}
                             />
                           )}
                         </td>
@@ -632,13 +633,13 @@ export function MoneyDocForm({
                       </td>
                       {mode === 'payment' && (
                         <td className="px-2 py-2">
-                          <SelectField
+                          <PickField
                             label={`${t.fields.whtType} ${format(t.lines.line, { n })}`}
                             hideLabel
                             value={l.whtType}
                             options={[{ value: '', label: t.noWht }, ...whtTypes.map((w) => ({ value: w.id, label: `${w.name} ${w.rate}%` }))]}
                             className="w-48"
-                            onChange={(e) => up({ whtType: e.target.value })}
+                            onChange={(v) => up({ whtType: v })}
                           />
                         </td>
                       )}

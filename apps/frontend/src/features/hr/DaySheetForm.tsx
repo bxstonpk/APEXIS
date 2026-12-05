@@ -12,6 +12,7 @@ import { formatDate } from '@/lib/format'
 import { apiRequest, errorMessage } from '@/lib/http'
 import { showToast } from '@/lib/toast'
 import { shiftDay, type DaySheet, type Ref, type WorkKind } from './types'
+import { PickField } from '@/features/forms/PickField'
 
 type Row = { contractor: Ref; inactive: boolean; kind: '' | WorkKind; project: string; days: '1' | '0.5'; ot: string; note: string }
 
@@ -125,7 +126,7 @@ export function DaySheetForm({ apiPath, sheet, projects, canManage }: { apiPath:
       {error && <Alert tone="error">{error}</Alert>}
       {!readOnly && rows.length > 0 && (
         <div className="flex flex-wrap items-end gap-2 rounded-(--radius-panel) border border-line bg-surface p-4 shadow-card">
-          <SelectField label={t.bulkProject} value={bulk} options={projectOptions} onChange={(e) => setBulk(e.target.value)} className="w-full sm:w-80" />
+          <PickField label={t.bulkProject} value={bulk} options={projectOptions} onChange={(v) => setBulk(v)} className="w-full sm:w-80" />
           <Button variant="secondary" disabled={!bulk} onClick={applyBulk}>
             <UsersRound aria-hidden />
             {t.applyBulk}
@@ -191,8 +192,8 @@ export function DaySheetForm({ apiPath, sheet, projects, canManage }: { apiPath:
                     </td>
                     <td className="px-3 py-2">
                       {work && (
-                        <SelectField label={`${t.project} ${name}`} hideLabel value={r.project} options={projectOptions} disabled={readOnly}
-                          error={errors[r.contractor.id]} onChange={(e) => update(r.contractor.id, { project: e.target.value })} className="min-w-56" />
+                        <PickField label={`${t.project} ${name}`} hideLabel value={r.project} options={projectOptions} disabled={readOnly}
+                          error={errors[r.contractor.id]} onChange={(v) => update(r.contractor.id, { project: v })} className="min-w-56" />
                       )}
                     </td>
                     <td className="px-3 py-2">

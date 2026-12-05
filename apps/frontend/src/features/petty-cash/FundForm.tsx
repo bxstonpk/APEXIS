@@ -1,13 +1,14 @@
 'use client'
 
 import { useRef, useState, type FormEvent } from 'react'
-import { ReferenceSelect, SelectField, TextField } from '@/components'
+import { ReferenceSelect, TextField } from '@/components'
 import { texts } from '@/config'
 import { normalizeAmount, toUnits } from '@/features/accounting/money'
 import { FormActions, FormNotices, FormSection, StatusSelect } from '@/features/forms/FormParts'
 import { useResourceForm } from '@/features/forms/useResourceForm'
 import { focusFirstInvalid, normalizeCode, requiredMessage } from '@/lib/validation'
 import type { Fund, Ref, UserRef } from './types'
+import { PickField } from '@/features/forms/PickField'
 
 /**
  * กองทุนเงินสดย่อย — body ตรงกับ POST / PUT /petty-cash-funds
@@ -81,14 +82,14 @@ export function FundForm({
           onChange={(e) => setV((s) => ({ ...s, code: normalizeCode(e.target.value) }))}
         />
         <TextField label={f.name} required value={v.name} maxLength={200} disabled={readOnly} error={errors.name} onChange={(e) => setV((s) => ({ ...s, name: e.target.value }))} />
-        <SelectField
+        <PickField
           label={f.custodian}
           required
           value={v.custodian}
           disabled={readOnly}
           error={errors.custodian}
           options={[{ value: '', label: texts.common.none }, ...options.map((m) => ({ value: m.id, label: m.name || m.id }))]}
-          onChange={(e) => setV((s) => ({ ...s, custodian: e.target.value }))}
+          onChange={(v) => setV((s) => ({ ...s, custodian: v }))}
         />
         <TextField
           label={f.imprest}

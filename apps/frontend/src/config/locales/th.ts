@@ -313,10 +313,14 @@ export const th = {
 
   /** ช่องเลือกข้อมูลอ้างอิง (พิมพ์ค้นหา) */
   reference: {
-    placeholder: 'พิมพ์เพื่อค้นหารหัส / ชื่อ',
+    placeholder: '— เลือก —',
     searching: 'กำลังค้นหา...',
     noResults: 'ไม่พบรายการ',
     clear: 'ล้างค่า{label}',
+    search: 'ค้นหารหัส / ชื่อ',
+    loadMore: 'แสดงเพิ่ม',
+    cancel: 'ปิด',
+    pick: 'เลือก{label}',
   },
 
   businessUnits: {

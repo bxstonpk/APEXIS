@@ -3,7 +3,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Alert, Button, ButtonLink, ReferenceSelect, SelectField, TextField } from '@/components'
+import { Alert, Button, ButtonLink, ReferenceSelect, TextField } from '@/components'
 import { format, texts } from '@/config'
 import { formatAmount, normalizeAmount, toUnits } from '@/features/accounting/money'
 import { FormBar, FormSection } from '@/features/forms/FormParts'
@@ -14,6 +14,7 @@ import { focusFirstInvalid, requiredMessage } from '@/lib/validation'
 import { lineAmounts, sumAmounts } from './calc'
 import type { PurchaseOrder } from '@/features/purchasing/types'
 import type { Order, Quotation, Ref } from './types'
+import { PickField } from '@/features/forms/PickField'
 
 /**
  * ฟอร์มใบเสนอราคา / ใบสั่งขาย / ใบสั่งซื้อ (สร้าง / แก้ร่าง) — ตารางสินค้า + ยอดรวมแสดงสด (สูตรเดียวกับ backend)
@@ -177,11 +178,11 @@ export function SalesDocForm({
           className="sm:col-span-2"
         />
         {branchOptions.length > 1 && (
-          <SelectField
+          <PickField
             label={purchase ? tp.fields.supplierBranch : t.fields.customerBranch}
             value={branchNo}
             options={branchOptions}
-            onChange={(e) => setBranchNo(e.target.value)}
+            onChange={(v) => setBranchNo(v)}
             className="sm:col-span-2"
           />
         )}
