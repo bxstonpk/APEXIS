@@ -48,7 +48,8 @@ describe('สายเอกสาร', () => {
         vat={{ registered: true, rate: '7' }}
       />,
     )
-    await userEvent.type(screen.getByRole('combobox', { name: line(texts.sales.lines.item) }), 'S')
+    await userEvent.click(screen.getByRole('button', { name: line(texts.sales.lines.item) }))
+    await userEvent.type(screen.getByRole('combobox', { name: texts.reference.search }), 'S')
     await vi.waitFor(() => expect(calls(fetch).some(([u]) => String(u).includes('/it?'))).toBe(true))
     const url = calls(fetch).find(([u]) => String(u).includes('/it?'))![0]
     expect(new URL(url, 'http://x').searchParams.get('type')).toBe('service')

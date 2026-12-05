@@ -13,6 +13,7 @@ import { formatDate, today } from '@/lib/format'
 import { apiRequest, errorMessage } from '@/lib/http'
 import { showToast } from '@/lib/toast'
 import { focusFirstInvalid, normalizeCode, requiredMessage } from '@/lib/validation'
+import { PickField } from '@/features/forms/PickField'
 import {
   recentPayrollPeriods,
   type Allowance,
@@ -442,8 +443,8 @@ export function LeaveForm({ apiPath, listHref, employeesApi, types, canManage, i
       <FormSection title={t.sections.general}>
         <ReferenceSelect label={f.employee} required source={employeesApi} params={{ status: 'active' }} value={employee} onChange={setEmployee}
           error={errors.employee} disabled={readOnly} texts={texts.reference} />
-        <SelectField label={f.type} required value={v.type} disabled={readOnly} error={errors.type}
-          options={[{ value: '', label: texts.common.none }, ...typeOptions.map((x) => ({ value: x.id, label: `${x.code} ${x.name}` }))]} onChange={set('type')} />
+        <PickField label={f.type} required value={v.type} disabled={readOnly} error={errors.type}
+          options={[{ value: '', label: texts.common.none }, ...typeOptions.map((x) => ({ value: x.id, code: x.code, label: x.name }))]} onChange={(type) => setV((s) => ({ ...s, type }))} />
         <TextField label={f.from} type="date" required value={v.from} disabled={readOnly}
           onChange={(e) => setV((s) => ({ ...s, from: e.target.value, to: s.to < e.target.value ? e.target.value : s.to }))} />
         <TextField label={f.to} type="date" required value={v.to} disabled={readOnly} error={errors.to} onChange={set('to')} />
@@ -868,10 +869,10 @@ export function PayrollLinesEditor({ apiPath, run, types }: { apiPath: string; r
         {lines.length === 0 && <p className="text-sm text-ink-muted">{t.empty}</p>}
         {lines.map((l, i) => (
           <div key={l.key} className="grid items-start gap-2 sm:grid-cols-[1.4fr_1.2fr_9rem_1fr_auto]">
-            <SelectField label={t.employee} hideLabel={i > 0} value={l.employee} options={employeeOptions} error={errors[`e-${l.key}`]}
-              onChange={(e) => update(l.key, { employee: e.target.value })} />
-            <SelectField label={t.type} hideLabel={i > 0} value={l.type} options={typeOptions} error={errors[`t-${l.key}`]}
-              onChange={(e) => update(l.key, { type: e.target.value })} />
+            <PickField label={t.employee} hideLabel={i > 0} value={l.employee} options={employeeOptions} error={errors[`e-${l.key}`]}
+              onChange={(v) => update(l.key, { employee: v })} />
+            <PickField label={t.type} hideLabel={i > 0} value={l.type} options={typeOptions} error={errors[`t-${l.key}`]}
+              onChange={(v) => update(l.key, { type: v })} />
             <TextField label={t.amount} hideLabel={i > 0} inputMode="decimal" value={l.amount} error={errors[`a-${l.key}`]} className={numField}
               onChange={(e) => update(l.key, { amount: e.target.value })} />
             <TextField label={t.note} hideLabel={i > 0} value={l.note} maxLength={200} onChange={(e) => update(l.key, { note: e.target.value })} />

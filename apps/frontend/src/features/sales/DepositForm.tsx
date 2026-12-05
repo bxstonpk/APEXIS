@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Alert, Button, ButtonLink, ReferenceSelect, SelectField, TextField } from '@/components'
+import { Alert, Button, ButtonLink, ReferenceSelect, TextField } from '@/components'
 import { format, texts } from '@/config'
 import { formatAmount, normalizeAmount, toUnits } from '@/features/accounting/money'
 import { FormBar, FormSection } from '@/features/forms/FormParts'
@@ -13,6 +13,7 @@ import { focusFirstInvalid, requiredMessage } from '@/lib/validation'
 import { lineAmounts } from './calc'
 import type { Vat } from './SalesDocForm'
 import type { Order, Ref } from './types'
+import { PickField } from '@/features/forms/PickField'
 
 /**
  * ใบรับเงินมัดจำ / ใบกำกับภาษี — ภาษีขายเกิดวันที่เอกสาร (รับเงินก่อนส่งมอบ / ให้บริการ)
@@ -122,7 +123,7 @@ export function DepositForm({
           />
         )}
         {branchOptions.length > 1 && (
-          <SelectField label={t.fields.customerBranch} value={branchNo} options={branchOptions} onChange={(e) => setBranchNo(e.target.value)} className="sm:col-span-2" />
+          <PickField label={t.fields.customerBranch} value={branchNo} options={branchOptions} onChange={(v) => setBranchNo(v)} className="sm:col-span-2" />
         )}
         <TextField label={t.fields.date} required type="date" value={head.date} error={errors.date} onChange={(e) => setHead((h) => ({ ...h, date: e.target.value }))} />
         <TextField

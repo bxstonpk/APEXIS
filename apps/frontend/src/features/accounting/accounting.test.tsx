@@ -206,7 +206,7 @@ describe('EntryForm', () => {
     expect(toggle).toHaveTextContent('1')
     await userEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByLabelText(tl.branch)).toHaveValue('HQ · สำนักงานใหญ่')
+    expect(screen.getByLabelText(tl.branch)).toHaveTextContent('HQ · สำนักงานใหญ่')
   })
 
   it('ผ่านรายการต้องสมดุล — ไม่ส่ง API เมื่อยังไม่สมดุล', async () => {
