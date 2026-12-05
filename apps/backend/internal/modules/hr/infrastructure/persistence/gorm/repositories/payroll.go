@@ -567,14 +567,22 @@ func NewPayrollReportRepository(db *gorm.DB) *PayrollReportRepository {
 	return &PayrollReportRepository{db: db}
 }
 
-// Tax — query เดียว: ใบรายคนของงวดที่อนุมัติแล้ว (วันสิ้นงวดในช่วง) รวมต่อพนักงาน JOIN ข้อมูลพนักงานปัจจุบัน
-func (r *PayrollReportRepository) Tax(ctx context.Context, companyID vo.CompanyID, from, to time.Time, employeeID *vo.EmployeeID) ([]dto.TaxRow, error) {
-	q := database.Conn(ctx, r.db).Table("hr_payroll_slips AS s").
-		Select(`s.employee_id, e.code, `+employeeName+` AS name, e.title, e.first_name, e.last_name, e.national_id, e.address,
-			MAX(COALESCE(r.payment_date, r.period_end)) AS paid_date, SUM(s.taxable + s.irregular) AS income, SUM(s.tax) AS tax,
-			SUM(s.sso) AS sso, SUM(s.pf) AS pf`).
-		Joins("JOIN hr_payroll_runs r ON r.id = s.run_id").Joins("JOIN hr_employees e ON e.id = s.employee_id").
-		Where("s.company_id = ? AND r.status = ? AND r.period_end BETWEEN ? AND ?", uuidOf(companyID), approved, from, to)
+// Tax — query เดียว: ใบรายคนของงวดที่อนุมัติแล้ว (วันสิ้นงวดในช่วง) [+ ยอดยกมาของปี (UNION ALL)] รวมต่อพนักงาน JOIN ข้อมูลพนักงานปัจจุบัน
+func (r *PayrollReportRepository) Tax(ctx context.Context, companyID vo.CompanyID, from, to time.Time, employeeID *vo.EmployeeID, withOpening bool) ([]dto.TaxRow, error) {
+	src := `SELECT s.employee_id, COALESCE(r.payment_date, r.period_end) AS paid_date, s.taxable + s.irregular AS income, s.tax, s.sso, s.pf
+		FROM hr_payroll_slips s JOIN hr_payroll_runs r ON r.id = s.run_id
+		WHERE s.company_id = ? AND r.status = ? AND r.period_end BETWEEN ? AND ?`
+	args := []any{uuidOf(companyID), approved, from, to}
+	if withOpening {
+		src += `
+		UNION ALL SELECT a.employee_id, NULL, a.opening_income, a.opening_tax, a.opening_sso, a.opening_pf
+		FROM hr_tax_allowances a WHERE a.company_id = ? AND a.year = ? AND a.opening_month > 0`
+		args = append(args, uuidOf(companyID), from.Year())
+	}
+	q := database.Conn(ctx, r.db).Table("(?) AS s", gorm.Expr(src, args...)).
+		Select(`s.employee_id, e.code, ` + employeeName + ` AS name, e.title, e.first_name, e.last_name, e.national_id, e.address,
+			MAX(s.paid_date) AS paid_date, SUM(s.income) AS income, SUM(s.tax) AS tax, SUM(s.sso) AS sso, SUM(s.pf) AS pf`).
+		Joins("JOIN hr_employees e ON e.id = s.employee_id")
 	if employeeID != nil {
 		q = q.Where("s.employee_id = ?", uuidOf(*employeeID))
 	}
@@ -582,16 +590,15 @@ func (r *PayrollReportRepository) Tax(ctx context.Context, companyID vo.CompanyI
 		EmployeeID                                         uuid.UUID
 		Code, Name, Title, FirstName, LastName, NationalID string
 		Address                                            string
-		PaidDate                                           time.Time
+		PaidDate                                           *time.Time
 		Income, Tax, SSO, PF                               decimal.Decimal
 	}
 	err := q.Group("s.employee_id, e.code, e.title, e.first_name, e.last_name, e.national_id, e.address").
-		Having("SUM(s.taxable + s.irregular) > 0 OR SUM(s.tax) > 0").Order("e.code").Scan(&rows).Error
+		Having("SUM(s.income) > 0 OR SUM(s.tax) > 0").Order("e.code").Scan(&rows).Error
 	out := make([]dto.TaxRow, len(rows))
 	for i, x := range rows {
-		d := dateOnly(x.PaidDate)
 		out[i] = dto.TaxRow{Employee: dto.Ref{ID: x.EmployeeID.String(), Code: x.Code, Name: x.Name}, Title: x.Title, FirstName: x.FirstName,
-			LastName: x.LastName, NationalID: x.NationalID, Address: x.Address, PaidDate: &d, Income: x.Income, Tax: x.Tax, SSO: x.SSO, PF: x.PF}
+			LastName: x.LastName, NationalID: x.NationalID, Address: x.Address, PaidDate: optDate(x.PaidDate), Income: x.Income, Tax: x.Tax, SSO: x.SSO, PF: x.PF}
 	}
 	return out, err
 }

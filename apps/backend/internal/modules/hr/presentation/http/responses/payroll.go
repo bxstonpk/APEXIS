@@ -98,19 +98,29 @@ func FromSalaries(in []dto.Salary) []Salary {
 }
 
 type Allowance struct {
-	Year             int    `json:"year"`
-	Spouse           bool   `json:"spouse"`
-	Children         int    `json:"children"`
-	Parents          int    `json:"parents"`
-	LifeInsurance    string `json:"life_insurance"`
-	HealthInsurance  string `json:"health_insurance"`
-	HomeLoanInterest string `json:"home_loan_interest"`
-	Other            string `json:"other"`
+	Year             int     `json:"year"`
+	Spouse           bool    `json:"spouse"`
+	Children         int     `json:"children"`
+	Parents          int     `json:"parents"`
+	LifeInsurance    string  `json:"life_insurance"`
+	HealthInsurance  string  `json:"health_insurance"`
+	HomeLoanInterest string  `json:"home_loan_interest"`
+	Other            string  `json:"other"`
+	Opening          Opening `json:"opening"`
+}
+
+type Opening struct {
+	Month  int    `json:"month"`
+	Income string `json:"income"`
+	Tax    string `json:"tax"`
+	SSO    string `json:"sso"`
+	PF     string `json:"pf"`
 }
 
 func FromAllowance(a entities.TaxAllowance) Allowance {
 	return Allowance{Year: a.Year, Spouse: a.Spouse, Children: a.Children, Parents: a.Parents, LifeInsurance: str(a.LifeInsurance),
-		HealthInsurance: str(a.HealthInsurance), HomeLoanInterest: str(a.HomeLoanInterest), Other: str(a.Other)}
+		HealthInsurance: str(a.HealthInsurance), HomeLoanInterest: str(a.HomeLoanInterest), Other: str(a.Other),
+		Opening: Opening{Month: a.Opening.Month, Income: str(a.Opening.Income), Tax: str(a.Opening.Tax), SSO: str(a.Opening.SSO), PF: str(a.Opening.PF)}}
 }
 
 // ---------- ลา / ลงเวลา ----------

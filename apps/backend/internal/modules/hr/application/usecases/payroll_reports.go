@@ -32,16 +32,16 @@ func taxReport(rows []dto.TaxRow) dto.TaxReport {
 // PND1: เดือน (monthStart = วันที่ 1)
 func (uc *PayrollReportUseCases) PND1(ctx context.Context, a dto.Actor, monthStart time.Time) (dto.TaxReport, error) {
 	return read(ctx, uc.base, a, vo.PermReportRead, func() (dto.TaxReport, error) {
-		rows, err := uc.reports.Tax(ctx, a.CompanyID, monthStart, monthStart.AddDate(0, 1, -1), nil)
+		rows, err := uc.reports.Tax(ctx, a.CompanyID, monthStart, monthStart.AddDate(0, 1, -1), nil, false)
 		return taxReport(rows), err
 	})
 }
 
-// Annual: ภ.ง.ด.1ก / 50 ทวิ ของปี (employeeID = เฉพาะคน)
+// Annual: ภ.ง.ด.1ก / 50 ทวิ ของปี (employeeID = เฉพาะคน) — รวมยอดยกมาก่อนเริ่มใช้ระบบ
 func (uc *PayrollReportUseCases) Annual(ctx context.Context, a dto.Actor, year int, employeeID *vo.EmployeeID) (dto.TaxReport, error) {
 	return read(ctx, uc.base, a, vo.PermReportRead, func() (dto.TaxReport, error) {
 		from := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
-		rows, err := uc.reports.Tax(ctx, a.CompanyID, from, from.AddDate(1, 0, -1), employeeID)
+		rows, err := uc.reports.Tax(ctx, a.CompanyID, from, from.AddDate(1, 0, -1), employeeID, true)
 		return taxReport(rows), err
 	})
 }

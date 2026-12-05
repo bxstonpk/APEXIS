@@ -306,7 +306,7 @@ func (uc *PayrollUseCases) compute(ctx context.Context, companyID vo.CompanyID, 
 	if err != nil {
 		return c, err
 	}
-	allow, err := uc.allowances.ForEmployees(ctx, companyID, ids, p.From.Year())
+	taxYear, err := uc.allowances.ForEmployees(ctx, companyID, ids, p.From.Year())
 	if err != nil {
 		return c, err
 	}
@@ -324,7 +324,7 @@ func (uc *PayrollUseCases) compute(ctx context.Context, companyID vo.CompanyID, 
 		}
 		in := services.SalaryInput{Part: p.Part, Month: int(p.From.Month()), MonthSalary: salary,
 			EmployedDays: e.EmployedDays(p.From, p.To), PartDays: p.Days(), MonthEmployed: e.EmployedDays(p.MonthStart(), p.MonthEnd()), MonthDays: monthDays,
-			UnpaidDays: unpaid[e.ID], LateMinutes: late[e.ID], OT: ot[e.ID], Lines: byEmp[e.ID], YTD: ytd[e.ID], Allowances: allow[e.ID],
+			UnpaidDays: unpaid[e.ID], LateMinutes: late[e.ID], OT: ot[e.ID], Lines: byEmp[e.ID], YTD: taxYear[e.ID].Opening.AddTo(ytd[e.ID], int(p.From.Month())), Allowances: taxYear[e.ID].Allowances(),
 			Loans: loans[e.ID], SSOEnrolled: e.SSOEnrolled, PFRate: e.PFRate, PFEmployer: e.PFEmployer,
 			SSORate: s.SSORate, SSOFloor: s.SSOFloor, SSOCeiling: s.SSOCeiling, LateDeduction: s.LateDeduction}
 		if in.UnpaidDays.IsZero() {

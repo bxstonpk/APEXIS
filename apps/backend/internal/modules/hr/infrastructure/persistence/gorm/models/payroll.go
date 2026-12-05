@@ -86,7 +86,13 @@ type AllowanceModel struct {
 	HealthInsurance  decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
 	HomeLoanInterest decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
 	Other            decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
-	UpdatedAt        time.Time       `gorm:"not null"`
+	// ยอดยกมาก่อนเริ่มใช้ระบบ (ม.ค. ถึง opening_month; 0 = ไม่มี)
+	OpeningMonth  int             `gorm:"not null;default:0;check:chk_hr_allowances_opening,opening_month >= 0 AND opening_month <= 11"`
+	OpeningIncome decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
+	OpeningTax    decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
+	OpeningSSO    decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;column:opening_sso"`
+	OpeningPF     decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;column:opening_pf"`
+	UpdatedAt     time.Time       `gorm:"not null"`
 }
 
 func (AllowanceModel) TableName() string { return "hr_tax_allowances" }

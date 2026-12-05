@@ -48,7 +48,8 @@ type SalaryRepository interface {
 type AllowanceRepository interface {
 	Get(ctx context.Context, companyID vo.CompanyID, employeeID vo.EmployeeID, year int) (entities.TaxAllowance, error)
 	Save(ctx context.Context, companyID vo.CompanyID, employeeID vo.EmployeeID, a entities.TaxAllowance) error
-	ForEmployees(ctx context.Context, companyID vo.CompanyID, ids []vo.EmployeeID, year int) (map[vo.EmployeeID]services.Allowances, error)
+	// ForEmployees: ค่าลดหย่อน + ยอดยกมาของปีต่อพนักงาน (ไม่กรอก = ไม่มีในผลลัพธ์) — query เดียว
+	ForEmployees(ctx context.Context, companyID vo.CompanyID, ids []vo.EmployeeID, year int) (map[vo.EmployeeID]entities.TaxAllowance, error)
 }
 
 type LeaveTypeRepository interface {
@@ -123,7 +124,8 @@ type PayrollRepository interface {
 // PayrollReportRepository: รายงานเงินเดือนจากงวดที่อนุมัติแล้ว — query เดียวต่อรายงาน
 type PayrollReportRepository interface {
 	// Tax: ภ.ง.ด.1 (from–to = เดือน) / ภ.ง.ด.1ก + 50 ทวิ (ทั้งปี) — เงินได้ที่คิดภาษี + ภาษี + ประกันสังคม + กองทุนต่อพนักงาน (งวดตามวันสิ้นงวด)
-	Tax(ctx context.Context, companyID vo.CompanyID, from, to time.Time, employeeID *vo.EmployeeID) ([]dto.TaxRow, error)
+	// withOpening = รวมยอดยกมาของปี from (ภ.ง.ด.1ก / 50 ทวิ ทั้งปี)
+	Tax(ctx context.Context, companyID vo.CompanyID, from, to time.Time, employeeID *vo.EmployeeID, withOpening bool) ([]dto.TaxRow, error)
 	// SSO: ค่าจ้าง / เงินสมทบของเดือน ต่อพนักงาน
 	SSO(ctx context.Context, companyID vo.CompanyID, monthStart time.Time) ([]dto.SSORow, error)
 	Register(ctx context.Context, companyID vo.CompanyID, from, to time.Time) ([]dto.PayrollRegisterRow, error)
