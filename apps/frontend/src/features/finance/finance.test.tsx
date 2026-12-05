@@ -69,3 +69,46 @@ describe('MoneyDocForm (จ่ายเงินอื่น)', () => {
     expect(screen.getAllByText(t.errors.accountRequired).length).toBeGreaterThan(0)
   })
 })
+
+describe('MoneyDocForm (เครดิตของคู่ค้า)', () => {
+  const receiptApi = {
+    submit: '/companies/c1/receipts',
+    open: '/companies/c1/receipts/open-invoices',
+    parties: '/companies/c1/customers',
+    accounts: '/companies/c1/accounts',
+    cashAccounts: '/companies/c1/cash-accounts',
+    refund: { parties: '/companies/c1/suppliers', open: '/companies/c1/receipts/supplier-credits' },
+  }
+  const open = [
+    { id: 'iv1', document_no: 'IV-1', partner_ref: '', date: '2026-03-01', due_date: '2026-03-31', net: '1000', gross: '1070', outstanding: '1070', kind: 'invoice' },
+    { id: 'cr1', document_no: 'CN-1', partner_ref: 'credit_note', date: '2026-03-05', due_date: '2026-03-05', net: '10.7', gross: '10.7', outstanding: '10.7', kind: 'credit' },
+  ]
+
+  it('รับชำระหนี้: เครดิตหักกลบเป็นยอดติดลบ + รับเกินยอด = ยอดเงินจริง', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { data: open })))
+    render(
+      <MoneyDocForm mode="receipt" api={receiptApi} docsPath="/r" listHref="/r" initialParty={{ id: 'cu1', code: 'C', name: 'ลูกค้า C' }} />,
+    )
+    expect(screen.getByRole('radio', { name: t.kinds.receipt.supplier_refund })).toBeInTheDocument()
+    await screen.findByText('CN-1')
+    expect(screen.getByText(t.receipts.kindBadge.credit!)).toBeInTheDocument()
+    expect(screen.getByText('(10.70)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: format(t.invoices.select, { no: 'IV-1' }) }))
+    await userEvent.click(screen.getByRole('checkbox', { name: format(t.invoices.select, { no: 'CN-1' }) }))
+    await userEvent.type(screen.getByLabelText(t.fields.excessReceipt), '50')
+    const summary = screen.getByRole('complementary', { name: t.totals.net })
+    expect(within(summary).getByText(t.totals.credits)).toBeInTheDocument()
+    expect(within(summary).getByText('1,070.00')).toBeInTheDocument()
+    expect(within(summary).getByText('(10.70)')).toBeInTheDocument()
+    expect(within(summary).getByText('1,109.30')).toBeInTheDocument()
+  })
+
+  it('รับเงินคืนจากผู้ขาย: ใช้เครดิตของผู้ขาย ยอดเป็นบวก ไม่มีช่องรับเกินยอด', async () => {
+    const fetch = vi.fn(async () => json(200, { data: [open[1]] }))
+    vi.stubGlobal('fetch', fetch)
+    render(<MoneyDocForm mode="receipt" api={receiptApi} docsPath="/r" listHref="/r" />)
+    await userEvent.click(screen.getByRole('radio', { name: t.kinds.receipt.supplier_refund }))
+    expect(screen.getByText(t.invoices.pickParty)).toBeInTheDocument()
+    expect(screen.queryByLabelText(t.fields.excessReceipt)).not.toBeInTheDocument()
+  })
+})

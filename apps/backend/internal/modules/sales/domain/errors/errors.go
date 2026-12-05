@@ -63,6 +63,10 @@ var (
 	ErrInvoicePaid       = errors.New("invoice has receipts (cancel the receipts first)")
 	ErrOverReceipt       = errors.New("amount exceeds the invoice outstanding balance")   // detailed
 	ErrInvoiceNotPayable = errors.New("invoice is not a posted invoice of this customer") // detailed
+	ErrCreditNotFound    = errors.New("customer credit not found")                                     // detailed
+	ErrCreditNotUsable   = errors.New("credit is not an open credit of this customer")                 // detailed
+	ErrOverCreditUse     = errors.New("amount exceeds the remaining credit")                            // detailed
+	ErrCreditUsed        = errors.New("credit has been used; cancel the documents that use it first") // detailed
 	ErrNoFiscalPeriod    = errors.New("no fiscal period covers the date")
 	ErrPeriodClosed      = errors.New("fiscal period is closed")
 	ErrSettingsMissing   = errors.New("sales settings are incomplete")                                      // detailed
@@ -106,7 +110,7 @@ var all = []error{
 	ErrCodeExists, ErrInUse, ErrDocumentNoUsed, ErrQuotationUsed, ErrTaxIDExists,
 	ErrCompanyInactive, ErrCustomerInactive, ErrItemInactive, ErrVatNotApplicable, ErrNotDraft, ErrQuotationState,
 	ErrQuotationExpired, ErrOrderNotApproved, ErrOrderNotOpen, ErrOrderHasActivity, ErrOverDelivery, ErrOverInvoice,
-	ErrDeliveryInvoiced, ErrAlreadyCancelled, ErrInvoicePaid, ErrOverReceipt, ErrInvoiceNotPayable,
+	ErrDeliveryInvoiced, ErrAlreadyCancelled, ErrInvoicePaid, ErrOverReceipt, ErrInvoiceNotPayable, ErrCreditNotFound, ErrCreditNotUsable, ErrOverCreditUse, ErrCreditUsed,
 	ErrNoFiscalPeriod, ErrPeriodClosed, ErrSettingsMissing, ErrAccountInvalid, ErrJournalInvalid, ErrWarehouseRequired, ErrBranchNotFound,
 	ErrForbidden,
 }

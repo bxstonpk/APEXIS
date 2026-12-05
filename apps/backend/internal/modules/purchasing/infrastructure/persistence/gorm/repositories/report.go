@@ -106,8 +106,8 @@ type agingRow struct {
 // ยอดค้าง = ยอดรวม VAT ของใบแจ้งหนี้ - ยอดจ่ายถึงวันที่รายงาน (ใบที่จ่ายครบแล้วไม่แสดง)
 func (r *ReportRepository) Aging(ctx context.Context, companyID vo.CompanyID, f dto.AgingFilter) (listing.Result[dto.AgingRow], dto.AgingRow, error) {
 	where := []string{"i.company_id = ?", "i.status = 'posted'", "i.posting_date <= ?", "i.open_amount <> 0"}
-	// placeholder ของ subquery ยอดจ่าย (บริษัท, ณ วันที่) อยู่ใน FROM ก่อน WHERE
-	args := []any{uuidOf(companyID), f.AsOf, uuidOf(companyID), f.AsOf}
+	// placeholder: subquery ยอดชำระ (บริษัท, ณ วันที่) + เครดิตคงเหลือ (บริษัท, ณ วันที่, บริษัท) อยู่ใน FROM ก่อน WHERE
+	args := []any{uuidOf(companyID), f.AsOf, uuidOf(companyID), f.AsOf, uuidOf(companyID), uuidOf(companyID), f.AsOf}
 	if f.SupplierID != nil {
 		where = append(where, "i.supplier_id = ?")
 		args = append(args, uuidOf(*f.SupplierID))
@@ -125,7 +125,17 @@ func (r *ReportRepository) Aging(ctx context.Context, companyID vo.CompanyID, f 
 		  LEFT JOIN (SELECT st.invoice_id, SUM(st.amount) AS amount
 		               FROM purchasing_invoice_settlements AS st
 		              WHERE st.company_id = ? AND st.status = 'posted' AND st.settled_on <= ?
-		              GROUP BY st.invoice_id) AS pd ON pd.invoice_id = inv.id) AS i
+		              GROUP BY st.invoice_id) AS pd ON pd.invoice_id = inv.id
+		UNION ALL
+		-- เครดิตของคู่ค้าที่ยังเหลือ ณ วันที่ (ติดลบ, อายุนับจากวันที่เกิดเครดิต)
+		SELECT cr.company_id, cr.supplier_id, cr.status, cr.credit_date, cr.credit_date,
+		       COALESCE(cu.amount, 0) - cr.amount
+		  FROM purchasing_supplier_credits AS cr
+		  LEFT JOIN (SELECT u.credit_id, SUM(u.amount) AS amount
+		               FROM purchasing_credit_uses AS u
+		              WHERE u.company_id = ? AND u.status = 'posted' AND u.used_on <= ?
+		              GROUP BY u.credit_id) AS cu ON cu.credit_id = cr.id
+		 WHERE cr.company_id = ?) AS i
 		JOIN purchasing_suppliers AS s ON s.id = i.supplier_id WHERE ` + strings.Join(where, " AND ")
 	bucket := func(cond string) string { return "SUM(CASE WHEN " + cond + " THEN i.open_amount ELSE 0 END)" }
 	// ?::date - due_date = จำนวนวันที่เลยกำหนด

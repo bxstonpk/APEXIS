@@ -128,6 +128,21 @@ type SettlementRepository interface {
 	Cancel(ctx context.Context, companyID vo.CompanyID, documentID uuid.UUID) error
 }
 
+// CreditRepository: เครดิตของลูกค้า + การใช้เครดิตในเอกสารของ finance (หักกลบ / จ่ายคืน)
+type CreditRepository interface {
+	Create(ctx context.Context, c *entities.Credit) error
+	// LockByIDs / LockBySource: FOR UPDATE เรียง id (กัน deadlock) — LockByIDs ไม่พบบางรายการ = ErrCreditNotFound
+	LockByIDs(ctx context.Context, companyID vo.CompanyID, ids []vo.CreditID) ([]*entities.Credit, error)
+	LockBySource(ctx context.Context, companyID vo.CompanyID, sourceID uuid.UUID) ([]*entities.Credit, error)
+	SaveState(ctx context.Context, credits []*entities.Credit) error
+	CreateUses(ctx context.Context, companyID vo.CompanyID, doc dto.SettlementDoc, uses []dto.CreditUse) error
+	// LockUses: การใช้ที่ยังมีผลของเอกสาร (FOR UPDATE)
+	LockUses(ctx context.Context, companyID vo.CompanyID, documentID uuid.UUID) ([]dto.CreditUse, error)
+	CancelUses(ctx context.Context, companyID vo.CompanyID, documentID uuid.UUID) error
+	// Open: เครดิตที่ยังเหลือของลูกค้า (customerID nil = ทุกราย) เรียงตามวันที่
+	Open(ctx context.Context, companyID vo.CompanyID, customerID *vo.CustomerID) ([]dto.OpenCredit, error)
+}
+
 type ReportRepository interface {
 	Outstanding(ctx context.Context, companyID vo.CompanyID, f dto.OutstandingFilter) (listing.Result[dto.OutstandingRow], error)
 	Aging(ctx context.Context, companyID vo.CompanyID, f dto.AgingFilter) (listing.Result[dto.AgingRow], dto.AgingRow, error)

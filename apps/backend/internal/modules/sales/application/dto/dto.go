@@ -536,20 +536,41 @@ type TaxReport struct {
 // ---------- การตัดยอดใบแจ้งหนี้ (เรียกโดย finance) ----------
 
 // SettlementDoc คือเอกสารรับเงินของ finance ที่ตัดยอด
+// SettlementDoc: Excess = รับเงินเกินยอด (เก็บเป็นเครดิตของลูกค้า)
 type SettlementDoc struct {
-	ID   uuid.UUID
-	No   string
-	Date time.Time
+	ID     uuid.UUID
+	No     string
+	Date   time.Time
+	Excess vo.Money
 }
 
+// SettlementLine: CreditID = ใช้เครดิตของลูกค้า (หักกลบในใบรับเงิน / จ่ายคืน) แทนการตัดยอดใบแจ้งหนี้
 type SettlementLine struct {
 	InvoiceID vo.InvoiceID
+	CreditID  *vo.CreditID
 	Amount    vo.Money
+}
+
+// CreditUse: ยอดเครดิตที่ใช้ในเอกสารของ finance
+type CreditUse struct {
+	CreditID vo.CreditID
+	Amount   vo.Money
+}
+
+// OpenCredit: เครดิตของลูกค้าที่ยังเหลือ (Source = credit_note / receipt)
+type OpenCredit struct {
+	ID         vo.CreditID
+	DocumentNo string
+	Source     string
+	Date       time.Time
+	Amount     vo.Money
+	Remaining  vo.Money
 }
 
 // SettledInvoice: VatBase / Vat = ภาษีขายที่ถึงกำหนดจากการรับเงินครั้งนี้ (ขายบริการ ม.78/1)
 type SettledInvoice struct {
-	ID         vo.InvoiceID
+	ID         vo.InvoiceID // Credit = id ของเครดิต
+	Credit     bool
 	DocumentNo string
 	Kind       vo.InvoiceKind
 	Net        vo.Money

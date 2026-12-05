@@ -180,7 +180,7 @@ export async function CreditNoteNewPage({ mode, companyId, invoiceId, invoiceKin
   const party = 'supplier_invoice_no' in inv ? inv.supplier.name : (inv as Invoice).customer.name
   return (
     <FormPage crumb={{ app: c.app, label: page.heading, href: c.path }} title={page.newTitle} description={`${inv.document_no} · ${party}`}>
-      {inv.status === 'posted' && toUnits(inv.outstanding) > 0n ? (
+      {inv.status === 'posted' ? (
         <CreditNoteForm
           mode={mode}
           invoice={creditable(mode, inv)}
@@ -191,7 +191,7 @@ export async function CreditNoteNewPage({ mode, companyId, invoiceId, invoiceKin
           allowanceOnly={service}
         />
       ) : (
-        <MessagePanel title={t.form.overOutstanding.replace(' ({amount})', '')} />
+        <MessagePanel title={t.form.notPosted} />
       )}
     </FormPage>
   )

@@ -26,6 +26,7 @@ export default async function Page({ params }: { params: Promise<{ companyId: st
           parties: financeApi.suppliers(companyId),
           accounts: financeApi.accounts(companyId),
           cashAccounts: financeApi.cashAccounts(companyId),
+          refund: { parties: financeApi.customers(companyId), open: `${financeApi.payments(companyId)}/customer-credits` },
           whtTypes: financeApi.paymentWhtTypes(companyId),
           pettyCash: `${financeApi.payments(companyId)}/petty-cash-requests`,
           // ค่าแรงผู้รับเหมา: ต้องดูทะเบียนผู้รับเหมาของแอปบุคคลได้

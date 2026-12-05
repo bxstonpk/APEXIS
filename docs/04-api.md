@@ -503,10 +503,14 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 | ทะเบียนเงินสด / ธนาคาร | `/cash-accounts[/{cashAccountID}]` | `type` (cash,bank), `status` | `finance.cash_account:read\|manage` |
 | ประเภทภาษีหัก ณ ที่จ่าย | `/withholding-tax-types[/{whtTypeID}]` | `status` | `finance.settings:read\|manage` |
 | ประเภทภาษีสำหรับหน้าจ่ายเงิน | `GET /payments/wht-types` | (เฉพาะ active) | `finance.payment:read` |
-| รับเงิน | `GET`, `POST /receipts`; `GET`, `PATCH /receipts/{receiptID}` | `kind` (customer,other), `status, party_id, cash_account_id, start_date, end_date`; sort `date\|document_no` | `finance.receipt:read\|post` |
-| เอกสารขายค้างรับ | `GET /receipts/open-invoices?customer_id=&billing_note_id=` | `billing_note_id` = เฉพาะใบในใบวางบิล | `finance.receipt:read` |
-| จ่ายเงิน | `GET`, `POST /payments`; `GET`, `PATCH /payments/{paymentID}` | `kind` (supplier,other) + เหมือนรับเงิน | `finance.payment:read\|post` |
-| ใบแจ้งหนี้ซื้อค้างจ่าย | `GET /payments/open-invoices?supplier_id=` | — | `finance.payment:read` |
+| รับเงิน | `GET`, `POST /receipts`; `GET`, `PATCH /receipts/{receiptID}` | `kind` (customer,supplier_refund,other), `status, party_id, cash_account_id, start_date, end_date`; sort `date\|document_no` | `finance.receipt:read\|post` |
+| เอกสารขายค้างรับ | `GET /receipts/open-invoices?customer_id=&billing_note_id=` | `billing_note_id` = เฉพาะใบในใบวางบิล; ไม่ส่ง = ต่อท้ายเครดิตคงเหลือของลูกค้า (`kind: credit`) | `finance.receipt:read` |
+| เครดิตของผู้ขาย | `GET /receipts/supplier-credits?supplier_id=` | (หน้ารับเงินคืนจากผู้ขาย) | `finance.receipt:read` |
+| จ่ายเงิน | `GET`, `POST /payments`; `GET`, `PATCH /payments/{paymentID}` | `kind` (supplier,customer_refund,other,petty_cash,contractor,payroll) + เหมือนรับเงิน | `finance.payment:read\|post` |
+| ใบแจ้งหนี้ซื้อค้างจ่าย | `GET /payments/open-invoices?supplier_id=` | ต่อท้ายเครดิตคงเหลือของผู้ขาย (`kind: credit`) | `finance.payment:read` |
+| เครดิตของลูกค้า | `GET /payments/customer-credits?customer_id=` | (หน้าจ่ายคืนเงินลูกค้า) | `finance.payment:read` |
+
+- **เครดิตของคู่ค้า** (2026-12-05): ใบลดหนี้ขาย / ซื้อเกินยอดค้างได้ (ไม่เกินที่เหลือของบรรทัด) — ส่วนเกินเป็นเครดิต; บรรทัด `{"invoice_id": "<id เครดิต>", "credit": true, "amount"}` — ใบรับชำระหนี้ / ใบจ่ายชำระหนี้ = หักกลบ (ยอดเอกสาร = ใบแจ้งหนี้ − เครดิต + `excess`), `supplier_refund` / `customer_refund` = มีแต่บรรทัดเครดิต; `excess` (รับ / จ่ายเกินยอด) เฉพาะ kind customer / supplier → เครดิตใหม่; ยอดสุทธิ 0 (หักกลบพอดี) = `methods: []`; ยกเลิกเอกสารที่สร้างเครดิตซึ่งถูกใช้แล้ว = 422 `credit_has_been_used;_cancel_the_documents_that_use_it_first`; response มี `excess`, `lines[].credit`
 | โอนเงินระหว่างบัญชี | `GET`, `POST /cash-transfers`; `GET`, `PATCH /cash-transfers/{transferID}` | `status, cash_account_id, start_date, end_date` | `finance.transfer:read\|post` |
 
 - เอกสารไม่มี draft — `POST` = ลงบัญชีทันที; `PATCH {"status":"cancelled"}` = กลับรายการ ณ วันที่เดิม (งวดต้องเปิด) และคืนยอดค้างให้ใบแจ้งหนี้
@@ -526,6 +530,13 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 { "kind": "customer", "customer_id": "…", "date": "2026-03-20",
   "lines": [ { "invoice_id": "…", "amount": "321", "wht": "9" } ],
   "methods": [ { "cash_account_id": "…", "amount": "312", "reference": "" } ] }
+// POST /receipts — รับชำระหนี้หักกลบเครดิต + รับเกินยอด 50 (เป็นเครดิตใหม่): methods = 1070 - 10.7 + 50
+{ "kind": "customer", "customer_id": "…", "date": "2026-03-23", "excess": "50",
+  "lines": [ { "invoice_id": "…", "amount": "1070" }, { "invoice_id": "<id เครดิต>", "credit": true, "amount": "10.7" } ],
+  "methods": [ { "cash_account_id": "…", "amount": "1109.3" } ] }
+// POST /payments — จ่ายคืนเงินลูกค้า (Dr ลูกหนี้ / Cr เงิน); รับเงินคืนจากผู้ขาย = POST /receipts kind supplier_refund + supplier_id
+{ "kind": "customer_refund", "customer_id": "…", "date": "2026-03-25",
+  "lines": [ { "invoice_id": "<id เครดิต>", "credit": true, "amount": "50" } ], "methods": [ { "cash_account_id": "…", "amount": "50" } ] }
 // POST /receipts — รับเงินอื่น
 { "kind": "other", "date": "2026-04-01", "payer": { "name": "ธนาคาร" },
   "lines": [ { "account_id": "<ดอกเบี้ยรับ>", "description": "ดอกเบี้ย", "amount": "12.50" } ], "methods": [ … ] }

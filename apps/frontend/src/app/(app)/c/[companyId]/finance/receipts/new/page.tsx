@@ -38,6 +38,7 @@ export default async function Page({ params, searchParams }: Props) {
           parties: financeApi.customers(companyId),
           accounts: financeApi.accounts(companyId),
           cashAccounts: financeApi.cashAccounts(companyId),
+          refund: { parties: financeApi.suppliers(companyId), open: `${financeApi.receipts(companyId)}/supplier-credits` },
           billingNotes: `/companies/${companyId}/billing-notes`,
         }}
       />

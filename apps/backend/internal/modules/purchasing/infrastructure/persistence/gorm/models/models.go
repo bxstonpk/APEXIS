@@ -303,6 +303,40 @@ type CreditNoteLineModel struct {
 func (CreditNoteLineModel) TableName() string { return "purchasing_credit_note_lines" }
 
 // SequenceModel: เลขลำดับล่าสุดต่อชนิดเอกสาร + คีย์ช่วงนับของรูปแบบเลขที่ (เช่น F2026, Y2026M02)
+// CreditModel: เครดิตของผู้ขาย (เจ้าหนี้ติดลบ) จากใบลดหนี้ที่เกินยอดค้าง / ใบจ่ายเงินที่จ่ายเกิน (source_id ของ finance ไม่มี FK)
+type CreditModel struct {
+	ID         uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	CompanyID  uuid.UUID       `gorm:"type:uuid;not null;index:idx_pur_credits_customer,priority:1;index:idx_pur_credits_source,priority:1"`
+	SupplierID uuid.UUID       `gorm:"type:uuid;not null;index:idx_pur_credits_customer,priority:2"`
+	Customer   *SupplierModel  `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
+	Source     string          `gorm:"size:20;not null;check:chk_pur_credits_source,source IN ('credit_note','payment')"`
+	SourceID   uuid.UUID       `gorm:"type:uuid;not null;index:idx_pur_credits_source,priority:2"`
+	SourceNo   string          `gorm:"size:30;not null"`
+	CreditDate time.Time       `gorm:"type:date;not null"`
+	Amount     decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_pur_credits_amount,amount > 0 AND used >= 0 AND used <= amount"`
+	Used       decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
+	Status     string          `gorm:"size:20;not null;check:chk_pur_credits_status,status IN ('posted','cancelled')"`
+	CreatedAt  time.Time       `gorm:"not null"`
+}
+
+func (CreditModel) TableName() string { return "purchasing_supplier_credits" }
+
+// CreditUseModel: การใช้เครดิตในเอกสารของ finance (ใบจ่ายเงินหักกลบ / ใบรับเงินคืนจากผู้ขาย) — ยกเลิกเอกสาร = cancelled
+type CreditUseModel struct {
+	ID         uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	CompanyID  uuid.UUID       `gorm:"type:uuid;not null;index:idx_pur_credit_uses_doc,priority:1"`
+	DocumentID uuid.UUID       `gorm:"type:uuid;not null;index:idx_pur_credit_uses_doc,priority:2"`
+	DocumentNo string          `gorm:"size:30;not null"`
+	UsedOn     time.Time       `gorm:"type:date;not null"`
+	CreditID   uuid.UUID       `gorm:"type:uuid;not null;index"`
+	Credit     *CreditModel    `gorm:"foreignKey:CreditID;constraint:OnDelete:RESTRICT"`
+	Amount     decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_pur_credit_uses_amount,amount > 0"`
+	Status     string          `gorm:"size:20;not null;check:chk_pur_credit_uses_status,status IN ('posted','cancelled')"`
+	CreatedAt  time.Time       `gorm:"not null"`
+}
+
+func (CreditUseModel) TableName() string { return "purchasing_credit_uses" }
+
 type SequenceModel struct {
 	CompanyID uuid.UUID `gorm:"type:uuid;primaryKey"`
 	DocType   string    `gorm:"size:30;primaryKey"`
@@ -341,7 +375,7 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(
 		&SettingsModel{}, &SupplierModel{}, &SupplierBranchModel{}, &OrderModel{}, &OrderLineModel{},
 		&ReceiptModel{}, &ReceiptLineModel{}, &InvoiceModel{}, &InvoiceLineModel{}, &SequenceModel{},
-		&SettlementModel{}, &CreditNoteModel{}, &CreditNoteLineModel{}, &TaxInvoiceModel{},
+		&SettlementModel{}, &CreditNoteModel{}, &CreditNoteLineModel{}, &TaxInvoiceModel{}, &CreditModel{}, &CreditUseModel{},
 	); err != nil {
 		return err
 	}

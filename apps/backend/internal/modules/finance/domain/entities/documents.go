@@ -89,6 +89,14 @@ func checkMethods(methods []Method, money func(vo.Money) bool, bad func(string, 
 	return total, nil
 }
 
+// checkMethodsOrNone: ยอดสุทธิ 0 (หักกลบเครดิตพอดี) = ไม่มีช่องทางรับ / จ่าย; อื่น ๆ ตาม checkMethods
+func checkMethodsOrNone(methods []Method, net vo.Money, money func(vo.Money) bool, bad func(string, ...any) error) (vo.Money, error) {
+	if net.IsZero() && len(methods) == 0 {
+		return decimal.Zero, nil
+	}
+	return checkMethods(methods, money, bad)
+}
+
 func normalizeParty(p *Party) error {
 	var err error
 	if p.Name, err = vo.OptionalText(p.Name, 200); err != nil {
@@ -112,8 +120,10 @@ func normalizeParty(p *Party) error {
 // รับเงินอื่น = AccountID (เครดิตบัญชีนั้น, ไม่มีภาษีถูกหัก)
 // ReceiptLine: InvoiceKind / VatBase / Vat มาจาก sales ตอนตัดยอด — Vat > 0 = ภาษีขายของใบแจ้งหนี้บริการถึงกำหนดด้วยใบรับเงินนี้
 // (ใบรับเงินเป็น "ใบเสร็จรับเงิน / ใบกำกับภาษี")
+// Credit = InvoiceID คือเครดิตของคู่ค้าที่ใช้ (ลดยอดรับ; ไม่มีภาษีถูกหัก)
 type ReceiptLine struct {
 	InvoiceID   *vo.InvoiceID
+	Credit      bool
 	InvoiceNo   string
 	InvoiceKind string
 	AccountID   *vo.GLAccountID
@@ -125,7 +135,7 @@ type ReceiptLine struct {
 }
 
 type ReceiptTotals struct {
-	Amount   vo.Money // ตัดหนี้ / รับรวม
+	Amount   vo.Money // ตัดหนี้สุทธิ = ใบแจ้งหนี้ - เครดิตที่หักกลบ + รับเกิน (รับเงินคืน = เครดิต) / รับรวม
 	Wht      vo.Money // ถูกหัก ณ ที่จ่ายรวม
 	Received vo.Money // รับจริง = Amount - Wht
 }
@@ -138,6 +148,7 @@ type ReceiptState struct {
 	Date         time.Time
 	Description  string
 	Lines        []ReceiptLine
+	Excess       vo.Money // รับเกินยอด (เครดิตของลูกค้า)
 	Methods      []Method
 	Totals       ReceiptTotals
 	Status       vo.DocStatus
@@ -176,6 +187,15 @@ func NewReceipt(s ReceiptState, amountDecimals int) (*Receipt, error) {
 		return nil, bad("must have 1 to %d lines", MaxLines)
 	}
 	t := ReceiptTotals{Amount: decimal.Zero, Wht: decimal.Zero}
+	if s.Excess.IsZero() {
+		s.Excess = decimal.Zero
+	}
+	switch {
+	case s.Excess.IsNegative() || !money(s.Excess):
+		return nil, bad("excess must be zero or positive with at most %d decimal places", amountDecimals)
+	case s.Excess.IsPositive() && s.Kind != vo.ReceiptCustomer:
+		return nil, bad("excess applies to customer receipts only")
+	}
 	invoices := map[vo.InvoiceID]bool{}
 	for i := range s.Lines {
 		l := &s.Lines[i]
@@ -183,8 +203,12 @@ func NewReceipt(s ReceiptState, amountDecimals int) (*Receipt, error) {
 			return nil, err
 		}
 		switch {
-		case s.Kind == vo.ReceiptCustomer && (l.InvoiceID == nil || l.AccountID != nil):
-			return nil, bad("line %d: invoice_id is required (and account_id is not used) for a customer receipt", i+1)
+		case s.Kind.SettlesDocuments() && (l.InvoiceID == nil || l.AccountID != nil):
+			return nil, bad("line %d: invoice_id is required (and account_id is not used) for a %s receipt", i+1, s.Kind)
+		case l.Credit && (!s.Kind.SettlesDocuments() || !l.Wht.IsZero()):
+			return nil, bad("line %d: a credit line applies to customer receipts / supplier refunds without withholding tax", i+1)
+		case s.Kind == vo.ReceiptSupplierRefund && !l.Credit:
+			return nil, bad("line %d: a supplier refund uses supplier credits only", i+1)
 		case s.Kind == vo.ReceiptOther && (l.AccountID == nil || l.InvoiceID != nil):
 			return nil, bad("line %d: account_id is required (and invoice_id is not used) for other receipts", i+1)
 		case s.Kind == vo.ReceiptOther && !l.Wht.IsZero():
@@ -199,9 +223,19 @@ func NewReceipt(s ReceiptState, amountDecimals int) (*Receipt, error) {
 		if l.InvoiceID != nil {
 			invoices[*l.InvoiceID] = true
 		}
-		t.Amount, t.Wht = t.Amount.Add(l.Amount), t.Wht.Add(l.Wht)
+		// เครดิตที่หักกลบลดยอดรับ (รับเงินคืนจากผู้ขาย = เครดิตเป็นยอดรับ)
+		if l.Credit && s.Kind == vo.ReceiptCustomer {
+			t.Amount = t.Amount.Sub(l.Amount)
+		} else {
+			t.Amount = t.Amount.Add(l.Amount)
+		}
+		t.Wht = t.Wht.Add(l.Wht)
 	}
-	if t.Received, err = checkMethods(s.Methods, money, bad); err != nil {
+	t.Amount = t.Amount.Add(s.Excess)
+	if net := t.Amount.Sub(t.Wht); net.IsNegative() {
+		return nil, bad("credits applied (%s net) exceed the invoices settled", net)
+	}
+	if t.Received, err = checkMethodsOrNone(s.Methods, t.Amount.Sub(t.Wht), money, bad); err != nil {
 		return nil, err
 	}
 	if net := t.Amount.Sub(t.Wht); !t.Received.Equal(net) {
@@ -227,7 +261,7 @@ func (r *Receipt) Journal(ar, whtReceived vo.GLAccountID) []services.JournalLine
 		j.Debit(m.GLAccountID, m.Amount)
 	}
 	j.Debit(whtReceived, r.s.Totals.Wht)
-	if r.s.Kind == vo.ReceiptCustomer {
+	if r.s.Kind.SettlesDocuments() {
 		j.Credit(ar, r.s.Totals.Amount)
 	} else {
 		for _, l := range r.s.Lines {
@@ -245,8 +279,10 @@ func (r *Receipt) Cancel(by vo.UserID, at time.Time) error {
 
 // PaymentLine: จ่ายชำระหนี้ = InvoiceID (ตัดยอดใบแจ้งหนี้ซื้อ, ฐานภาษีตามสัดส่วนก่อน VAT)
 // จ่ายเงินอื่น = AccountID (เดบิตบัญชีนั้น, ฐานภาษี = ยอดจ่าย) — ภาษีหัก ณ ที่จ่ายเก็บอัตรา / ฐาน / ยอด ณ วันจ่าย
+// Credit = InvoiceID คือเครดิตของคู่ค้าที่ใช้ (ลดยอดจ่าย; ไม่มีภาษีหัก ณ ที่จ่าย)
 type PaymentLine struct {
 	InvoiceID         *vo.InvoiceID
+	Credit            bool
 	InvoiceNo         string
 	SupplierInvoiceNo string
 	AccountID         *vo.GLAccountID
@@ -272,6 +308,7 @@ type PaymentState struct {
 	Date         time.Time
 	Description  string
 	Lines        []PaymentLine
+	Excess       vo.Money // จ่ายเกินยอด (เครดิตของผู้ขาย)
 	Methods      []Method
 	Totals       PaymentTotals
 	Status       vo.DocStatus
@@ -312,6 +349,15 @@ func NewPayment(s PaymentState, amountDecimals int) (*Payment, error) {
 		return nil, bad("must have 1 to %d lines", MaxLines)
 	}
 	t := PaymentTotals{Amount: decimal.Zero, Wht: decimal.Zero}
+	if s.Excess.IsZero() {
+		s.Excess = decimal.Zero
+	}
+	switch {
+	case s.Excess.IsNegative() || !money(s.Excess):
+		return nil, bad("excess must be zero or positive with at most %d decimal places", amountDecimals)
+	case s.Excess.IsPositive() && s.Kind != vo.PaymentSupplier:
+		return nil, bad("excess applies to supplier payments only")
+	}
 	invoices := map[vo.InvoiceID]bool{}
 	for i := range s.Lines {
 		l := &s.Lines[i]
@@ -319,6 +365,10 @@ func NewPayment(s PaymentState, amountDecimals int) (*Payment, error) {
 			return nil, err
 		}
 		switch {
+		case l.Credit && ((s.Kind != vo.PaymentSupplier && s.Kind != vo.PaymentCustomerRefund) || l.WhtTypeID != nil || !l.Wht.IsZero()):
+			return nil, bad("line %d: a credit line applies to supplier payments / customer refunds without withholding tax", i+1)
+		case s.Kind == vo.PaymentCustomerRefund && !l.Credit:
+			return nil, bad("line %d: a customer refund uses customer credits only", i+1)
 		case s.Kind.SettlesDocuments() && (l.InvoiceID == nil || l.AccountID != nil):
 			return nil, bad("line %d: invoice_id is required (and account_id is not used) for a %s payment", i+1, s.Kind)
 		case !s.Kind.SettlesDocuments() && (l.AccountID == nil || l.InvoiceID != nil):
@@ -335,7 +385,17 @@ func NewPayment(s PaymentState, amountDecimals int) (*Payment, error) {
 		if l.InvoiceID != nil {
 			invoices[*l.InvoiceID] = true
 		}
-		t.Amount, t.Wht = t.Amount.Add(l.Amount), t.Wht.Add(l.Wht)
+		// เครดิตที่หักกลบลดยอดจ่าย (จ่ายคืนเงินลูกค้า = เครดิตเป็นยอดจ่าย)
+		if l.Credit && s.Kind == vo.PaymentSupplier {
+			t.Amount = t.Amount.Sub(l.Amount)
+		} else {
+			t.Amount = t.Amount.Add(l.Amount)
+		}
+		t.Wht = t.Wht.Add(l.Wht)
+	}
+	t.Amount = t.Amount.Add(s.Excess)
+	if t.Amount.Sub(t.Wht).IsNegative() {
+		return nil, bad("credits applied exceed the invoices settled")
 	}
 	if t.Wht.IsPositive() {
 		if s.Party.TaxID == "" || s.Party.TaxType == "" {
@@ -345,7 +405,7 @@ func NewPayment(s PaymentState, amountDecimals int) (*Payment, error) {
 			return nil, err
 		}
 	}
-	if t.Paid, err = checkMethods(s.Methods, money, bad); err != nil {
+	if t.Paid, err = checkMethodsOrNone(s.Methods, t.Amount.Sub(t.Wht), money, bad); err != nil {
 		return nil, err
 	}
 	if net := t.Amount.Sub(t.Wht); !t.Paid.Equal(net) {

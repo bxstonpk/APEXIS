@@ -304,6 +304,7 @@ type docRow struct {
 	TotalAmount   decimal.Decimal
 	TotalWht      decimal.Decimal
 	TotalNet      decimal.Decimal
+	Excess        decimal.Decimal
 	Status        string
 	EntryID       *uuid.UUID
 	EntryNo       string
@@ -319,7 +320,7 @@ func (r docRow) summary() dto.DocumentSummary {
 		ID: r.ID.String(), DocumentNo: r.DocumentNo, Date: gp.DateUTC(r.DocDate), Kind: r.Kind,
 		Party: dto.Party{ID: optString(r.PartyID), Code: r.PartyCode, Name: r.PartyName, TaxID: r.PartyTaxID, BranchNo: r.PartyBranchNo,
 			Address: r.PartyAddress, TaxType: r.PartyTaxType},
-		Amount: r.TotalAmount, Wht: r.TotalWht, Net: r.TotalNet, Status: r.Status, EntryID: optString(r.EntryID), EntryNo: r.EntryNo,
+		Amount: r.TotalAmount, Wht: r.TotalWht, Net: r.TotalNet, Excess: r.Excess, Status: r.Status, EntryID: optString(r.EntryID), EntryNo: r.EntryNo,
 		CancelledAt: r.CancelledAt, Description: r.Description, WhtCertificateNo: r.WhtCertNo,
 	}
 }
@@ -331,7 +332,7 @@ func docColumns(net string) string {
 		cert = "d.wht_certificate_no"
 	}
 	return `d.id, d.document_no, d.doc_date, d.kind, d.party_id, d.party_code, d.party_name, d.party_tax_id, d.party_branch_no,
-		d.party_address, d.party_tax_type, d.total_amount, d.total_wht, d.` + net + ` AS total_net, d.status, d.entry_id, d.entry_no,
+		d.party_address, d.party_tax_type, d.total_amount, d.total_wht, d.` + net + ` AS total_net, d.excess, d.status, d.entry_id, d.entry_no,
 		d.cancelled_at, d.description, d.created_by, ` + cert + ` AS wht_cert_no`
 }
 
@@ -421,6 +422,7 @@ func (r *ReceiptRepository) Get(ctx context.Context, companyID vo.CompanyID, id 
 		if l.InvoiceID != nil {
 			line.Invoice = &dto.Ref{ID: l.InvoiceID.String(), Code: l.InvoiceNo}
 		}
+		line.Credit = l.Credit
 		out.Lines[i] = line
 	}
 	var err error
@@ -488,6 +490,7 @@ func (r *PaymentRepository) Get(ctx context.Context, companyID vo.CompanyID, id 
 	out := dto.Payment{DocumentSummary: h.summary(), CreatedBy: h.CreatedBy.String()}
 	var lines []struct {
 		InvoiceID         *uuid.UUID
+		Credit            bool
 		InvoiceNo         string
 		SupplierInvoiceNo string
 		AccountID         *uuid.UUID
@@ -503,7 +506,7 @@ func (r *PaymentRepository) Get(ctx context.Context, companyID vo.CompanyID, id 
 	}
 	err := database.Conn(ctx, r.db).Table("finance_payment_lines AS l").
 		Joins("LEFT JOIN finance_wht_types AS w ON w.id = l.wht_type_id").
-		Select(`l.invoice_id, l.invoice_no, l.supplier_invoice_no, l.account_id, l.description, l.amount, l.wht_type_id,
+		Select(`l.invoice_id, l.credit, l.invoice_no, l.supplier_invoice_no, l.account_id, l.description, l.amount, l.wht_type_id,
 			w.code AS wht_code, w.name AS wht_name, w.income_type AS wht_income_type, l.wht_rate, l.wht_base, l.wht`).
 		Where("l.payment_id = ?", h.ID).Order("l.line_no").Scan(&lines).Error
 	if err != nil {
@@ -511,7 +514,7 @@ func (r *PaymentRepository) Get(ctx context.Context, companyID vo.CompanyID, id 
 	}
 	out.Lines = make([]dto.PaymentLine, len(lines))
 	for i, l := range lines {
-		line := dto.PaymentLine{AccountID: optString(l.AccountID), Description: l.Description, Amount: l.Amount,
+		line := dto.PaymentLine{AccountID: optString(l.AccountID), Description: l.Description, Amount: l.Amount, Credit: l.Credit,
 			WhtRate: l.WhtRate, WhtBase: l.WhtBase, Wht: l.Wht}
 		if l.InvoiceID != nil {
 			line.Invoice = &dto.Ref{ID: l.InvoiceID.String(), Code: l.InvoiceNo, Name: l.SupplierInvoiceNo}

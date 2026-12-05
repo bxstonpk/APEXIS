@@ -70,19 +70,21 @@ type DocumentSummary struct {
 	EntryNo     string     `json:"entry_no"`
 	CancelledAt *time.Time `json:"cancelled_at"`
 	Description string     `json:"description"`
+	Excess      string     `json:"excess"` // รับ / จ่ายเกินยอด (เป็นเครดิตของคู่ค้า)
 }
 
 func FromSummary(d dto.DocumentSummary) DocumentSummary {
 	return DocumentSummary{
 		ID: d.ID, DocumentNo: d.DocumentNo, Date: date(d.Date), Kind: d.Kind, Party: party(d.Party),
 		Amount: str(d.Amount), Wht: str(d.Wht), Net: str(d.Net), Status: d.Status, EntryID: d.EntryID, EntryNo: d.EntryNo,
-		CancelledAt: d.CancelledAt, Description: d.Description,
+		CancelledAt: d.CancelledAt, Description: d.Description, Excess: str(d.Excess),
 	}
 }
 
 type ReceiptLine struct {
 	Invoice     *Ref    `json:"invoice"`      // code = เลขที่ใบแจ้งหนี้
 	InvoiceKind string  `json:"invoice_kind"` // invoice | service_invoice | deposit ("" = รับเงินอื่น)
+	Credit      bool    `json:"credit"`       // true = หักกลบ / รับคืนเครดิต (invoice.code = เลขที่เอกสารที่สร้างเครดิต)
 	AccountID   *string `json:"account_id"`
 	Description string  `json:"description"`
 	Amount      string  `json:"amount"`
@@ -117,7 +119,7 @@ func FromReceipt(r dto.Receipt) Receipt {
 	out := Receipt{DocumentSummary: FromSummary(r.DocumentSummary), CreatedBy: r.CreatedBy, Lines: make([]ReceiptLine, len(r.Lines)),
 		Methods: methods(r.Methods), VatLines: []VatLine{}}
 	for i, l := range r.Lines {
-		out.Lines[i] = ReceiptLine{Invoice: optRef(l.Invoice), InvoiceKind: l.InvoiceKind, AccountID: l.AccountID, Description: l.Description,
+		out.Lines[i] = ReceiptLine{Invoice: optRef(l.Invoice), InvoiceKind: l.InvoiceKind, Credit: l.Credit, AccountID: l.AccountID, Description: l.Description,
 			Amount: str(l.Amount), Wht: str(l.Wht), VatBase: str(l.VatBase), Vat: str(l.Vat)}
 		if l.Vat.IsPositive() && l.Invoice != nil {
 			out.TaxInvoice = true
@@ -129,6 +131,7 @@ func FromReceipt(r dto.Receipt) Receipt {
 
 type PaymentLine struct {
 	Invoice     *Ref        `json:"invoice"` // code = เลขที่ใบแจ้งหนี้, name = เลขที่ของผู้ขาย
+	Credit      bool        `json:"credit"`  // true = หักกลบ / จ่ายคืนเครดิต
 	AccountID   *string     `json:"account_id"`
 	Description string      `json:"description"`
 	Amount      string      `json:"amount"`
@@ -176,7 +179,7 @@ func FromPayment(p dto.Payment) Payment {
 	out := Payment{PaymentSummary: FromPaymentSummary(p.DocumentSummary), CreatedBy: p.CreatedBy, Lines: make([]PaymentLine, len(p.Lines)),
 		Methods: methods(p.Methods), WhtFormSeq: p.WhtFormSeq}
 	for i, l := range p.Lines {
-		out.Lines[i] = PaymentLine{Invoice: optRef(l.Invoice), AccountID: l.AccountID, Description: l.Description, Amount: str(l.Amount),
+		out.Lines[i] = PaymentLine{Invoice: optRef(l.Invoice), Credit: l.Credit, AccountID: l.AccountID, Description: l.Description, Amount: str(l.Amount),
 			WhtType: optWhtType(l.WhtType), WhtRate: str(l.WhtRate), WhtBase: str(l.WhtBase), Wht: str(l.Wht)}
 	}
 	return out

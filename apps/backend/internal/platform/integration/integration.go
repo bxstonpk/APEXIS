@@ -175,16 +175,20 @@ type DocumentType struct {
 // module ปลายทางเก็บประวัติการตัดยอด (วันที่ + เอกสารการเงิน) ไว้เอง — รายงานอายุหนี้จึงไม่ต้อง JOIN ข้าม module
 
 // Settlement คือยอดที่ตัดจากใบแจ้งหนี้หนึ่งใบ (รวม VAT, ก่อนหักภาษี ณ ที่จ่าย)
+// Settlement: Credit = InvoiceID คือ id เครดิตของคู่ค้า (ใบลดหนี้เกินยอด / รับ-จ่ายเกิน) ที่ใช้หักกลบ / คืนเงิน
 type Settlement struct {
 	InvoiceID uuid.UUID
+	Credit    bool
 	Amount    decimal.Decimal
 }
 
 // SettlementDoc คือเอกสารของ finance ที่ตัดยอด (ใช้ยกเลิกทั้งชุดด้วย DocumentID)
+// Excess = รับ / จ่ายเกินยอดที่ตัด (module ปลายทางเก็บเป็นเครดิตของคู่ค้า; ยกเลิกเอกสาร = ยกเลิกเครดิต)
 type SettlementDoc struct {
 	DocumentID uuid.UUID
 	DocumentNo string
 	Date       time.Time
+	Excess     decimal.Decimal
 }
 
 // Counterparty คือข้อมูลคู่ค้า ณ วันเอกสาร (finance เก็บติดเอกสารไว้ใช้ทำรายงานภาษี)
@@ -203,7 +207,7 @@ type SettledInvoice struct {
 	InvoiceID  uuid.UUID
 	DocumentNo string
 	PartnerRef string // เลขที่ใบแจ้งหนี้ของผู้ขาย (จัดซื้อ)
-	Kind       string // ขาย: invoice | service_invoice | deposit
+	Kind       string // ขาย: invoice | service_invoice | deposit; credit = เครดิตของคู่ค้า
 	Net        decimal.Decimal
 	Gross      decimal.Decimal
 	VatBase    decimal.Decimal // ขายบริการ: ฐานของภาษีขายที่ถึงกำหนดจากการรับเงินครั้งนี้ (ม.78/1)
@@ -229,7 +233,7 @@ type OpenInvoice struct {
 	Net         decimal.Decimal // ยอดก่อน VAT (ใช้คำนวณฐานภาษีหัก ณ ที่จ่าย)
 	Gross       decimal.Decimal
 	Outstanding decimal.Decimal
-	Kind        string          // ขาย: invoice | service_invoice | deposit
+	Kind        string          // ขาย: invoice | service_invoice | deposit; credit = เครดิตของคู่ค้า (Outstanding = ที่เหลือ)
 	VatUndue    decimal.Decimal // ขายบริการ: ภาษีขายที่ยังไม่ถึงกำหนด
 	TaxInvoice  bool            // ขายบริการที่ออกใบกำกับภาษีแล้ว
 	WhtRate     decimal.Decimal // ค่าแรงผู้รับเหมา: อัตราภาษีหัก ณ ที่จ่ายที่แนะนำ (%) — 0 = ไม่มีคำแนะนำ

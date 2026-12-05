@@ -36,6 +36,7 @@ type Deps struct {
 	BillingNotes repositories.BillingNoteRepository
 	CreditNotes  repositories.CreditNoteRepository
 	Settlements  repositories.SettlementRepository
+	Credits      repositories.CreditRepository
 	Reports      repositories.ReportRepository
 	Clock        func() time.Time
 }
@@ -65,8 +66,9 @@ func New(d Deps) *UseCases {
 		Invoices: &InvoiceUseCases{base: b, invoices: d.Invoices, orders: d.Orders, customers: d.Customers, creditNotes: d.CreditNotes,
 			settlements: d.Settlements, recognitions: d.Recognitions},
 		BillingNotes: &BillingNoteUseCases{base: b, notes: d.BillingNotes, invoices: d.Invoices, customers: d.Customers},
-		CreditNotes:  &CreditNoteUseCases{base: b, notes: d.CreditNotes, invoices: d.Invoices, settlements: d.Settlements, recognitions: d.Recognitions},
-		Settlements:  &SettlementUseCases{base: b, invoices: d.Invoices, customers: d.Customers, settlements: d.Settlements, recognitions: d.Recognitions},
+		CreditNotes:  &CreditNoteUseCases{base: b, notes: d.CreditNotes, invoices: d.Invoices, settlements: d.Settlements, recognitions: d.Recognitions, credits: d.Credits},
+		Settlements:  &SettlementUseCases{base: b, invoices: d.Invoices, customers: d.Customers, settlements: d.Settlements, recognitions: d.Recognitions,
+			credits: d.Credits},
 		Reports:      &ReportUseCases{base: b, reports: d.Reports},
 	}
 }

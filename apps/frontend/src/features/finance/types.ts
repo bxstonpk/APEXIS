@@ -31,11 +31,15 @@ export type DocumentSummary = {
   entry_no: string
   cancelled_at: string | null
   description: string
+  /** รับ / จ่ายเกินยอด (เป็นเครดิตของคู่ค้า) */
+  excess?: string
 }
 
-export type ReceiptLine = { invoice: Ref | null; account_id: string | null; description: string; amount: string; wht: string }
+/** credit = หักกลบ / คืนเครดิตของคู่ค้า (invoice.code = เลขที่เอกสารที่สร้างเครดิต) */
+export type ReceiptLine = { invoice: Ref | null; credit?: boolean; account_id: string | null; description: string; amount: string; wht: string }
 export type PaymentLine = {
   invoice: Ref | null
+  credit?: boolean
   account_id: string | null
   description: string
   amount: string
@@ -104,8 +108,8 @@ export type OpenInvoice = {
   net: string
   gross: string
   outstanding: string
-  /** ขาย: invoice = ขายสินค้า, service_invoice = ใบแจ้งหนี้ค่าบริการ, deposit = ใบรับเงินมัดจำ; จัดซื้อ: goods = ซื้อสินค้า, service = ซื้อบริการ */
-  kind?: 'invoice' | 'service_invoice' | 'deposit' | 'goods' | 'service' | 'wages'
+  /** credit = เครดิตของคู่ค้า (id = id เครดิต, partner_ref = ที่มา); ขาย: invoice = ขายสินค้า, service_invoice = ใบแจ้งหนี้ค่าบริการ, deposit = ใบรับเงินมัดจำ; จัดซื้อ: goods = ซื้อสินค้า, service = ซื้อบริการ */
+  kind?: 'invoice' | 'service_invoice' | 'deposit' | 'goods' | 'service' | 'wages' | 'credit'
   /** ค่าแรงผู้รับเหมา: อัตราภาษีหัก ณ ที่จ่ายที่แนะนำ (%) */
   wht_rate?: string
   /** ภาษีขายยังไม่ถึงกำหนด — รับเงินครั้งนี้จะออกใบเสร็จรับเงิน / ใบกำกับภาษี */

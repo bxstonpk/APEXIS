@@ -121,6 +121,8 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `purchasing_invoices` (+ `_lines`) | id, document_no, supplier_invoice_no, invoice_date, posting_date, due_date, vat_rate, price_includes_vat, total_net/vat/gross, **paid_amount**, entry_id/no, status; บรรทัด: quantity, unit_price, net, vat, gross, cleared, variance_account_id | UNIQUE `(company_id, document_no)`; **partial UNIQUE `(company_id, supplier_id, supplier_invoice_no) WHERE status = 'posted'`**; CHECK gross = net + vat; **CHECK 0 ≤ paid_amount ≤ total_gross** |
 | `purchasing_number_sequences` | company_id, doc_type, period_key, last_no | PK `(company_id, doc_type, period_key)` (แทน `purchasing_sequences`) |
 | `purchasing_invoice_settlements` | เหมือน `sales_invoice_settlements` (เอกสารจ่ายเงินของ finance) | อายุเจ้าหนี้รวมยอดตาม settled_on |
+| `purchasing_supplier_credits` | id, company_id, supplier_id, source (`credit_note` / `payment`), source_id / source_no, credit_date, amount, used, status | CHECK used ≤ amount, source; index (company_id, supplier_id), source_id — เครดิตของผู้ขาย (อายุเจ้าหนี้แสดงติดลบ) |
+| `purchasing_credit_uses` | id, company_id, document_id / document_no (เอกสารการเงินที่ใช้), used_on, credit_id, amount, status | FK credit RESTRICT; index (company_id, document_id), credit_id |
 
 ## 3.3.4 ตาราง — finance (การเงิน)
 
@@ -129,9 +131,9 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `finance_cash_accounts` | id, company_id, code, name, type, bank_name, bank_branch, account_no, gl_account_id, status, deleted_at | partial UNIQUE code; CHECK type IN (cash, bank); CHECK bank ต้องมี bank_name + account_no (เปลี่ยนชื่อจาก `cashbank_accounts` คงข้อมูล) |
 | `finance_settings` | company_id, receipt / payment / transfer_journal_id, wht_received / wht_pnd3 / wht_pnd53_account_id | PK company_id |
 | `finance_wht_types` | id, company_id, code, name, rate, status, deleted_at | partial UNIQUE code; CHECK 0 < rate ≤ 100 |
-| `finance_receipts` | id, company_id, document_no, doc_date, kind, party_* (คู่ค้า ณ วันเอกสาร), total_amount, total_wht, total_received, status, fiscal_period_id, entry_id/no, created_by, cancelled_* | UNIQUE (company_id, document_no); index (company_id, doc_date), party_id; CHECK kind, received = amount - wht |
-| `finance_receipt_lines` / `_methods` | invoice_id + invoice_no (ใบแจ้งหนี้ขาย) **หรือ** account_id, amount, wht / cash_account_id, gl_account_id, amount, reference | CHECK invoice_id กับ account_id มีอย่างใดอย่างหนึ่ง; FK ทะเบียนเงิน RESTRICT |
-| `finance_payments` (+ `_lines`, `_methods`) | เหมือนใบรับ + party_tax_type; บรรทัดมี wht_type_id, wht_rate, wht_base, wht (ณ วันจ่าย), supplier_invoice_no | CHECK paid = amount - wht; FK ประเภทภาษี RESTRICT |
+| `finance_receipts` | id, company_id, document_no, doc_date, kind (customer / supplier_refund / other), party_* (คู่ค้า ณ วันเอกสาร), total_amount, total_wht, total_received, excess (รับเกินยอด), status, fiscal_period_id, entry_id/no, created_by, cancelled_* | UNIQUE (company_id, document_no); index (company_id, doc_date), party_id; CHECK kind, amount ≥ 0, received = amount - wht |
+| `finance_receipt_lines` / `_methods` | invoice_id + invoice_no (ใบแจ้งหนี้ขาย หรือเครดิตเมื่อ `credit` = true) **หรือ** account_id, amount, wht / cash_account_id, gl_account_id, amount, reference | CHECK invoice_id กับ account_id มีอย่างใดอย่างหนึ่ง; FK ทะเบียนเงิน RESTRICT |
+| `finance_payments` (+ `_lines`, `_methods`) | เหมือนใบรับ (kind เพิ่ม customer_refund, excess = จ่ายเกินยอด) + party_tax_type; บรรทัดมี wht_type_id, wht_rate, wht_base, wht (ณ วันจ่าย), supplier_invoice_no | CHECK paid = amount - wht; FK ประเภทภาษี RESTRICT |
 | `finance_transfers` | id, document_no, doc_date, from / to_account_id, from / to_gl_account_id, amount, reference, status, entry_id/no | CHECK from <> to, amount > 0 |
 | `finance_number_sequences` | company_id, doc_type, period_key, last_no | PK `(company_id, doc_type, period_key)` |
 
@@ -150,6 +152,7 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `sales_deliveries` (+ `_lines`) | id, document_no, order_id, customer_id, doc_date, warehouse_id, system, stock_document_id/no, total_cost, entry_id/no, status; บรรทัด: quantity, stock, cost, inventory_account_id | UNIQUE `(company_id, document_no)` |
 | `sales_invoices` (+ `_lines`) | id, document_no, order_id, with_delivery, doc_date, due_date, vat_rate, totals, **received_amount**, stock_*, entry_id/no, status; บรรทัด: quantity, unit_price, net/vat/gross, revenue_account_id, cost | UNIQUE เลขที่; CHECK gross = net + vat; **CHECK 0 ≤ received ≤ gross** |
 | `sales_invoice_settlements` | id, company_id, document_id / document_no (เอกสารรับเงินของ finance), settled_on, invoice_id, amount, status | FK invoice RESTRICT; index (company_id, document_id), invoice_id; CHECK amount > 0 — อายุลูกหนี้รวมยอดตาม settled_on |
+| `sales_customer_credits` / `sales_credit_uses` | เหมือนฝั่งจัดซื้อ (customer_id, source `credit_note` / `receipt`) | เครดิตของลูกค้า + การใช้ (หักกลบในใบรับ / จ่ายคืนที่การเงิน) |
 | `sales_number_sequences` | company_id, doc_type, period_key, last_no | PK `(company_id, doc_type, period_key)` |
 
 ## 3.3.6 ตาราง — hr (เงินเดือนพนักงานประจำ)

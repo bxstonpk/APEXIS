@@ -101,7 +101,8 @@ type agingRow struct {
 // Aging — 1 query: ใบแจ้งหนี้ (ลงบัญชีถึงวันที่, ยังไม่ยกเลิก) หักยอดรับถึงวันที่ GROUP BY ลูกค้า แยกช่วงอายุจากวันครบกำหนด
 func (r *ReportRepository) Aging(ctx context.Context, companyID vo.CompanyID, f dto.AgingFilter) (listing.Result[dto.AgingRow], dto.AgingRow, error) {
 	where := []string{"i.company_id = ?", "i.status = 'posted'", "i.doc_date <= ?", "i.open_amount <> 0"}
-	args := []any{uuidOf(companyID), f.AsOf, uuidOf(companyID), f.AsOf}
+	// placeholder: subquery ยอดชำระ (บริษัท, ณ วันที่) + เครดิตคงเหลือ (บริษัท, ณ วันที่, บริษัท) อยู่ใน FROM ก่อน WHERE
+	args := []any{uuidOf(companyID), f.AsOf, uuidOf(companyID), f.AsOf, uuidOf(companyID), uuidOf(companyID), f.AsOf}
 	if f.CustomerID != nil {
 		where = append(where, "i.customer_id = ?")
 		args = append(args, uuidOf(*f.CustomerID))
@@ -118,7 +119,17 @@ func (r *ReportRepository) Aging(ctx context.Context, companyID vo.CompanyID, f 
 		  LEFT JOIN (SELECT st.invoice_id, SUM(st.amount) AS amount
 		               FROM sales_invoice_settlements AS st
 		              WHERE st.company_id = ? AND st.status = 'posted' AND st.settled_on <= ?
-		              GROUP BY st.invoice_id) AS rc ON rc.invoice_id = inv.id) AS i
+		              GROUP BY st.invoice_id) AS rc ON rc.invoice_id = inv.id
+		UNION ALL
+		-- เครดิตของคู่ค้าที่ยังเหลือ ณ วันที่ (ติดลบ, อายุนับจากวันที่เกิดเครดิต)
+		SELECT cr.company_id, cr.customer_id, cr.status, cr.credit_date, cr.credit_date,
+		       COALESCE(cu.amount, 0) - cr.amount
+		  FROM sales_customer_credits AS cr
+		  LEFT JOIN (SELECT u.credit_id, SUM(u.amount) AS amount
+		               FROM sales_credit_uses AS u
+		              WHERE u.company_id = ? AND u.status = 'posted' AND u.used_on <= ?
+		              GROUP BY u.credit_id) AS cu ON cu.credit_id = cr.id
+		 WHERE cr.company_id = ?) AS i
 		JOIN sales_customers AS c ON c.id = i.customer_id WHERE ` + strings.Join(where, " AND ")
 	bucket := func(cond string) string { return "SUM(CASE WHEN " + cond + " THEN i.open_amount ELSE 0 END)" }
 	overdue := "(CAST(? AS date) - i.due_date)"

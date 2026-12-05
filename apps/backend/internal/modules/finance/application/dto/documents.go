@@ -26,8 +26,10 @@ type PartyInput struct {
 	TaxType  vo.TaxType
 }
 
+// ReceiptLineInput: Credit = InvoiceID คือ id เครดิตของคู่ค้า (หักกลบ / รับเงินคืน)
 type ReceiptLineInput struct {
 	InvoiceID   *vo.InvoiceID
+	Credit      bool
 	AccountID   *vo.GLAccountID
 	Description string
 	Amount      vo.Money
@@ -37,15 +39,19 @@ type ReceiptLineInput struct {
 type ReceiptInput struct {
 	Kind        vo.ReceiptKind
 	CustomerID  *uuid.UUID // kind = customer
+	SupplierID  *uuid.UUID // kind = supplier_refund
 	Payer       PartyInput // kind = other
+	Excess      vo.Money   // kind = customer: รับเกินยอด (เก็บเป็นเครดิตของลูกค้า)
 	Date        time.Time
 	Description string
 	Lines       []ReceiptLineInput
 	Methods     []MethodInput
 }
 
+// PaymentLineInput: Credit = InvoiceID คือ id เครดิตของคู่ค้า (หักกลบ / จ่ายคืน)
 type PaymentLineInput struct {
 	InvoiceID   *vo.InvoiceID
+	Credit      bool
 	AccountID   *vo.GLAccountID
 	Description string
 	Amount      vo.Money
@@ -56,6 +62,8 @@ type PaymentLineInput struct {
 type PaymentInput struct {
 	Kind               vo.PaymentKind
 	SupplierID         *uuid.UUID // kind = supplier
+	CustomerID         *uuid.UUID // kind = customer_refund
+	Excess             vo.Money   // kind = supplier: จ่ายเกินยอด (เก็บเป็นเครดิตของผู้ขาย)
 	ContractorID       *uuid.UUID // kind = contractor (hr)
 	PettyCashRequestID *uuid.UUID // kind = petty_cash
 	Payee              PartyInput // kind = other
@@ -161,6 +169,7 @@ type DocumentSummary struct {
 	Amount      vo.Money // ยอดรวม (ตัดหนี้)
 	Wht         vo.Money
 	Net         vo.Money // รับ / จ่ายจริง
+	Excess      vo.Money // รับ / จ่ายเกินยอด (เครดิตของคู่ค้า)
 	Status      string
 	EntryID     *string
 	EntryNo     string
@@ -171,7 +180,8 @@ type DocumentSummary struct {
 }
 
 type ReceiptLine struct {
-	Invoice     *Ref // Code = เลขที่ใบแจ้งหนี้
+	Invoice     *Ref // Code = เลขที่ใบแจ้งหนี้ (Credit = เลขที่เอกสารที่สร้างเครดิต)
+	Credit      bool
 	InvoiceKind string
 	AccountID   *string
 	Description string
@@ -189,7 +199,8 @@ type Receipt struct {
 }
 
 type PaymentLine struct {
-	Invoice     *Ref // Code = เลขที่ใบแจ้งหนี้, Name = เลขที่ของผู้ขาย
+	Invoice     *Ref // Code = เลขที่ใบแจ้งหนี้, Name = เลขที่ของผู้ขาย (Credit = เลขที่เอกสารที่สร้างเครดิต)
+	Credit      bool
 	AccountID   *string
 	Description string
 	Amount      vo.Money

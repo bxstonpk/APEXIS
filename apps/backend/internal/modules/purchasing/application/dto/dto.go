@@ -567,19 +567,40 @@ type Aging struct {
 // ---------- การตัดยอดใบแจ้งหนี้ (เรียกโดย finance) ----------
 
 // SettlementDoc คือเอกสารจ่ายเงินของ finance ที่ตัดยอด
+// SettlementDoc: Excess = จ่ายเงินเกินยอด (เก็บเป็นเครดิตของผู้ขาย)
 type SettlementDoc struct {
-	ID   uuid.UUID
-	No   string
-	Date time.Time
+	ID     uuid.UUID
+	No     string
+	Date   time.Time
+	Excess vo.Money
 }
 
+// SettlementLine: CreditID = ใช้เครดิตของผู้ขาย (หักกลบในใบจ่าย / รับเงินคืน) แทนการตัดยอดใบแจ้งหนี้
 type SettlementLine struct {
 	InvoiceID vo.InvoiceID
+	CreditID  *vo.CreditID
 	Amount    vo.Money
 }
 
+// CreditUse: ยอดเครดิตที่ใช้ในเอกสารของ finance
+type CreditUse struct {
+	CreditID vo.CreditID
+	Amount   vo.Money
+}
+
+// OpenCredit: เครดิตของผู้ขายที่ยังเหลือ (Source = credit_note / payment)
+type OpenCredit struct {
+	ID         vo.CreditID
+	DocumentNo string
+	Source     string
+	Date       time.Time
+	Amount     vo.Money
+	Remaining  vo.Money
+}
+
 type SettledInvoice struct {
-	ID                vo.InvoiceID
+	ID                vo.InvoiceID // Credit = id ของเครดิต
+	Credit            bool
 	DocumentNo        string
 	SupplierInvoiceNo string
 	Net               vo.Money

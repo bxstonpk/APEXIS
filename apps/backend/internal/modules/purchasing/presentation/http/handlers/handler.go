@@ -99,6 +99,10 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	{Err: domain.ErrCreditBeforeInvoice, Status: rejected},
 	{Err: domain.ErrOverCredit, Status: rejected},
 	{Err: domain.ErrInvoiceHasCredits, Status: rejected},
+	{Err: domain.ErrCreditNotFound, Status: notFound},
+	{Err: domain.ErrCreditNotUsable, Status: rejected},
+	{Err: domain.ErrOverCreditUse, Status: rejected},
+	{Err: domain.ErrCreditUsed, Status: rejected},
 	{Err: domain.ErrInvalidTaxInvoiceVat, Status: badRequest},
 	{Err: domain.ErrTaxInvoiceNotFound, Status: notFound},
 	{Err: domain.ErrTaxInvoiceNoExists, Status: conflict},
@@ -116,7 +120,7 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	domain.ErrOverInvoice, domain.ErrReceiptInvoiced, domain.ErrSettingsMissing, domain.ErrAccountInvalid, integration.ErrRejected,
 	domain.ErrOverPayment,
 	domain.ErrInvoiceNotPayable, domain.ErrInactiveRef, domain.ErrOverCredit, domain.ErrOverRecognition, domain.ErrCreditExceedsUndueVat,
-	domain.ErrGoodsDocumentServiceLine, domain.ErrServiceDocumentGoodsLine)
+	domain.ErrGoodsDocumentServiceLine, domain.ErrServiceDocumentGoodsLine, domain.ErrCreditNotFound, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed)
 
 // serve: อ่าน actor (user + {companyID}) -> fn -> เขียน response (fn คืน body ที่ห่อ envelope แล้ว หรือ nil สำหรับ 204)
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, status int, fn func(a dto.Actor) (any, error)) {

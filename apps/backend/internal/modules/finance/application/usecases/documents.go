@@ -47,6 +47,34 @@ type ReceiptUseCases struct {
 	base
 	receipts    repositories.ReceiptRepository
 	receivables ports.Settlements
+	payables    ports.Settlements // รับเงินคืนจากผู้ขาย (เครดิตของผู้ขายในจัดซื้อ)
+}
+
+// SupplierCredits: เครดิตของผู้ขายที่ยังเหลือ (หน้ารับเงินชนิด supplier_refund)
+func (uc *ReceiptUseCases) SupplierCredits(ctx context.Context, a dto.Actor, supplierID uuid.UUID) ([]dto.OpenInvoice, error) {
+	return read(ctx, uc.base, a, vo.PermReceiptRead, func() ([]dto.OpenInvoice, error) {
+		rows, err := uc.payables.Open(ctx, a.CompanyID, supplierID, nil)
+		return openInvoices(creditsOnly(rows)), err
+	})
+}
+
+// creditsOnly: เฉพาะเครดิตของคู่ค้า (หน้ารับเงินคืน / จ่ายคืน)
+func creditsOnly(rows []ports.OpenInvoice) []ports.OpenInvoice {
+	out := make([]ports.OpenInvoice, 0, len(rows))
+	for _, r := range rows {
+		if r.Kind == "credit" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// receiptSettler: เอกสารของ module อื่นที่ใบรับชนิดนี้ตัดยอด + คู่ค้า
+func (uc *ReceiptUseCases) receiptSettler(in dto.ReceiptInput) (ports.Settlements, *uuid.UUID) {
+	if in.Kind == vo.ReceiptSupplierRefund {
+		return uc.payables, in.SupplierID
+	}
+	return uc.receivables, in.CustomerID
 }
 
 func (uc *ReceiptUseCases) Get(ctx context.Context, in dto.ByDoc[vo.ReceiptID]) (dto.Receipt, error) {
@@ -81,6 +109,9 @@ func (uc *ReceiptUseCases) Create(ctx context.Context, a dto.Actor, in dto.Recei
 		if in.Kind == vo.ReceiptCustomer && in.CustomerID == nil {
 			return wrapf(domain.ErrInvalidReceipt, "customer_id is required for a customer receipt")
 		}
+		if in.Kind == vo.ReceiptSupplierRefund && (in.SupplierID == nil || uc.payables == nil) {
+			return wrapf(domain.ErrInvalidReceipt, "supplier_id is required for a supplier refund")
+		}
 		methods, err := uc.methods(ctx, a.CompanyID, in.Methods)
 		if err != nil {
 			return err
@@ -88,7 +119,7 @@ func (uc *ReceiptUseCases) Create(ctx context.Context, a dto.Actor, in dto.Recei
 		var accountIDs []vo.GLAccountID
 		lines := make([]entities.ReceiptLine, len(in.Lines))
 		for i, l := range in.Lines {
-			lines[i] = entities.ReceiptLine{InvoiceID: l.InvoiceID, AccountID: l.AccountID, Description: l.Description, Amount: l.Amount, Wht: l.Wht}
+			lines[i] = entities.ReceiptLine{InvoiceID: l.InvoiceID, Credit: l.Credit, AccountID: l.AccountID, Description: l.Description, Amount: l.Amount, Wht: l.Wht}
 			if l.AccountID != nil {
 				accountIDs = append(accountIDs, *l.AccountID)
 			}
@@ -101,7 +132,7 @@ func (uc *ReceiptUseCases) Create(ctx context.Context, a dto.Actor, in dto.Recei
 			return err
 		}
 		state := entities.ReceiptState{CompanyID: a.CompanyID, Kind: in.Kind, Party: partyInput(in.Payer), Date: in.Date,
-			Description: in.Description, Lines: lines, Methods: methods, Posting: posting}
+			Description: in.Description, Lines: lines, Excess: in.Excess, Methods: methods, Posting: posting}
 		// ตรวจกฎของเอกสารก่อนตัดยอดลูกหนี้ (ข้อความผิดพลาดชัดกว่า) — id ใหม่ใช้อ้างอิงการตัดยอด
 		r, err := entities.NewReceipt(state, cs.AmountDecimals)
 		if err != nil {
@@ -109,13 +140,14 @@ func (uc *ReceiptUseCases) Create(ctx context.Context, a dto.Actor, in dto.Recei
 		}
 		ar := vo.GLAccountID{}
 		var extra []services.JournalLine // ภาษีขายถึงกำหนด (ขายบริการ) จาก sales — ลงในรายการเดียวกัน
-		if in.Kind == vo.ReceiptCustomer {
+		if in.Kind.SettlesDocuments() {
+			settler, partyID := uc.receiptSettler(in)
 			settle := make([]ports.Settlement, len(lines))
 			for i, l := range lines {
-				settle[i] = ports.Settlement{InvoiceID: *l.InvoiceID, Amount: l.Amount}
+				settle[i] = ports.Settlement{InvoiceID: *l.InvoiceID, Credit: l.Credit, Amount: l.Amount}
 			}
-			res, err := uc.receivables.Settle(ctx, a.CompanyID, *in.CustomerID,
-				ports.SettlementDoc{ID: uuid.UUID(r.ID()), No: posting.DocumentNo, Date: in.Date}, settle)
+			res, err := settler.Settle(ctx, a.CompanyID, *partyID,
+				ports.SettlementDoc{ID: uuid.UUID(r.ID()), No: posting.DocumentNo, Date: in.Date, Excess: r.State().Excess}, settle)
 			if err != nil {
 				return err
 			}
@@ -161,8 +193,11 @@ func withReceiptParty(s, filled entities.ReceiptState) entities.ReceiptState {
 }
 
 func receiptDescription(s entities.ReceiptState) string {
-	if s.Kind == vo.ReceiptCustomer {
+	switch s.Kind {
+	case vo.ReceiptCustomer:
 		return "Customer receipt " + s.Posting.DocumentNo + " / " + s.Party.Code
+	case vo.ReceiptSupplierRefund:
+		return "Supplier refund " + s.Posting.DocumentNo + " / " + s.Party.Code
 	}
 	return "Receipt " + s.Posting.DocumentNo + " / " + s.Party.Name
 }
@@ -181,8 +216,12 @@ func (uc *ReceiptUseCases) Cancel(ctx context.Context, in dto.ByDoc[vo.ReceiptID
 		if err := uc.unpost(ctx, in.Actor, s.Posting, s.Date, "receipt"); err != nil {
 			return err
 		}
-		if s.Kind == vo.ReceiptCustomer {
-			if err := uc.receivables.Unsettle(ctx, in.CompanyID, uuid.UUID(s.ID)); err != nil {
+		if s.Kind.SettlesDocuments() {
+			settler := uc.receivables
+			if s.Kind == vo.ReceiptSupplierRefund {
+				settler = uc.payables
+			}
+			if err := settler.Unsettle(ctx, in.CompanyID, uuid.UUID(s.ID)); err != nil {
 				return err
 			}
 		}
@@ -198,13 +237,14 @@ func (uc *ReceiptUseCases) Cancel(ctx context.Context, in dto.ByDoc[vo.ReceiptID
 
 type PaymentUseCases struct {
 	base
-	payments  repositories.PaymentRepository
-	payables  ports.Settlements
-	wages     ports.Settlements // hr: ใบรายคนของใบสรุปค่าแรงผู้รับเหมา (nil = ไม่มี module hr)
-	payroll   ports.Settlements // hr: งวดเงินเดือนพนักงาน (nil = ไม่มี module hr)
-	pettyCash ports.PettyCash
-	whtTypes  repositories.WhtTypeRepository
-	reports   repositories.ReportRepository // ลำดับที่ในใบแนบ ภ.ง.ด. (พิมพ์ใน 50 ทวิ)
+	payments    repositories.PaymentRepository
+	payables    ports.Settlements
+	receivables ports.Settlements // จ่ายคืนเงินลูกค้า (เครดิตของลูกค้าในขาย)
+	wages       ports.Settlements // hr: ใบรายคนของใบสรุปค่าแรงผู้รับเหมา (nil = ไม่มี module hr)
+	payroll     ports.Settlements // hr: งวดเงินเดือนพนักงาน (nil = ไม่มี module hr)
+	pettyCash   ports.PettyCash
+	whtTypes    repositories.WhtTypeRepository
+	reports     repositories.ReportRepository // ลำดับที่ในใบแนบ ภ.ง.ด. (พิมพ์ใน 50 ทวิ)
 }
 
 // PettyCashRequests: คำขอเงินสดย่อยที่รอการเงินจ่าย (เลือกในหน้าจ่ายเงินชนิด petty_cash)
@@ -293,8 +333,18 @@ func (uc *PaymentUseCases) settler(kind vo.PaymentKind) ports.Settlements {
 		return uc.wages
 	case vo.PaymentPayroll:
 		return uc.payroll
+	case vo.PaymentCustomerRefund:
+		return uc.receivables
 	}
 	return uc.payables
+}
+
+// CustomerCredits: เครดิตของลูกค้าที่ยังเหลือ (หน้าจ่ายเงินชนิด customer_refund)
+func (uc *PaymentUseCases) CustomerCredits(ctx context.Context, a dto.Actor, customerID uuid.UUID) ([]dto.OpenInvoice, error) {
+	return read(ctx, uc.base, a, vo.PermPaymentRead, func() ([]dto.OpenInvoice, error) {
+		rows, err := uc.receivables.Open(ctx, a.CompanyID, customerID, nil)
+		return openInvoices(creditsOnly(rows)), err
+	})
 }
 
 // Create จ่ายเงินใน transaction เดียว:
@@ -315,6 +365,9 @@ func (uc *PaymentUseCases) Create(ctx context.Context, a dto.Actor, in dto.Payme
 		}
 		if in.Kind == vo.PaymentContractor && (in.ContractorID == nil || uc.wages == nil) {
 			return wrapf(domain.ErrInvalidPayment, "contractor_id is required for a contractor payment")
+		}
+		if in.Kind == vo.PaymentCustomerRefund && (in.CustomerID == nil || uc.receivables == nil) {
+			return wrapf(domain.ErrInvalidPayment, "customer_id is required for a customer refund")
 		}
 		if in.Kind == vo.PaymentPayroll && uc.payroll == nil {
 			return wrapf(domain.ErrInvalidPayment, "payroll payments are not available")
@@ -368,16 +421,23 @@ func (uc *PaymentUseCases) Create(ctx context.Context, a dto.Actor, in dto.Payme
 				if l.InvoiceID == nil {
 					return wrapf(domain.ErrInvalidPayment, "line %d: invoice_id is required for a %s payment", i+1, in.Kind)
 				}
-				settle[i] = ports.Settlement{InvoiceID: *l.InvoiceID, Amount: l.Amount}
+				settle[i] = ports.Settlement{InvoiceID: *l.InvoiceID, Credit: l.Credit, Amount: l.Amount}
 			}
 			partyID := in.SupplierID
 			switch in.Kind {
+			case vo.PaymentCustomerRefund:
+				partyID = in.CustomerID
 			case vo.PaymentContractor:
 				partyID = in.ContractorID
 			case vo.PaymentPayroll:
 				partyID = &uuid.Nil
 			}
-			res, err := uc.settler(in.Kind).Settle(ctx, a.CompanyID, *partyID, ports.SettlementDoc{ID: uuid.UUID(docID), No: posting.DocumentNo, Date: in.Date}, settle)
+			excess := in.Excess
+			if in.Kind != vo.PaymentSupplier {
+				excess = decimal.Zero
+			}
+			res, err := uc.settler(in.Kind).Settle(ctx, a.CompanyID, *partyID, ports.SettlementDoc{ID: uuid.UUID(docID), No: posting.DocumentNo, Date: in.Date,
+				Excess: excess}, settle)
 			if err != nil {
 				return err
 			}
@@ -385,7 +445,7 @@ func (uc *PaymentUseCases) Create(ctx context.Context, a dto.Actor, in dto.Payme
 		}
 		lines := make([]entities.PaymentLine, len(in.Lines))
 		for i, l := range in.Lines {
-			line := entities.PaymentLine{InvoiceID: l.InvoiceID, AccountID: l.AccountID, Description: l.Description, Amount: l.Amount,
+			line := entities.PaymentLine{InvoiceID: l.InvoiceID, Credit: l.Credit, AccountID: l.AccountID, Description: l.Description, Amount: l.Amount,
 				WhtRate: decimal.Zero, WhtBase: decimal.Zero, Wht: decimal.Zero}
 			if settled != nil {
 				line.InvoiceNo, line.SupplierInvoiceNo = settled[i].DocumentNo, settled[i].PartnerRef
@@ -401,7 +461,7 @@ func (uc *PaymentUseCases) Create(ctx context.Context, a dto.Actor, in dto.Payme
 			lines[i] = line
 		}
 		p, err := entities.NewPayment(entities.PaymentState{CompanyID: a.CompanyID, Kind: in.Kind, Party: party, Date: in.Date,
-			Description: in.Description, Lines: lines, Methods: methods, Posting: posting}, cs.AmountDecimals)
+			Description: in.Description, Lines: lines, Excess: in.Excess, Methods: methods, Posting: posting}, cs.AmountDecimals)
 		if err != nil {
 			return err
 		}
@@ -469,6 +529,8 @@ func paymentDescription(s entities.PaymentState) string {
 		return "Contractor payment " + s.Posting.DocumentNo + " / " + s.Party.Code
 	case vo.PaymentPayroll:
 		return "Payroll payment " + s.Posting.DocumentNo + " / " + s.Party.Code
+	case vo.PaymentCustomerRefund:
+		return "Customer refund " + s.Posting.DocumentNo + " / " + s.Party.Code
 	}
 	return "Payment " + s.Posting.DocumentNo + " / " + s.Party.Name
 }

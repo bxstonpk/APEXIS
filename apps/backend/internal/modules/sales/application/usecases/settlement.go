@@ -27,9 +27,12 @@ type SettlementUseCases struct {
 	customers    repositories.CustomerRepository
 	settlements  repositories.SettlementRepository
 	recognitions repositories.VatRecognitionRepository
+	credits      repositories.CreditRepository
 }
 
 // Settle: lock เอกสาร (เรียง id) -> ต้องเป็นของลูกค้านี้และยอดไม่เกินค้าง -> ภาษีที่ถึงกำหนด (ขายบริการ) -> บันทึกยอดรับ + ประวัติ
+// บรรทัด CreditID = ใช้เครดิตของลูกค้า (หักกลบ / จ่ายคืน) ไม่เกินที่เหลือ; doc.Excess > 0 = รับเกิน -> สร้างเครดิตใหม่ของลูกค้า
+// ผลลัพธ์ Invoices เรียงตาม lines (บรรทัดเครดิต = Credit true)
 func (uc *SettlementUseCases) Settle(ctx context.Context, companyID vo.CompanyID, customerID vo.CustomerID, doc dto.SettlementDoc, lines []dto.SettlementLine) (dto.SettlementResult, error) {
 	settings, err := uc.settings.Get(ctx, companyID)
 	if err != nil {
@@ -46,9 +49,14 @@ func (uc *SettlementUseCases) Settle(ctx context.Context, companyID vo.CompanyID
 	if err != nil {
 		return dto.SettlementResult{}, err
 	}
-	ids := make([]vo.InvoiceID, len(lines))
-	for i, l := range lines {
-		ids[i] = l.InvoiceID
+	var ids []vo.InvoiceID
+	var creditIDs []vo.CreditID
+	for _, l := range lines {
+		if l.CreditID != nil {
+			creditIDs = append(creditIDs, *l.CreditID)
+		} else {
+			ids = append(ids, l.InvoiceID)
+		}
 	}
 	invoices, err := uc.invoices.LockForSettlement(ctx, companyID, ids)
 	if err != nil {
@@ -58,12 +66,33 @@ func (uc *SettlementUseCases) Settle(ctx context.Context, companyID vo.CompanyID
 	for _, inv := range invoices {
 		byID[inv.ID()] = inv
 	}
+	credits, err := uc.credits.LockByIDs(ctx, companyID, creditIDs)
+	if err != nil {
+		return dto.SettlementResult{}, err
+	}
+	creditByID := make(map[vo.CreditID]*entities.Credit, len(credits))
+	for _, c := range credits {
+		creditByID[c.ID()] = c
+	}
 	c := customer.Data()
 	out := dto.SettlementResult{Customer: dto.SettlementParty{ID: customer.ID(), Code: c.Code, Name: c.Name, TaxID: c.TaxID, BranchNo: c.BranchNo, Address: c.Address},
 		ARAccountID: *settings.ARAccountID, Invoices: make([]dto.SettledInvoice, len(lines))}
 	var recognized []repositories.VatRecognition
+	var settled []dto.SettlementLine
+	var uses []dto.CreditUse
 	totalVat := decimal.Zero
 	for i, l := range lines {
+		if l.CreditID != nil {
+			cr := creditByID[*l.CreditID]
+			if err := cr.Use(customer.ID(), l.Amount); err != nil {
+				return dto.SettlementResult{}, err
+			}
+			st := cr.State()
+			out.Invoices[i] = dto.SettledInvoice{ID: vo.InvoiceID(st.ID), Credit: true, DocumentNo: st.SourceNo, Net: l.Amount, Gross: l.Amount,
+				VatBase: decimal.Zero, Vat: decimal.Zero}
+			uses = append(uses, dto.CreditUse{CreditID: st.ID, Amount: l.Amount})
+			continue
+		}
 		inv, ok := byID[l.InvoiceID]
 		if !ok {
 			return dto.SettlementResult{}, fmt.Errorf("%w: line %d", domain.ErrInvoiceNotFound, i+1)
@@ -76,6 +105,7 @@ func (uc *SettlementUseCases) Settle(ctx context.Context, companyID vo.CompanyID
 		st := inv.State()
 		out.Invoices[i] = dto.SettledInvoice{ID: inv.ID(), DocumentNo: st.Posting.DocumentNo, Kind: st.Kind, Net: st.Totals.Net, Gross: st.Totals.Gross,
 			VatBase: base, Vat: vat}
+		settled = append(settled, l)
 		if vat.IsPositive() {
 			totalVat = totalVat.Add(vat)
 			recognized = append(recognized, repositories.VatRecognition{Source: "receipt", DocumentID: doc.ID, DocumentNo: doc.No, Date: doc.Date,
@@ -97,17 +127,73 @@ func (uc *SettlementUseCases) Settle(ctx context.Context, companyID vo.CompanyID
 	if err := uc.recognitions.Create(ctx, companyID, recognized); err != nil {
 		return dto.SettlementResult{}, err
 	}
-	return out, uc.settlements.Create(ctx, companyID, doc, lines)
+	if err := uc.credits.SaveState(ctx, credits); err != nil {
+		return dto.SettlementResult{}, err
+	}
+	if err := uc.credits.CreateUses(ctx, companyID, doc, uses); err != nil {
+		return dto.SettlementResult{}, err
+	}
+	if doc.Excess.IsPositive() {
+		cr, err := entities.NewCredit(entities.CreditState{CompanyID: companyID, CustomerID: customer.ID(), Source: entities.CreditFromReceipt,
+			SourceID: doc.ID, SourceNo: doc.No, Date: doc.Date, Amount: doc.Excess})
+		if err != nil {
+			return dto.SettlementResult{}, err
+		}
+		if err := uc.credits.Create(ctx, cr); err != nil {
+			return dto.SettlementResult{}, err
+		}
+	}
+	return out, uc.settlements.Create(ctx, companyID, doc, settled)
 }
 
-// Unsettle: คืนยอดค้าง + ภาษีที่ถึงกำหนดให้เอกสารของใบรับเงินนี้ (ยกเลิกใบรับเงิน) — ไม่พบรายการที่มีผล = ไม่ทำอะไร
+// Unsettle: คืนยอดค้าง + ภาษีที่ถึงกำหนด + เครดิตที่ใช้ / ที่สร้างจากเอกสารนี้ (ยกเลิกใบรับ / ใบจ่ายของ finance) — ไม่พบรายการ = ไม่ทำอะไร
 func (uc *SettlementUseCases) Unsettle(ctx context.Context, companyID vo.CompanyID, documentID uuid.UUID) error {
-	return unsettle(ctx, uc.invoices, uc.settlements, uc.recognitions, companyID, documentID)
+	return unsettle(ctx, uc.invoices, uc.settlements, uc.recognitions, uc.credits, companyID, documentID)
 }
 
 // unsettle: คืนยอดของเอกสารที่ตัดยอด (ใบรับเงินของ finance / ใบลดหนี้) + ภาษีที่ถึงกำหนดจากเอกสารนั้น แล้วยกเลิกประวัติ
+// + คืนเครดิตที่เอกสารนี้ใช้ + ยกเลิกเครดิตที่เอกสารนี้สร้าง (ถูกใช้แล้ว = ErrCreditUsed)
 func unsettle(ctx context.Context, invoices repositories.InvoiceRepository, settlements repositories.SettlementRepository,
-	recognitions repositories.VatRecognitionRepository, companyID vo.CompanyID, documentID uuid.UUID) error {
+	recognitions repositories.VatRecognitionRepository, credits repositories.CreditRepository, companyID vo.CompanyID, documentID uuid.UUID) error {
+	created, err := credits.LockBySource(ctx, companyID, documentID)
+	if err != nil {
+		return err
+	}
+	for _, c := range created {
+		if err := c.Cancel(); err != nil {
+			return err
+		}
+	}
+	if err := credits.SaveState(ctx, created); err != nil {
+		return err
+	}
+	uses, err := credits.LockUses(ctx, companyID, documentID)
+	if err != nil {
+		return err
+	}
+	if len(uses) > 0 {
+		ids := make([]vo.CreditID, 0, len(uses))
+		amounts := map[vo.CreditID]vo.Money{}
+		for _, u := range uses {
+			if _, ok := amounts[u.CreditID]; !ok {
+				ids = append(ids, u.CreditID)
+			}
+			amounts[u.CreditID] = amounts[u.CreditID].Add(u.Amount)
+		}
+		used, err := credits.LockByIDs(ctx, companyID, ids)
+		if err != nil {
+			return err
+		}
+		for _, c := range used {
+			c.Unuse(amounts[c.ID()])
+		}
+		if err := credits.SaveState(ctx, used); err != nil {
+			return err
+		}
+		if err := credits.CancelUses(ctx, companyID, documentID); err != nil {
+			return err
+		}
+	}
 	lines, err := settlements.LockDocument(ctx, companyID, documentID)
 	if err != nil || len(lines) == 0 {
 		return err
@@ -147,6 +233,11 @@ func unsettle(ctx context.Context, invoices repositories.InvoiceRepository, sett
 		}
 	}
 	return settlements.Cancel(ctx, companyID, documentID)
+}
+
+// Credits: เครดิตที่ยังเหลือของลูกค้า (หน้ารับเงิน / จ่ายคืนของ finance)
+func (uc *SettlementUseCases) Credits(ctx context.Context, companyID vo.CompanyID, customerID vo.CustomerID) ([]dto.OpenCredit, error) {
+	return uc.credits.Open(ctx, companyID, &customerID)
 }
 
 // Open: เอกสารค้างรับของลูกค้า (หน้ารับเงินของ finance) — billingNoteID = เฉพาะใบในใบวางบิล

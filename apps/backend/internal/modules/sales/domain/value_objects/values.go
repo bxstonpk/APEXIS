@@ -28,6 +28,7 @@ type (
 	InvoiceID       uuid.UUID
 	BillingNoteID   uuid.UUID
 	CreditNoteID    uuid.UUID
+	CreditID        uuid.UUID // เครดิตของลูกค้า (ใบลดหนี้เกินยอดค้าง / รับเงินเกิน)
 	ItemID          uuid.UUID
 	WarehouseID     uuid.UUID
 	StockDocumentID uuid.UUID

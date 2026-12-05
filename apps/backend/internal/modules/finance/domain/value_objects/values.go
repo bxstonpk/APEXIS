@@ -145,15 +145,22 @@ func ParseDocStatus(raw string) (DocStatus, error) {
 	return parseEnum(raw, DocStatuses, domain.ErrInvalidStatus)
 }
 
-// ReceiptKind: customer = รับชำระหนี้ลูกค้า (ตัดใบแจ้งหนี้ขาย), other = รับเงินอื่น (ระบุบัญชีเอง)
+// ReceiptKind: customer = รับชำระหนี้ลูกค้า (ตัดใบแจ้งหนี้ขาย / หักกลบเครดิตลูกค้า / รับเกินเป็นเครดิต), other = รับเงินอื่น (ระบุบัญชีเอง),
+// supplier_refund = รับเงินคืนจากผู้ขาย (ใช้เครดิตของผู้ขายในจัดซื้อ)
 type ReceiptKind string
 
 const (
-	ReceiptCustomer ReceiptKind = "customer"
-	ReceiptOther    ReceiptKind = "other"
+	ReceiptCustomer       ReceiptKind = "customer"
+	ReceiptOther          ReceiptKind = "other"
+	ReceiptSupplierRefund ReceiptKind = "supplier_refund"
 )
 
-var ReceiptKinds = []ReceiptKind{ReceiptCustomer, ReceiptOther}
+var ReceiptKinds = []ReceiptKind{ReceiptCustomer, ReceiptOther, ReceiptSupplierRefund}
+
+// SettlesDocuments: ชนิดที่ตัดยอดเอกสารของ module อื่น (บรรทัด = invoice_id, Cr บัญชีคุมที่ module นั้นคืนมา)
+func (k ReceiptKind) SettlesDocuments() bool {
+	return k == ReceiptCustomer || k == ReceiptSupplierRefund
+}
 
 func ParseReceiptKind(raw string) (ReceiptKind, error) {
 	return parseEnum(raw, ReceiptKinds, domain.ErrInvalidKind)
@@ -161,22 +168,24 @@ func ParseReceiptKind(raw string) (ReceiptKind, error) {
 
 // PaymentKind: supplier = จ่ายชำระหนี้ผู้ขาย (ตัดใบแจ้งหนี้ซื้อ), other = จ่ายเงินอื่น (ค่าใช้จ่าย / อื่นๆ ระบุบัญชีเอง),
 // petty_cash = จ่ายคำขอเงินสดย่อย (ตั้ง / เพิ่มวงเงิน / เบิกชดเชย — บรรทัดเดบิตมาจาก pettycash),
-// contractor = จ่ายค่าแรงผู้รับเหมา (ตัดใบรายคนของใบสรุปค่าแรง hr), payroll = จ่ายเงินเดือนพนักงานทั้งงวด (งวดเงินเดือน hr)
+// contractor = จ่ายค่าแรงผู้รับเหมา (ตัดใบรายคนของใบสรุปค่าแรง hr), payroll = จ่ายเงินเดือนพนักงานทั้งงวด (งวดเงินเดือน hr),
+// customer_refund = จ่ายคืนเงินลูกค้า (ใช้เครดิตของลูกค้าในขาย)
 type PaymentKind string
 
 const (
-	PaymentSupplier   PaymentKind = "supplier"
-	PaymentOther      PaymentKind = "other"
-	PaymentPettyCash  PaymentKind = "petty_cash"
-	PaymentContractor PaymentKind = "contractor"
-	PaymentPayroll    PaymentKind = "payroll"
+	PaymentSupplier       PaymentKind = "supplier"
+	PaymentOther          PaymentKind = "other"
+	PaymentPettyCash      PaymentKind = "petty_cash"
+	PaymentContractor     PaymentKind = "contractor"
+	PaymentPayroll        PaymentKind = "payroll"
+	PaymentCustomerRefund PaymentKind = "customer_refund"
 )
 
-var PaymentKinds = []PaymentKind{PaymentSupplier, PaymentOther, PaymentPettyCash, PaymentContractor, PaymentPayroll}
+var PaymentKinds = []PaymentKind{PaymentSupplier, PaymentOther, PaymentPettyCash, PaymentContractor, PaymentPayroll, PaymentCustomerRefund}
 
 // SettlesDocuments: ชนิดที่ตัดยอดเอกสารของ module อื่น (บรรทัด = invoice_id, Dr บัญชีคุมที่ module นั้นคืนมา)
 func (k PaymentKind) SettlesDocuments() bool {
-	return k == PaymentSupplier || k == PaymentContractor || k == PaymentPayroll
+	return k == PaymentSupplier || k == PaymentContractor || k == PaymentPayroll || k == PaymentCustomerRefund
 }
 
 func ParsePaymentKind(raw string) (PaymentKind, error) {

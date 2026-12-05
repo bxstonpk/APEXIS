@@ -37,6 +37,7 @@ type Deps struct {
 	Invoices    repositories.InvoiceRepository
 	Reports     repositories.ReportRepository
 	Settlements repositories.SettlementRepository
+	Credits     repositories.CreditRepository
 	CreditNotes repositories.CreditNoteRepository
 	TaxInvoices repositories.TaxInvoiceRepository
 	Documents   repositories.PurchaseDocumentRepository
@@ -70,8 +71,8 @@ func New(d Deps) *UseCases {
 		Invoices: &InvoiceUseCases{base: b, invoices: d.Invoices, orders: d.Orders, suppliers: d.Suppliers, credits: d.CreditNotes,
 			taxInvoices: d.TaxInvoices, orderUC: orders, receiptUC: receipts},
 		Reports:     &ReportUseCases{base: b, reports: d.Reports},
-		Settlements: &SettlementUseCases{base: b, invoices: d.Invoices, suppliers: d.Suppliers, settlements: d.Settlements},
-		CreditNotes: &CreditNoteUseCases{base: b, notes: d.CreditNotes, invoices: d.Invoices, settlements: d.Settlements},
+		Settlements: &SettlementUseCases{base: b, invoices: d.Invoices, suppliers: d.Suppliers, settlements: d.Settlements, credits: d.Credits},
+		CreditNotes: &CreditNoteUseCases{base: b, notes: d.CreditNotes, invoices: d.Invoices, settlements: d.Settlements, credits: d.Credits},
 		Documents:   &PurchaseDocumentUseCases{base: b, docs: d.Documents},
 	}
 }

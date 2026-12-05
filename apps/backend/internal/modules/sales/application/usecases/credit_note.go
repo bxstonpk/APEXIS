@@ -26,6 +26,7 @@ type CreditNoteUseCases struct {
 	notes        repositories.CreditNoteRepository
 	invoices     repositories.InvoiceRepository
 	settlements  repositories.SettlementRepository
+	credits      repositories.CreditRepository
 	recognitions repositories.VatRecognitionRepository
 }
 
@@ -191,10 +192,12 @@ func (uc *CreditNoteUseCases) Create(ctx context.Context, in dto.Create[dto.Cred
 				return err
 			}
 		}
-		// ตัดยอดลูกหนี้ของใบแจ้งหนี้: ไม่เกินยอดค้าง (ยอดรวม - รับชำระ - ลดหนี้ก่อนหน้า)
-		if err := inv.Receive(ist.CustomerID, cs.Totals.Gross); err != nil {
-			return fmt.Errorf("%w: %s (outstanding %s, credit %s)", domain.ErrOverCredit, ist.Posting.DocumentNo, inv.Outstanding(), cs.Totals.Gross)
+		// ตัดยอดลูกหนี้ของใบแจ้งหนี้เท่าที่ค้าง — ส่วนที่เกิน (รับเงินครบแล้ว) เป็นเครดิตของลูกค้า (คืนเงิน / หักกลบที่ finance)
+		settle := decimal.Min(cs.Totals.Gross, decimal.Max(inv.Outstanding(), decimal.Zero))
+		if err := inv.Receive(ist.CustomerID, settle); err != nil {
+			return err
 		}
+		excess := cs.Totals.Gross.Sub(settle)
 		journal := cn.Journal(*settings.ARAccountID, vatAccount, accountOr(settings.CogsAccountID))
 		entryID, entryNo, err := uc.post(ctx, in.Actor, *settings.JournalID, d.Date, "ใบลดหนี้ "+no+" / "+ist.Posting.DocumentNo, no, journal)
 		if err != nil {
@@ -210,8 +213,21 @@ func (uc *CreditNoteUseCases) Create(ctx context.Context, in dto.Create[dto.Cred
 		if err := uc.invoices.SaveState(ctx, inv); err != nil {
 			return err
 		}
+		if excess.IsPositive() {
+			cr, err := entities.NewCredit(entities.CreditState{CompanyID: in.CompanyID, CustomerID: ist.CustomerID, Source: entities.CreditFromCreditNote,
+				SourceID: uuid.UUID(cn.ID()), SourceNo: no, Date: d.Date, Amount: excess})
+			if err != nil {
+				return err
+			}
+			if err := uc.credits.Create(ctx, cr); err != nil {
+				return err
+			}
+		}
+		if !settle.IsPositive() {
+			return nil
+		}
 		return uc.settlements.Create(ctx, in.CompanyID, dto.SettlementDoc{ID: uuid.UUID(cn.ID()), No: no, Date: d.Date},
-			[]dto.SettlementLine{{InvoiceID: inv.ID(), Amount: cs.Totals.Gross}})
+			[]dto.SettlementLine{{InvoiceID: inv.ID(), Amount: settle}})
 	})
 	if err != nil {
 		return dto.CreditNote{}, err
@@ -268,7 +284,7 @@ func (uc *CreditNoteUseCases) Cancel(ctx context.Context, in dto.ByID[vo.CreditN
 		if _, err := uc.openPeriod(ctx, in.CompanyID, s.Date); err != nil {
 			return err
 		}
-		if err := unsettle(ctx, uc.invoices, uc.settlements, uc.recognitions, in.CompanyID, uuid.UUID(cn.ID())); err != nil {
+		if err := unsettle(ctx, uc.invoices, uc.settlements, uc.recognitions, uc.credits, in.CompanyID, uuid.UUID(cn.ID())); err != nil {
 			return err
 		}
 		if s.VatKind == vo.VatUndue {

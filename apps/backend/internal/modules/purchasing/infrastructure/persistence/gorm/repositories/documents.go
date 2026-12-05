@@ -321,6 +321,7 @@ type invoiceRow struct {
 	TotalGross        decimal.Decimal
 	PaidAmount         decimal.Decimal
 	CreditedAmount     decimal.Decimal
+	CreditSettled      decimal.Decimal // ส่วนของใบลดหนี้ที่ตัดยอดใบนี้ (ส่วนเกินยอดค้างเป็นเครดิตของผู้ขาย)
 	TaxInvoiceReceived bool
 	VatRecognized      decimal.Decimal
 	BaseRecognized     decimal.Decimal
@@ -353,7 +354,7 @@ func (r invoiceRow) summary() dto.InvoiceSummary {
 		DocumentSummary: r.DocRow.summary(), SupplierInvoiceNo: r.SupplierInvoiceNo, InvoiceDate: gp.DateUTC(r.InvoiceDate),
 		DueDate: gp.DateUTC(r.DueDate), Totals: dto.Totals{Net: r.TotalNet, Vat: r.TotalVat, Gross: r.TotalGross},
 		// paid_amount รวมยอดตัดจากใบลดหนี้ (ตัดยอดผ่าน purchasing_invoice_settlements เหมือนใบจ่าย) — แยกให้เห็นเป็นยอดจ่าย / ลดหนี้
-		Paid: r.PaidAmount.Sub(r.CreditedAmount), Credited: r.CreditedAmount, Outstanding: r.TotalGross.Sub(r.PaidAmount),
+		Paid: r.PaidAmount.Sub(r.CreditSettled), Credited: r.CreditedAmount, Outstanding: r.TotalGross.Sub(r.PaidAmount),
 		TaxInvoiceReceived: r.TaxInvoiceReceived, VatStatus: inv.VatStatus(), VatRecognized: r.VatRecognized, VatUndue: inv.RemainingUndueVat(),
 		TaxInvoiceNo: r.TaxInvoiceNo, TaxInvoiceDate: optDateUTC(r.TaxInvoiceDate),
 	}
@@ -370,7 +371,9 @@ func optDateUTC(t *time.Time) *time.Time {
 var (
 	invoiceSummaryColumns = invoiceTable.columns(`d.kind AS doc_kind, d.supplier_invoice_no, d.invoice_date, d.due_date, d.total_net, d.total_vat, d.total_gross, d.paid_amount,
 		d.tax_invoice_received, d.vat_recognized, d.base_recognized, d.vat_credited, d.base_credited, d.tax_invoice_no, d.tax_invoice_date,
-		COALESCE((SELECT SUM(c.total_gross) FROM purchasing_credit_notes AS c WHERE c.invoice_id = d.id AND c.status = 'posted'), 0) AS credited_amount`)
+		COALESCE((SELECT SUM(c.total_gross) FROM purchasing_credit_notes AS c WHERE c.invoice_id = d.id AND c.status = 'posted'), 0) AS credited_amount,
+		COALESCE((SELECT SUM(st.amount) FROM purchasing_invoice_settlements AS st JOIN purchasing_credit_notes AS c ON c.id = st.document_id
+		  WHERE st.invoice_id = d.id AND st.status = 'posted'), 0) AS credit_settled`)
 	invoiceColumns = invoiceSummaryColumns + ", d.description, d.vat_rate, d.price_includes_vat, d.created_by, d.bill_from_name, d.bill_from_tax_id, d.bill_from_branch_no, d.bill_from_address"
 )
 

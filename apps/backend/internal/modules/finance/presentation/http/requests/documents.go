@@ -160,13 +160,17 @@ type ReceiptLine struct {
 	Description string   `json:"description"`
 	Amount      *Decimal `json:"amount"`
 	Wht         *Decimal `json:"wht"` // ภาษีที่ลูกค้าหัก ณ ที่จ่าย (ไม่ส่ง = 0)
+	Credit      bool     `json:"credit"` // true = invoice_id คือ id เครดิตของคู่ค้า (หักกลบ / รับเงินคืน)
 }
 
-// Receipt: POST /receipts — kind: customer (customer_id + lines.invoice_id) / other (payer + lines.account_id)
-// ยอดรวม methods = ยอดรวม lines.amount - lines.wht
+// Receipt: POST /receipts — kind: customer (customer_id + lines.invoice_id, credit lines หักกลบ, excess = รับเกิน)
+// / supplier_refund (supplier_id + lines เครดิตของผู้ขาย) / other (payer + lines.account_id)
+// ยอดรวม methods = ยอดรับสุทธิ
 type Receipt struct {
 	Kind        string        `json:"kind"`
 	CustomerID  *string       `json:"customer_id"`
+	SupplierID  *string       `json:"supplier_id"`
+	Excess      *Decimal      `json:"excess"`
 	Payer       *Party        `json:"payer"`
 	Date        string        `json:"date"`
 	Description string        `json:"description"`
@@ -179,9 +183,9 @@ type Receipt struct {
 func (r Receipt) ToInput() (dto.ReceiptInput, error) {
 	kind, err := vo.ParseReceiptKind(r.Kind)
 	if err != nil {
-		return dto.ReceiptInput{}, invalid("kind must be customer or other")
+		return dto.ReceiptInput{}, invalid("kind must be customer, supplier_refund or other")
 	}
-	out := dto.ReceiptInput{Kind: kind, Description: r.Description}
+	out := dto.ReceiptInput{Kind: kind, Description: r.Description, Excess: r.Excess.orZero()}
 	if out.Date, err = date("date", r.Date); err != nil {
 		return out, err
 	}
@@ -191,13 +195,19 @@ func (r Receipt) ToInput() (dto.ReceiptInput, error) {
 	if kind == vo.ReceiptCustomer && out.CustomerID == nil {
 		return out, invalid("customer_id is required for kind customer")
 	}
+	if out.SupplierID, err = partyID("supplier_id", r.SupplierID); err != nil {
+		return out, err
+	}
+	if kind == vo.ReceiptSupplierRefund && out.SupplierID == nil {
+		return out, invalid("supplier_id is required for kind supplier_refund")
+	}
 	if out.Payer, err = r.Payer.input(); err != nil {
 		return out, err
 	}
 	out.Lines = make([]dto.ReceiptLineInput, len(r.Lines))
 	for i, l := range r.Lines {
 		n := i + 1
-		line := dto.ReceiptLineInput{Description: l.Description, Wht: l.Wht.orZero()}
+		line := dto.ReceiptLineInput{Description: l.Description, Wht: l.Wht.orZero(), Credit: l.Credit}
 		if line.InvoiceID, err = optID[vo.InvoiceID](fmt.Sprintf("lines[%d].invoice_id", n), l.InvoiceID); err != nil {
 			return out, err
 		}
@@ -221,15 +231,19 @@ type PaymentLine struct {
 	Description string   `json:"description"`
 	Amount      *Decimal `json:"amount"`
 	WhtTypeID   *string  `json:"wht_type_id"` // ไม่ส่ง = ไม่หักภาษี
+	Credit      bool     `json:"credit"`      // true = invoice_id คือ id เครดิตของคู่ค้า (หักกลบ / จ่ายคืน)
 }
 
 // Payment: POST /payments — kind: supplier (supplier_id + lines.invoice_id) / other (payee + lines.account_id)
 // / petty_cash (petty_cash_request_id — บรรทัดมาจากคำขอของเงินสดย่อย, lines ไม่ใช้)
 // / contractor (contractor_id + lines.invoice_id = id ใบรายคนของใบสรุปค่าแรง)
 // / payroll (lines[0].invoice_id = id งวดเงินเดือน, ยอด = สุทธิทั้งงวด)
+// / customer_refund (customer_id + lines เครดิตของลูกค้า); kind supplier: credit lines หักกลบ, excess = จ่ายเกิน
 type Payment struct {
 	Kind               string        `json:"kind"`
 	SupplierID         *string       `json:"supplier_id"`
+	CustomerID         *string       `json:"customer_id"`
+	Excess             *Decimal      `json:"excess"`
 	ContractorID       *string       `json:"contractor_id"`
 	PettyCashRequestID *string       `json:"petty_cash_request_id"`
 	Payee              *Party        `json:"payee"`
@@ -242,9 +256,9 @@ type Payment struct {
 func (r Payment) ToInput() (dto.PaymentInput, error) {
 	kind, err := vo.ParsePaymentKind(r.Kind)
 	if err != nil {
-		return dto.PaymentInput{}, invalid("kind must be supplier, other, petty_cash, contractor or payroll")
+		return dto.PaymentInput{}, invalid("kind must be supplier, customer_refund, other, petty_cash, contractor or payroll")
 	}
-	out := dto.PaymentInput{Kind: kind, Description: r.Description}
+	out := dto.PaymentInput{Kind: kind, Description: r.Description, Excess: r.Excess.orZero()}
 	if out.Date, err = date("date", r.Date); err != nil {
 		return out, err
 	}
@@ -264,6 +278,12 @@ func (r Payment) ToInput() (dto.PaymentInput, error) {
 	if kind == vo.PaymentSupplier && out.SupplierID == nil {
 		return out, invalid("supplier_id is required for kind supplier")
 	}
+	if out.CustomerID, err = partyID("customer_id", r.CustomerID); err != nil {
+		return out, err
+	}
+	if kind == vo.PaymentCustomerRefund && out.CustomerID == nil {
+		return out, invalid("customer_id is required for kind customer_refund")
+	}
 	if out.ContractorID, err = partyID("contractor_id", r.ContractorID); err != nil {
 		return out, err
 	}
@@ -276,7 +296,7 @@ func (r Payment) ToInput() (dto.PaymentInput, error) {
 	out.Lines = make([]dto.PaymentLineInput, len(r.Lines))
 	for i, l := range r.Lines {
 		n := i + 1
-		line := dto.PaymentLineInput{Description: l.Description}
+		line := dto.PaymentLineInput{Description: l.Description, Credit: l.Credit}
 		if line.InvoiceID, err = optID[vo.InvoiceID](fmt.Sprintf("lines[%d].invoice_id", n), l.InvoiceID); err != nil {
 			return out, err
 		}
