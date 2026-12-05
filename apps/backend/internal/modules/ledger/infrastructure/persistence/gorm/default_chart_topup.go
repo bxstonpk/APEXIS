@@ -33,6 +33,9 @@ var topUpBatches = []topUpBatch{
 	{Marker: "1105000000", Types: []vo.BusinessType{vo.BusinessTrading, vo.BusinessManufacturing}, Codes: addedStandardCodes},
 	// ค่าแรงและค่าใช้จ่ายการผลิตปันเข้างาน (แอปผลิต) — บริษัทผลิตที่สร้างก่อนมีบัญชีนี้
 	{Marker: "5060000000", Types: []vo.BusinessType{vo.BusinessManufacturing}, Codes: []string{"5065000000"}},
+	// ภาษี ภ.ง.ด.1 / กองทุนสำรองเลี้ยงชีพรอนำส่ง (เงินเดือนพนักงานของแอปบุคคล) — ทุกประเภทธุรกิจ
+	{Marker: "2102020000", Types: []vo.BusinessType{vo.BusinessService, vo.BusinessTrading, vo.BusinessManufacturing, vo.BusinessConstruction},
+		Codes: []string{"2102021300", "2102021400"}},
 }
 
 // TopUpDefaultChart เพิ่มบัญชีมาตรฐานใหม่ให้บริษัทที่ใช้ผังมาตรฐานอยู่แล้ว ทีละชุด (topUpBatches)

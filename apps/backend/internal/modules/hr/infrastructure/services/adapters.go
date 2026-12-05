@@ -68,6 +68,19 @@ type OrganizationAccess interface {
 	RegisterDocumentTypes(types ...integration.DocumentType)
 	DocumentFormat(ctx context.Context, companyID uuid.UUID, docType string) (numbering.Format, error)
 	ProjectSites(ctx context.Context, companyID uuid.UUID, ids []uuid.UUID) ([]integration.ProjectSite, error)
+	Departments(ctx context.Context, companyID uuid.UUID, ids []uuid.UUID) ([]integration.Ref, error)
+}
+
+func (o *Organization) Departments(ctx context.Context, companyID vo.CompanyID, ids []vo.DepartmentID) (map[vo.DepartmentID]ports.Ref, error) {
+	out := map[vo.DepartmentID]ports.Ref{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := o.org.Departments(ctx, uuid.UUID(companyID), toUUIDs(ids))
+	for _, r := range rows {
+		out[vo.DepartmentID(r.ID)] = ports.Ref{Code: r.Code, Name: r.Name}
+	}
+	return out, err
 }
 
 var _ ports.Organization = (*Organization)(nil)
@@ -185,6 +198,10 @@ func (l *Ledger) Post(ctx context.Context, companyID vo.CompanyID, userID vo.Use
 		if x.ProjectSiteID != nil {
 			p := uuid.UUID(*x.ProjectSiteID)
 			in[i].ProjectSiteID = &p
+		}
+		if x.DepartmentID != nil {
+			d := uuid.UUID(*x.DepartmentID)
+			in[i].DepartmentID = &d
 		}
 	}
 	e, err := l.ledger.PostEntry(ctx, uuid.UUID(companyID), uuid.UUID(userID), uuid.UUID(journalID), date, description, reference, in)

@@ -102,6 +102,10 @@ func (m *Module) PostEntry(ctx context.Context, companyID, userID, journalID uui
 			p := vo.ProjectSiteID(*l.ProjectSiteID)
 			data.Lines[i].ProjectSiteID = &p
 		}
+		if l.DepartmentID != nil {
+			d := vo.DepartmentID(*l.DepartmentID)
+			data.Lines[i].DepartmentID = &d
+		}
 	}
 	id, no, err := m.UseCases.Entries.PostSystem(ctx, dto.Actor{UserID: vo.UserID(userID), CompanyID: vo.CompanyID(companyID)}, data)
 	if err != nil {

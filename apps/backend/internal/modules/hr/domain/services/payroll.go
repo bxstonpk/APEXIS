@@ -237,6 +237,7 @@ func WhtEstimate(net, rate vo.Money, dec int) vo.Money {
 type JournalLine struct {
 	AccountID     vo.AccountID
 	ProjectSiteID *vo.ProjectSiteID
+	DepartmentID  *vo.DepartmentID
 	Debit         vo.Money
 	Credit        vo.Money
 	Description   string

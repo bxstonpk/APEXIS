@@ -19,14 +19,14 @@ func TestDefaultChart(t *testing.T) {
 	a.expect(a.do("POST", base+"/journals", owner, obj{"code": "GEN", "name": "สมุดของฉัน"}), 201, "existing GEN")
 
 	res := a.expect(a.do("POST", base+"/accounts/defaults", owner, nil), 201, "create defaults").data()
-	if res["accounts"] != float64(259) || res["journals"] != float64(2) {
+	if res["accounts"] != float64(261) || res["journals"] != float64(2) {
 		t.Fatalf("defaults = %v", res)
 	}
 	a.expect(a.do("POST", base+"/accounts/defaults", owner, nil), 409, "defaults twice")
 
 	tree := a.expect(a.do("GET", base+"/accounts/tree", owner, nil), 200, "tree").list()
 	codes := field(tree, "code")
-	if len(tree) != 259 || !slices.IsSorted(codes) || codes[0] != "1000000000" {
+	if len(tree) != 261 || !slices.IsSorted(codes) || codes[0] != "1000000000" {
 		t.Fatalf("tree: %d accounts, first %v, sorted %v", len(tree), codes[0], slices.IsSorted(codes))
 	}
 	byCode := map[string]obj{}
@@ -107,7 +107,7 @@ func TestDefaultChartTopUp(t *testing.T) {
 		t.Helper()
 		return len(a.expect(a.do("GET", base+"/accounts/tree", owner, nil), 200, "tree").list())
 	}
-	// จำลองผังรุ่นเดิม (245 บัญชี): ลบรหัสชุดใหม่ออกจริง ลูกก่อนพ่อ
+	// จำลองผังรุ่นเดิม (245 บัญชี + บัญชีเงินเดือนที่ไม่ได้ลบ = 247): ลบรหัสชุดใหม่ออกจริง ลูกก่อนพ่อ
 	newer := "code ~ '^(110505|110506|110507|110508|110509|110504|2102030|405|505)'"
 	if err := a.db.Exec("DELETE FROM ledger_accounts WHERE " + newer + " AND postable").Error; err != nil {
 		t.Fatal(err)
@@ -115,13 +115,13 @@ func TestDefaultChartTopUp(t *testing.T) {
 	if err := a.db.Exec("DELETE FROM ledger_accounts WHERE " + newer).Error; err != nil {
 		t.Fatal(err)
 	}
-	if n := count(); n != 245 {
+	if n := count(); n != 247 {
 		t.Fatalf("old chart = %d", n)
 	}
 	if err := ledger.Migrate(a.db); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(); n != 259 {
+	if n := count(); n != 261 {
 		t.Fatalf("after top-up = %d", n)
 	}
 	tree := a.expect(a.do("GET", base+"/accounts/tree", owner, nil), 200, "tree").list()
@@ -141,12 +141,12 @@ func TestDefaultChartTopUp(t *testing.T) {
 	if err := ledger.Migrate(a.db); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(); n != 258 {
+	if n := count(); n != 260 {
 		t.Fatalf("after delete + migrate = %d", n)
 	}
 
 	// บริษัทบริการ / ก่อสร้างไม่ได้รับบัญชีสินค้าตอน migrate (ผังของประเภทนั้นไม่มีบัญชีชุดนี้)
-	for bt, want := range map[string]int{"service": 245, "construction": 261} {
+	for bt, want := range map[string]int{"service": 247, "construction": 263} {
 		other := a.expect(a.do("POST", "/api/v1/companies", owner, obj{"code": bt[:4], "name": bt, "business_type": bt}), 201, "company "+bt).id()
 		res := a.expect(a.do("POST", "/api/v1/companies/"+other+"/accounts/defaults", owner, nil), 201, "defaults "+bt).data()
 		if res["accounts"] != float64(want) {

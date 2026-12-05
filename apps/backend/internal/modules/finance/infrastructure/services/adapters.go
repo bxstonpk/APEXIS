@@ -176,11 +176,22 @@ type PayablesAccess interface {
 	InputVatRows(ctx context.Context, companyID uuid.UUID, start, end time.Time) ([]integration.VatRow, error)
 }
 
-// WagesAccess คือ public API ของ hr ที่ finance ใช้ (*hr.Module) — ใบรายคนของใบสรุปค่าแรงผู้รับเหมา
+// WagesAccess คือ public API ของ hr ที่ finance ใช้ (*hr.Module) — ใบรายคนของใบสรุปค่าแรงผู้รับเหมา + งวดเงินเดือนพนักงาน
 type WagesAccess interface {
 	SettleWages(ctx context.Context, companyID, contractorID uuid.UUID, doc integration.SettlementDoc, lines []integration.Settlement) (integration.SettlementResult, error)
 	UnsettleWages(ctx context.Context, companyID, documentID uuid.UUID) error
 	OpenWages(ctx context.Context, companyID, contractorID uuid.UUID) ([]integration.OpenInvoice, error)
+	SettlePayroll(ctx context.Context, companyID, partyID uuid.UUID, doc integration.SettlementDoc, lines []integration.Settlement) (integration.SettlementResult, error)
+	UnsettlePayroll(ctx context.Context, companyID, documentID uuid.UUID) error
+	OpenPayroll(ctx context.Context, companyID, partyID uuid.UUID) ([]integration.OpenInvoice, error)
+}
+
+// NewPayroll: งวดเงินเดือนของ hr (partyID ไม่ใช้ — 1 บรรทัด = 1 งวด)
+func NewPayroll(w WagesAccess) *Settlements {
+	open := func(ctx context.Context, companyID, partyID uuid.UUID, _ *uuid.UUID) ([]integration.OpenInvoice, error) {
+		return w.OpenPayroll(ctx, companyID, partyID)
+	}
+	return &Settlements{settle: w.SettlePayroll, unsettle: w.UnsettlePayroll, open: open}
 }
 
 func NewWages(w WagesAccess) *Settlements {

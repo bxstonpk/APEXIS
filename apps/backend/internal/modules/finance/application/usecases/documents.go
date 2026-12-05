@@ -201,6 +201,7 @@ type PaymentUseCases struct {
 	payments  repositories.PaymentRepository
 	payables  ports.Settlements
 	wages     ports.Settlements // hr: ใบรายคนของใบสรุปค่าแรงผู้รับเหมา (nil = ไม่มี module hr)
+	payroll   ports.Settlements // hr: งวดเงินเดือนพนักงาน (nil = ไม่มี module hr)
 	pettyCash ports.PettyCash
 	whtTypes  repositories.WhtTypeRepository
 	reports   repositories.ReportRepository // ลำดับที่ในใบแนบ ภ.ง.ด. (พิมพ์ใน 50 ทวิ)
@@ -274,10 +275,24 @@ func (uc *PaymentUseCases) OpenPaySlips(ctx context.Context, a dto.Actor, contra
 	})
 }
 
-// settler: เอกสารของ module อื่นที่ใบจ่ายชนิดนี้ตัดยอด (supplier = ใบแจ้งหนี้ซื้อ, contractor = ใบรายคนค่าแรง)
+// OpenPayrolls: งวดเงินเดือนที่อนุมัติแล้วรอจ่าย (เลือกในหน้าจ่ายเงินชนิด payroll)
+func (uc *PaymentUseCases) OpenPayrolls(ctx context.Context, a dto.Actor) ([]dto.OpenInvoice, error) {
+	return read(ctx, uc.base, a, vo.PermPaymentRead, func() ([]dto.OpenInvoice, error) {
+		if uc.payroll == nil {
+			return []dto.OpenInvoice{}, nil
+		}
+		rows, err := uc.payroll.Open(ctx, a.CompanyID, uuid.Nil, nil)
+		return openInvoices(rows), err
+	})
+}
+
+// settler: เอกสารของ module อื่นที่ใบจ่ายชนิดนี้ตัดยอด (supplier = ใบแจ้งหนี้ซื้อ, contractor = ใบรายคนค่าแรง, payroll = งวดเงินเดือน)
 func (uc *PaymentUseCases) settler(kind vo.PaymentKind) ports.Settlements {
-	if kind == vo.PaymentContractor {
+	switch kind {
+	case vo.PaymentContractor:
 		return uc.wages
+	case vo.PaymentPayroll:
+		return uc.payroll
 	}
 	return uc.payables
 }
@@ -300,6 +315,9 @@ func (uc *PaymentUseCases) Create(ctx context.Context, a dto.Actor, in dto.Payme
 		}
 		if in.Kind == vo.PaymentContractor && (in.ContractorID == nil || uc.wages == nil) {
 			return wrapf(domain.ErrInvalidPayment, "contractor_id is required for a contractor payment")
+		}
+		if in.Kind == vo.PaymentPayroll && uc.payroll == nil {
+			return wrapf(domain.ErrInvalidPayment, "payroll payments are not available")
 		}
 		methods, err := uc.methods(ctx, a.CompanyID, in.Methods)
 		if err != nil {
@@ -353,8 +371,11 @@ func (uc *PaymentUseCases) Create(ctx context.Context, a dto.Actor, in dto.Payme
 				settle[i] = ports.Settlement{InvoiceID: *l.InvoiceID, Amount: l.Amount}
 			}
 			partyID := in.SupplierID
-			if in.Kind == vo.PaymentContractor {
+			switch in.Kind {
+			case vo.PaymentContractor:
 				partyID = in.ContractorID
+			case vo.PaymentPayroll:
+				partyID = &uuid.Nil
 			}
 			res, err := uc.settler(in.Kind).Settle(ctx, a.CompanyID, *partyID, ports.SettlementDoc{ID: uuid.UUID(docID), No: posting.DocumentNo, Date: in.Date}, settle)
 			if err != nil {
@@ -446,6 +467,8 @@ func paymentDescription(s entities.PaymentState) string {
 		return "Petty cash payment " + s.Posting.DocumentNo + " / " + s.Party.Code
 	case vo.PaymentContractor:
 		return "Contractor payment " + s.Posting.DocumentNo + " / " + s.Party.Code
+	case vo.PaymentPayroll:
+		return "Payroll payment " + s.Posting.DocumentNo + " / " + s.Party.Code
 	}
 	return "Payment " + s.Posting.DocumentNo + " / " + s.Party.Name
 }

@@ -36,6 +36,17 @@ type Deps struct {
 	Slips           repositories.SlipRepository
 	Advances        repositories.AdvanceRepository
 	PettyCash       ports.PettyCash
+	PayrollSettings repositories.PayrollSettingsRepository
+	Employees       repositories.EmployeeRepository
+	Salaries        repositories.SalaryRepository
+	Allowances      repositories.AllowanceRepository
+	LeaveTypes      repositories.LeaveTypeRepository
+	Leaves          repositories.LeaveRepository
+	Times           repositories.TimeRepository
+	IncomeTypes     repositories.IncomeTypeRepository
+	Loans           repositories.LoanRepository
+	Payrolls        repositories.PayrollRepository
+	PayrollReports  repositories.PayrollReportRepository
 	Sequence        repositories.Sequence
 	Reports         repositories.ReportRepository
 	Clock           func() time.Time // optional
@@ -49,6 +60,11 @@ type UseCases struct {
 	AdjustmentTypes *AdjustmentTypeUseCases
 	PayRuns         *PayRunUseCases
 	Advances        *AdvanceUseCases
+	Employees       *EmployeeUseCases
+	Attendance      *AttendanceUseCases
+	Payroll         *PayrollUseCases
+	PayrollFinance  *PayrollFinanceUseCases
+	PayrollReports  *PayrollReportUseCases
 	Finance         *FinanceUseCases
 	Reports         *ReportUseCases
 }
@@ -59,7 +75,9 @@ func New(d Deps) *UseCases {
 	}
 	b := base{tx: d.Tx, auth: d.Auth, members: d.Members, org: d.Org, ledger: d.Ledger, settings: d.Settings,
 		contractors: d.Contractors, rates: d.Rates, logs: d.WorkLogs, jobs: d.Jobs, adjTypes: d.AdjustmentTypes,
-		runs: d.PayRuns, slips: d.Slips, advances: d.Advances, pettyCash: d.PettyCash, seq: d.Sequence, now: d.Clock}
+		runs: d.PayRuns, slips: d.Slips, advances: d.Advances, pettyCash: d.PettyCash, seq: d.Sequence, now: d.Clock,
+		paySettings: d.PayrollSettings, employees: d.Employees, salaries: d.Salaries, allowances: d.Allowances, leaveTypes: d.LeaveTypes,
+		leaves: d.Leaves, times: d.Times, incomeTypes: d.IncomeTypes, loans: d.Loans, payrolls: d.Payrolls}
 	return &UseCases{
 		Settings:        &SettingsUseCases{base: b},
 		Contractors:     &ContractorUseCases{base: b},
@@ -68,6 +86,11 @@ func New(d Deps) *UseCases {
 		AdjustmentTypes: &AdjustmentTypeUseCases{base: b},
 		PayRuns:         &PayRunUseCases{base: b},
 		Advances:        &AdvanceUseCases{base: b},
+		Employees:       &EmployeeUseCases{base: b},
+		Attendance:      &AttendanceUseCases{base: b},
+		Payroll:         &PayrollUseCases{base: b},
+		PayrollFinance:  &PayrollFinanceUseCases{base: b},
+		PayrollReports:  &PayrollReportUseCases{base: b, reports: d.PayrollReports},
 		Finance:         &FinanceUseCases{base: b},
 		Reports:         &ReportUseCases{base: b, reports: d.Reports},
 	}
@@ -89,6 +112,16 @@ type base struct {
 	slips       repositories.SlipRepository
 	advances    repositories.AdvanceRepository
 	pettyCash   ports.PettyCash
+	paySettings repositories.PayrollSettingsRepository
+	employees   repositories.EmployeeRepository
+	salaries    repositories.SalaryRepository
+	allowances  repositories.AllowanceRepository
+	leaveTypes  repositories.LeaveTypeRepository
+	leaves      repositories.LeaveRepository
+	times       repositories.TimeRepository
+	incomeTypes repositories.IncomeTypeRepository
+	loans       repositories.LoanRepository
+	payrolls    repositories.PayrollRepository
 	seq         repositories.Sequence
 	now         func() time.Time
 }

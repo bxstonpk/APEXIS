@@ -49,6 +49,8 @@ type JournalLine struct {
 	Description string
 	// ProjectSiteID: มิติโครงการของบรรทัด (ไม่บังคับ — ledger ตรวจว่ามีอยู่ในบริษัท)
 	ProjectSiteID *uuid.UUID
+	// DepartmentID: มิติแผนกของบรรทัด (ไม่บังคับ)
+	DepartmentID *uuid.UUID
 }
 
 // PostedEntry คือผลของการลงบัญชี

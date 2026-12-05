@@ -73,6 +73,37 @@ var (
 	ErrAdvanceDeducted        = errors.New("advance has been deducted in a pay run; cancel the pay run first")
 )
 
+// เงินเดือนพนักงาน
+var (
+	ErrInvalidTime          = errors.New("time must be HH:MM")                                   // 400
+	ErrInvalidLeave         = errors.New("invalid leave")                                        // 400 detailed
+	ErrInvalidAllowance     = errors.New("invalid tax allowance")                                // 400 detailed
+	ErrEmployeeNotFound     = errors.New("employee not found")                                   // 404 detailed
+	ErrLeaveTypeNotFound    = errors.New("leave type not found")                                 // 404 detailed
+	ErrLeaveNotFound        = errors.New("leave not found")                                      // 404
+	ErrIncomeTypeNotFound   = errors.New("income type not found")                                // 404 detailed
+	ErrLoanNotFound         = errors.New("loan not found")                                       // 404
+	ErrPayrollRunNotFound   = errors.New("payroll run not found")                                // 404
+	ErrDepartmentNotFound   = errors.New("department not found")                                 // 422 detailed
+	ErrNationalIDExists     = errors.New("another employee has this national id")                // 409
+	ErrSalaryExists         = errors.New("a salary with the same effective date already exists") // 409
+	ErrLeaveOverlap         = errors.New("leave overlaps another leave of the employee")         // 409 detailed
+	ErrPayrollRunExists     = errors.New("this payroll period already has a payroll run")        // 409
+	ErrIncomeTypeInUse      = errors.New("income type is used by payroll runs")                  // 409
+	ErrLeaveTypeInUse       = errors.New("leave type is used by leaves")                         // 409
+	ErrEmployeeInactive     = errors.New("employee is inactive")                                 // 422 detailed
+	ErrSalaryMissing        = errors.New("no salary covers the payroll period")                  // 422 detailed
+	ErrPayrollLocked        = errors.New("the payroll period of this date is already approved")  // 422 detailed
+	ErrPayrollNotDraft      = errors.New("payroll run is not a draft")
+	ErrPayrollNotApproved   = errors.New("payroll run is not approved")
+	ErrPayrollPaid          = errors.New("payroll run has been paid; cancel the payment in finance first")
+	ErrPayrollEmpty         = errors.New("no employee to pay in this period")
+	ErrPayrollNegative      = errors.New("net pay of an employee is negative") // detailed
+	ErrLoanDeducted         = errors.New("loan has been deducted in a payroll run; cancel the payroll run first")
+	ErrEmployeeNotInRun     = errors.New("employee is not paid in this payroll run") // detailed
+	ErrPaymentBeforePayroll = errors.New("payment date is before the end of the payroll period")
+)
+
 var ErrForbidden = errors.New("permission denied")
 
 var all = []error{
@@ -80,6 +111,11 @@ var all = []error{
 	ErrInvalidTaxID, ErrInvalidBranch, ErrInvalidAmount, ErrInvalidEntry, ErrInvalidPeriod, ErrInvalidRange, ErrInvalidWhtRate,
 	ErrContractorNotFound, ErrRateNotFound, ErrJobNotFound, ErrAdjustmentTypeNotFound, ErrPayRunNotFound, ErrPaySlipNotFound,
 	ErrAdvanceNotFound, ErrAdvanceDeducted,
+	ErrInvalidTime, ErrInvalidLeave, ErrInvalidAllowance, ErrEmployeeNotFound, ErrLeaveTypeNotFound, ErrLeaveNotFound,
+	ErrIncomeTypeNotFound, ErrLoanNotFound, ErrPayrollRunNotFound, ErrDepartmentNotFound, ErrNationalIDExists, ErrSalaryExists, ErrLeaveOverlap,
+	ErrPayrollRunExists, ErrIncomeTypeInUse, ErrLeaveTypeInUse, ErrEmployeeInactive, ErrSalaryMissing, ErrPayrollLocked,
+	ErrPayrollNotDraft, ErrPayrollNotApproved, ErrPayrollPaid, ErrPayrollEmpty, ErrPayrollNegative, ErrLoanDeducted,
+	ErrEmployeeNotInRun, ErrPaymentBeforePayroll,
 	ErrCodeExists, ErrTaxIDExists, ErrRateExists, ErrOtherProjectSameDay, ErrPayRunExists, ErrDocumentNoUsed,
 	ErrAdjustmentTypeInUse, ErrDuplicateContractorIn,
 	ErrCompanyInactive, ErrContractorInactive, ErrProjectNotFound, ErrProjectNotActive, ErrDateOutsideProject, ErrPeriodLocked,

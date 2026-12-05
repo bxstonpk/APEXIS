@@ -283,6 +283,9 @@ func AutoMigrate(db *gorm.DB) error {
 		&AdvanceDeductionModel{}, &SequenceModel{}); err != nil {
 		return err
 	}
+	if err := db.AutoMigrate(PayrollModels()...); err != nil {
+		return err
+	}
 	// CHECK สูตรยอดสุทธิเดิม (ก่อนมีเงินเบิก) — ตัวใหม่ชื่อ *_net_adv; AutoMigrate ไม่ลบตัวเดิมให้
 	for _, q := range []string{
 		"ALTER TABLE hr_pay_runs DROP CONSTRAINT IF EXISTS chk_hr_pay_runs_net",
