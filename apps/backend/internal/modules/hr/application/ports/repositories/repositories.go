@@ -20,6 +20,8 @@ type SettingsRepository interface {
 	Save(ctx context.Context, companyID vo.CompanyID, s entities.Settings) error
 	// Unprovisioned: บริษัทที่ยังไม่มีค่าตั้ง HR (สร้างก่อนมี module hr) พร้อมประเภทธุรกิจ
 	Unprovisioned(ctx context.Context) ([]UnprovisionedCompany, error)
+	// WithoutAdvanceAccount: บริษัทที่มีค่าตั้งแล้วแต่ยังไม่มีบัญชีเงินทดรองจ่าย (ตั้งค่าก่อนมีเงินเบิก)
+	WithoutAdvanceAccount(ctx context.Context) ([]vo.CompanyID, error)
 }
 
 type UnprovisionedCompany struct {
@@ -50,16 +52,29 @@ type RateRepository interface {
 	ForContractors(ctx context.Context, companyID vo.CompanyID, ids []vo.ContractorID, upTo time.Time) ([]services.RateRow, error)
 }
 
-// WorkLogRepository: ลงงานรายวัน (1 คน 1 วัน 1 โครงการ — unique index)
+// WorkLogRepository: ลงงานรายวัน (1 คน 1 วัน 1 รายการ — unique index)
 type WorkLogRepository interface {
-	// Timesheet: ลงงานของโครงการในช่วง + วันที่ผู้รับเหมา (ในโครงการนี้หรือที่ระบุ) ลงโครงการอื่น — Ref.ID เท่านั้น
-	Timesheet(ctx context.Context, companyID vo.CompanyID, q dto.TimesheetQuery) (entries, elsewhere []dto.TimesheetEntry, err error)
-	// Conflicts: วันที่ของผู้รับเหมาที่ลงโครงการอื่นไว้แล้วในช่วง (คืนรายการแรกที่ชน)
-	Conflicts(ctx context.Context, companyID vo.CompanyID, ts *entities.Timesheet) ([]entities.WorkLog, error)
-	// Replace ลบลงงานของโครงการในช่วง แล้วเพิ่มรายการใหม่ (ต้องอยู่ใน transaction) — ชน unique = domain.ErrOtherProjectSameDay
-	Replace(ctx context.Context, companyID vo.CompanyID, ts *entities.Timesheet, by vo.UserID) error
-	// Rows: ลงงานทั้งหมดของรอบ (คำนวณค่าแรง) — query เดียว
+	// DaySheet: ผู้รับเหมาที่ใช้งานอยู่ + คนที่มีลงงานวันนั้น พร้อมรายการ (JOIN เดียว) — Ref ของโครงการมีแค่ ID
+	DaySheet(ctx context.Context, companyID vo.CompanyID, date time.Time) ([]dto.DayRow, error)
+	// Replace ลบลงงานทั้งวันแล้วเพิ่มรายการใหม่ (ต้องอยู่ใน transaction)
+	Replace(ctx context.Context, companyID vo.CompanyID, sheet *entities.DaySheet, by vo.UserID) error
+	// Calendar: ลงงานในช่วงวันที่ (เรียงผู้รับเหมา + วันที่) — query เดียว
+	Calendar(ctx context.Context, companyID vo.CompanyID, q dto.CalendarQuery) ([]dto.CalendarRow, error)
+	// Rows: เฉพาะวันทำงานของรอบ (คำนวณค่าแรง) — query เดียว
 	Rows(ctx context.Context, companyID vo.CompanyID, from, to time.Time) ([]services.WorkRow, error)
+}
+
+// AdvanceRepository: เงินเบิกล่วงหน้า + ยอดที่หักในใบสรุปค่าแรง
+type AdvanceRepository interface {
+	Create(ctx context.Context, a *entities.Advance) error
+	SaveStatus(ctx context.Context, a *entities.Advance) error
+	FindForUpdate(ctx context.Context, companyID vo.CompanyID, id vo.AdvanceID) (*entities.Advance, error)
+	// Deducted: ยอดที่หักไปแล้วในใบสรุปค่าแรงที่อนุมัติ
+	Deducted(ctx context.Context, companyID vo.CompanyID, id vo.AdvanceID) (vo.Money, error)
+	// Outstanding: เงินเบิกที่ยังหักไม่หมดของผู้รับเหมา (วันเบิกไม่เกิน upTo) เรียงตามวันที่ — lock = FOR UPDATE (ตอนอนุมัติ)
+	Outstanding(ctx context.Context, companyID vo.CompanyID, contractors []vo.ContractorID, upTo time.Time, lock bool) ([]services.AdvanceRow, error)
+	Get(ctx context.Context, companyID vo.CompanyID, id vo.AdvanceID) (dto.Advance, error)
+	List(ctx context.Context, companyID vo.CompanyID, f dto.AdvanceFilter) (listing.Result[dto.Advance], error)
 }
 
 type JobRepository interface {

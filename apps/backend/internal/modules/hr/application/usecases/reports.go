@@ -72,12 +72,13 @@ func (uc *ReportUseCases) ContractorSummary(ctx context.Context, a dto.Actor, f 
 		}
 		z := decimal.Zero
 		out := dto.ContractorSummaryReport{Rows: rows, Totals: dto.ContractorSummaryRow{Days: z, OtHours: z, Gross: z, Additions: z,
-			Deductions: z, Net: z, WhtEstimate: z, Paid: z, Outstanding: z}}
+			Deductions: z, Advance: z, Net: z, WhtEstimate: z, Paid: z, Outstanding: z}}
 		t := &out.Totals
 		for _, r := range rows {
 			t.Slips += r.Slips
 			t.Days, t.OtHours, t.Gross = t.Days.Add(r.Days), t.OtHours.Add(r.OtHours), t.Gross.Add(r.Gross)
 			t.Additions, t.Deductions, t.Net = t.Additions.Add(r.Additions), t.Deductions.Add(r.Deductions), t.Net.Add(r.Net)
+			t.Advance = t.Advance.Add(r.Advance)
 			t.WhtEstimate, t.Paid, t.Outstanding = t.WhtEstimate.Add(r.WhtEstimate), t.Paid.Add(r.Paid), t.Outstanding.Add(r.Outstanding)
 		}
 		return out, nil

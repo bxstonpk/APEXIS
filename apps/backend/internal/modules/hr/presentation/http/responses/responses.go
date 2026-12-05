@@ -57,10 +57,12 @@ type Settings struct {
 	Journal        *Ref `json:"journal"`
 	LaborAccount   *Ref `json:"labor_account"`
 	PayableAccount *Ref `json:"payable_account"`
+	AdvanceAccount *Ref `json:"advance_account"`
 }
 
 func FromSettings(s dto.Settings) Settings {
-	return Settings{Journal: optRef(s.Journal), LaborAccount: optRef(s.LaborAccount), PayableAccount: optRef(s.PayableAccount)}
+	return Settings{Journal: optRef(s.Journal), LaborAccount: optRef(s.LaborAccount), PayableAccount: optRef(s.PayableAccount),
+		AdvanceAccount: optRef(s.AdvanceAccount)}
 }
 
 // ---------- ผู้รับเหมา ----------
@@ -112,13 +114,22 @@ func FromRates(in []dto.Rate) []Rate {
 
 // ---------- ลงงาน ----------
 
-type TimesheetEntry struct {
-	Contractor Ref    `json:"contractor"`
-	Project    Ref    `json:"project"`
-	Date       string `json:"date"`
-	Days       string `json:"days"`
-	OtHours    string `json:"ot_hours"`
-	Note       string `json:"note"`
+type DayEntry struct {
+	Kind    string `json:"kind"`
+	Project *Ref   `json:"project"`
+	Days    string `json:"days"`
+	OtHours string `json:"ot_hours"`
+	Note    string `json:"note"`
+}
+
+func dayEntry(e dto.DayEntry) DayEntry {
+	return DayEntry{Kind: string(e.Kind), Project: optRef(e.Project), Days: str(e.Days), OtHours: str(e.OtHours), Note: e.Note}
+}
+
+type DayRow struct {
+	Contractor Ref       `json:"contractor"`
+	Status     string    `json:"status"`
+	Entry      *DayEntry `json:"entry"`
 }
 
 type LockedPeriod struct {
@@ -127,24 +138,91 @@ type LockedPeriod struct {
 	DocumentNo string `json:"document_no"`
 }
 
-type Timesheet struct {
-	Project   Ref              `json:"project"`
-	From      string           `json:"from"`
-	To        string           `json:"to"`
-	Entries   []TimesheetEntry `json:"entries"`
-	Elsewhere []TimesheetEntry `json:"elsewhere"`
-	Locked    []LockedPeriod   `json:"locked"`
+func locked(l dto.LockedPeriod) LockedPeriod {
+	return LockedPeriod{Start: date(l.Start), End: date(l.End), DocumentNo: l.DocumentNo}
 }
 
-func entry(e dto.TimesheetEntry) TimesheetEntry {
-	return TimesheetEntry{Contractor: ref(e.Contractor), Project: ref(e.Project), Date: date(e.Date), Days: str(e.Days),
-		OtHours: str(e.OtHours), Note: e.Note}
+type DaySheet struct {
+	Date   string        `json:"date"`
+	Locked *LockedPeriod `json:"locked"`
+	Rows   []DayRow      `json:"rows"`
 }
 
-func FromTimesheet(t dto.Timesheet) Timesheet {
-	return Timesheet{Project: ref(t.Project), From: date(t.From), To: date(t.To), Entries: list(t.Entries, entry),
-		Elsewhere: list(t.Elsewhere, entry), Locked: list(t.Locked, func(l dto.LockedPeriod) LockedPeriod {
-			return LockedPeriod{Start: date(l.Start), End: date(l.End), DocumentNo: l.DocumentNo}
+func FromDaySheet(d dto.DaySheet) DaySheet {
+	out := DaySheet{Date: date(d.Date), Rows: list(d.Rows, func(r dto.DayRow) DayRow {
+		row := DayRow{Contractor: ref(r.Contractor), Status: string(r.Status)}
+		if r.Entry != nil {
+			e := dayEntry(*r.Entry)
+			row.Entry = &e
+		}
+		return row
+	})}
+	if d.Locked != nil {
+		l := locked(*d.Locked)
+		out.Locked = &l
+	}
+	return out
+}
+
+type CalendarDay struct {
+	Date string `json:"date"`
+	DayEntry
+}
+
+type CalendarRow struct {
+	Contractor Ref           `json:"contractor"`
+	Days       []CalendarDay `json:"days"`
+}
+
+type Calendar struct {
+	From   string         `json:"from"`
+	To     string         `json:"to"`
+	Rows   []CalendarRow  `json:"rows"`
+	Locked []LockedPeriod `json:"locked"`
+}
+
+func FromCalendar(c dto.Calendar) Calendar {
+	return Calendar{From: date(c.From), To: date(c.To), Locked: list(c.Locked, locked), Rows: list(c.Rows, func(r dto.CalendarRow) CalendarRow {
+		return CalendarRow{Contractor: ref(r.Contractor), Days: list(r.Days, func(d dto.CalendarDay) CalendarDay {
+			return CalendarDay{Date: date(d.Date), DayEntry: dayEntry(d.DayEntry)}
+		})}
+	})}
+}
+
+// ---------- เงินเบิก ----------
+
+type DocRef struct {
+	ID         string `json:"id"`
+	DocumentNo string `json:"document_no"`
+}
+
+type AdvanceDeduction struct {
+	PayRun DocRef `json:"pay_run"`
+	Amount string `json:"amount"`
+}
+
+type Advance struct {
+	ID          string             `json:"id"`
+	DocumentNo  string             `json:"document_no"`
+	Contractor  Ref                `json:"contractor"`
+	Date        string             `json:"date"`
+	Amount      string             `json:"amount"`
+	Deducted    string             `json:"deducted"`
+	Outstanding string             `json:"outstanding"`
+	FundID      string             `json:"fund_id"`
+	Voucher     DocRef             `json:"voucher"`
+	Note        string             `json:"note"`
+	Status      string             `json:"status"`
+	Deductions  []AdvanceDeduction `json:"deductions"`
+	CreatedAt   time.Time          `json:"created_at"`
+}
+
+func FromAdvance(a dto.Advance) Advance {
+	return Advance{ID: a.ID, DocumentNo: a.DocumentNo, Contractor: ref(a.Contractor), Date: date(a.Date), Amount: str(a.Amount),
+		Deducted: str(a.Deducted), Outstanding: str(a.Outstanding), FundID: a.FundID, Voucher: DocRef{ID: a.Voucher.ID, DocumentNo: a.Voucher.Code},
+		Note: a.Note, Status: string(a.Status), CreatedAt: a.CreatedAt,
+		Deductions: list(a.Deductions, func(d dto.AdvanceDeduction) AdvanceDeduction {
+			return AdvanceDeduction{PayRun: DocRef{ID: d.PayRun.ID, DocumentNo: d.PayRun.Code}, Amount: str(d.Amount)}
 		})}
 }
 
@@ -196,12 +274,13 @@ type Totals struct {
 	LumpSum    string `json:"lump_sum"`
 	Additions  string `json:"additions"`
 	Deductions string `json:"deductions"`
+	Advance    string `json:"advance"`
 	Net        string `json:"net"`
 }
 
 func totals(t entities.Totals) Totals {
 	return Totals{Days: str(t.Days), OtHours: str(t.OtHours), Labor: str(t.Labor), Ot: str(t.Ot), LumpSum: str(t.LumpSum),
-		Additions: str(t.Additions), Deductions: str(t.Deductions), Net: str(t.Net)}
+		Additions: str(t.Additions), Deductions: str(t.Deductions), Advance: str(t.Advance), Net: str(t.Net)}
 }
 
 type SlipProject struct {
@@ -219,6 +298,13 @@ type SlipAdjustment struct {
 	Kind   string `json:"kind"`
 	Amount string `json:"amount"`
 	Note   string `json:"note"`
+}
+
+type SlipAdvance struct {
+	ID         string `json:"id"`
+	DocumentNo string `json:"document_no"`
+	Date       string `json:"date"`
+	Amount     string `json:"amount"`
 }
 
 type MissingRate struct {
@@ -241,6 +327,8 @@ type Slip struct {
 	Gross       string           `json:"gross"`
 	Additions   string           `json:"additions"`
 	Deductions  string           `json:"deductions"`
+	Advance     string           `json:"advance"`
+	Advances    []SlipAdvance    `json:"advances"`
 	Net         string           `json:"net"`
 	WhtRate     string           `json:"wht_rate"`
 	WhtEstimate string           `json:"wht_estimate"`
@@ -259,7 +347,10 @@ func slip(s dto.Slip) Slip {
 	}
 	return Slip{ID: id, Contractor: ref(s.Contractor), TaxType: string(s.TaxType), TaxID: s.TaxID, BranchNo: s.BranchNo, Address: s.Address,
 		Days: str(s.Days), OtHours: str(s.OtHours), Labor: str(s.Labor), Ot: str(s.Ot), LumpSum: str(s.LumpSum),
-		Gross: str(s.Labor.Add(s.Ot).Add(s.LumpSum)), Additions: str(s.Additions), Deductions: str(s.Deductions), Net: str(s.Net),
+		Gross: str(s.Labor.Add(s.Ot).Add(s.LumpSum)), Additions: str(s.Additions), Deductions: str(s.Deductions), Advance: str(s.Advance), Net: str(s.Net),
+		Advances: list(s.Advances, func(a dto.SlipAdvance) SlipAdvance {
+			return SlipAdvance{ID: a.ID, DocumentNo: a.DocumentNo, Date: date(a.Date), Amount: str(a.Amount)}
+		}),
 		WhtRate: str(s.WhtRate), WhtEstimate: str(s.WhtEstimate), Paid: str(s.Paid), Outstanding: str(s.Outstanding),
 		Projects: list(s.Projects, func(p dto.SlipProject) SlipProject {
 			return SlipProject{Project: ref(p.Project), Days: str(p.Days), OtHours: str(p.OtHours), Labor: str(p.Labor), Ot: str(p.Ot),
@@ -330,6 +421,8 @@ type AttendanceRow struct {
 	Contractor Ref    `json:"contractor"`
 	Project    Ref    `json:"project"`
 	WorkDays   int    `json:"work_days"`
+	Leave      int    `json:"leave"`
+	Absent     int    `json:"absent"`
 	Days       string `json:"days"`
 	OtHours    string `json:"ot_hours"`
 }
@@ -342,7 +435,8 @@ type AttendanceReport struct {
 
 func FromAttendance(r dto.AttendanceReport) AttendanceReport {
 	return AttendanceReport{Days: str(r.Days), OtHours: str(r.OtHours), Rows: list(r.Rows, func(x dto.AttendanceRow) AttendanceRow {
-		return AttendanceRow{Contractor: ref(x.Contractor), Project: ref(x.Project), WorkDays: x.WorkDays, Days: str(x.Days), OtHours: str(x.OtHours)}
+		return AttendanceRow{Contractor: ref(x.Contractor), Project: ref(x.Project), WorkDays: x.WorkDays, Leave: x.Leave, Absent: x.Absent,
+			Days: str(x.Days), OtHours: str(x.OtHours)}
 	})}
 }
 
@@ -386,6 +480,7 @@ type ContractorSummaryRow struct {
 	Gross       string `json:"gross"`
 	Additions   string `json:"additions"`
 	Deductions  string `json:"deductions"`
+	Advance     string `json:"advance"`
 	Net         string `json:"net"`
 	WhtEstimate string `json:"wht_estimate"`
 	Paid        string `json:"paid"`
@@ -394,7 +489,7 @@ type ContractorSummaryRow struct {
 
 func contractorSummary(x dto.ContractorSummaryRow, withRef bool) ContractorSummaryRow {
 	out := ContractorSummaryRow{TaxType: string(x.TaxType), TaxID: x.TaxID, Slips: x.Slips, Days: str(x.Days), OtHours: str(x.OtHours),
-		Gross: str(x.Gross), Additions: str(x.Additions), Deductions: str(x.Deductions), Net: str(x.Net), WhtEstimate: str(x.WhtEstimate),
+		Gross: str(x.Gross), Additions: str(x.Additions), Deductions: str(x.Deductions), Advance: str(x.Advance), Net: str(x.Net), WhtEstimate: str(x.WhtEstimate),
 		Paid: str(x.Paid), Outstanding: str(x.Outstanding)}
 	if withRef {
 		c := ref(x.Contractor)

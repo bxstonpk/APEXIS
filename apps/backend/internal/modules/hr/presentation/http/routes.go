@@ -26,9 +26,16 @@ func RegisterRoutes(mux *nethttp.ServeMux, h *handlers.Handler, authenticate fun
 	handle("PUT "+base+"/hr-contractors/{contractorID}/rates/{rateID}", h.UpdateRate)
 	handle("DELETE "+base+"/hr-contractors/{contractorID}/rates/{rateID}", h.DeleteRate)
 
-	// ลงงานรายวันของโครงการในช่วงวันที่: GET อ่าน / PUT แทนที่ทั้งช่วง (1 คน 1 วัน 1 โครงการ)
-	handle("GET "+base+"/hr-timesheets", h.GetTimesheet)
-	handle("PUT "+base+"/hr-timesheets", h.SaveTimesheet)
+	// ลงงานรายวัน: ทุกคนในวันเดียว (ทำงานที่โครงการ / ลา / ขาด) — GET อ่าน / PUT แทนที่ทั้งวัน; ปฏิทินช่วง ≤ 31 วัน
+	handle("GET "+base+"/hr-day-sheets", h.GetDay)
+	handle("PUT "+base+"/hr-day-sheets", h.SaveDay)
+	handle("GET "+base+"/hr-calendar", h.Calendar)
+
+	// เงินเบิกล่วงหน้า: จ่ายจากเงินสดย่อยทันที, หักคืนในใบสรุปค่าแรง
+	handle("GET "+base+"/hr-advances", h.ListAdvances)
+	handle("POST "+base+"/hr-advances", h.CreateAdvance)
+	handle("GET "+base+"/hr-advances/{advanceID}", h.GetAdvance)
+	handle("POST "+base+"/hr-advances/{advanceID}/cancel", h.CancelAdvance)
 
 	handle("GET "+base+"/hr-jobs", h.ListJobs)
 	handle("POST "+base+"/hr-jobs", h.CreateJob)

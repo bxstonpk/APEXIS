@@ -147,12 +147,22 @@ func (r *SettingsRepository) Unprovisioned(ctx context.Context) ([]ports.Unprovi
 	return out, err
 }
 
+func (r *SettingsRepository) WithoutAdvanceAccount(ctx context.Context) ([]vo.CompanyID, error) {
+	var ids []uuid.UUID
+	err := database.Conn(ctx, r.db).Model(&models.SettingsModel{}).Where("advance_account_id IS NULL").Order("company_id").Pluck("company_id", &ids).Error
+	out := make([]vo.CompanyID, len(ids))
+	for i, id := range ids {
+		out[i] = vo.CompanyID(id)
+	}
+	return out, err
+}
+
 // Save — UPSERT statement เดียว
 func (r *SettingsRepository) Save(ctx context.Context, companyID vo.CompanyID, s entities.Settings) error {
 	m := gp.SettingsToModel(companyID, s)
 	m.UpdatedAt = time.Now().UTC()
 	return database.Conn(ctx, r.db).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "company_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"journal_id", "labor_account_id", "payable_account_id", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"journal_id", "labor_account_id", "payable_account_id", "advance_account_id", "updated_at"}),
 	}).Create(&m).Error
 }

@@ -374,7 +374,7 @@ export function AdjustmentTypeForm({ apiPath, listHref, accountsApi, canManage, 
 
 // ---------------------------------------------------------------- ค่าตั้ง
 
-export type HrSettingsRefs = { journal: Ref | null; labor_account: Ref | null; payable_account: Ref | null }
+export type HrSettingsRefs = { journal: Ref | null; labor_account: Ref | null; payable_account: Ref | null; advance_account: Ref | null }
 
 export function HrSettingsForm({ apiPath, journalsApi, accountsApi, canManage, refs }: {
   apiPath: string
@@ -398,7 +398,9 @@ export function HrSettingsForm({ apiPath, journalsApi, accountsApi, canManage, r
     try {
       await apiRequest(apiPath, {
         method: 'PUT',
-        body: { journal_id: orNull(v.journal?.id), labor_account_id: orNull(v.labor_account?.id), payable_account_id: orNull(v.payable_account?.id) },
+        body: { journal_id: orNull(v.journal?.id), labor_account_id: orNull(v.labor_account?.id), payable_account_id: orNull(v.payable_account?.id),
+          advance_account_id: orNull(v.advance_account?.id),
+        },
       })
       showToast(texts.common.toast.saved)
     } catch (err) {
@@ -418,6 +420,8 @@ export function HrSettingsForm({ apiPath, journalsApi, accountsApi, canManage, r
           onChange={(r) => setV((s) => ({ ...s, labor_account: r }))} texts={texts.reference} />
         <ReferenceSelect label={f.payable} source={accountsApi} params={{ postable: 'true', status: 'active', type: 'liability' }} value={v.payable_account} disabled={readOnly}
           onChange={(r) => setV((s) => ({ ...s, payable_account: r }))} texts={texts.reference} />
+        <ReferenceSelect label={f.advance} source={accountsApi} params={{ postable: 'true', status: 'active', type: 'asset' }} value={v.advance_account} disabled={readOnly}
+          onChange={(r) => setV((s) => ({ ...s, advance_account: r }))} texts={texts.reference} />
       </FormSection>
       {canManage && (
         <FormBar>
@@ -572,5 +576,49 @@ export function AdjustmentsEditor({ apiPath, description, slips, types, initial 
         </div>
       </div>
     </section>
+  )
+}
+
+// ---------------------------------------------------------------- เบิกเงิน
+
+/** เบิกเงินล่วงหน้า — บันทึก = ออกใบสำคัญจ่ายเงินสดย่อยทันที (POST /hr-advances) */
+export function AdvanceForm({ apiPath, listHref, contractorsApi, fundsApi }: { apiPath: string; listHref: string; contractorsApi: string; fundsApi: string }) {
+  const t = texts.hr.advances
+  const f = t.fields
+  const formRef = useRef<HTMLFormElement>(null)
+  const form = useResourceForm({ apiPath, listHref })
+  const [contractor, setContractor] = useState<Ref | null>(null)
+  const [fund, setFund] = useState<Ref | null>(null)
+  const [v, setV] = useState({ date: today(), amount: '', note: '' })
+  const [errors, setErrors] = useState<Record<string, string>>({})
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const errs: Record<string, string> = {}
+    if (!contractor) errs.contractor = t.errors.contractor
+    if (!fund) errs.fund = t.errors.fund
+    if (!v.date) errs.date = requiredMessage(f.date)
+    const amount = normalizeAmount(v.amount)
+    if (!amount || toUnits(amount) <= 0n) errs.amount = t.errors.amount
+    setErrors(errs)
+    if (Object.keys(errs).length) return focusFirstInvalid(formRef.current)
+    void form.save({ contractor_id: contractor!.id, fund_id: fund!.id, date: v.date, amount, note: v.note.trim() })
+  }
+
+  return (
+    <form ref={formRef} noValidate onSubmit={submit} className="flex flex-col gap-6">
+      <FormNotices formError={form.formError} readOnly={false} />
+      <FormSection title={t.sections.general}>
+        <ReferenceSelect label={f.contractor} required source={contractorsApi} params={{ status: 'active' }} value={contractor} onChange={setContractor}
+          error={errors.contractor} texts={texts.reference} />
+        <ReferenceSelect label={f.fund} required source={fundsApi} params={{ status: 'active' }} value={fund} onChange={setFund}
+          error={errors.fund} texts={texts.reference} />
+        <TextField label={f.date} type="date" required value={v.date} error={errors.date} onChange={(e) => setV((s) => ({ ...s, date: e.target.value }))} />
+        <TextField label={f.amount} required inputMode="decimal" value={v.amount} error={errors.amount} className={numField}
+          onChange={(e) => setV((s) => ({ ...s, amount: e.target.value }))} />
+        <TextField label={f.note} value={v.note} maxLength={300} className="sm:col-span-2" onChange={(e) => setV((s) => ({ ...s, note: e.target.value }))} />
+      </FormSection>
+      <FormActions listHref={listHref} canManage canDelete={false} busy={form.busy} />
+    </form>
   )
 }

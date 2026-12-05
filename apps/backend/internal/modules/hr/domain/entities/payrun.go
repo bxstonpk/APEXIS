@@ -53,17 +53,19 @@ type Totals struct {
 	LumpSum    vo.Money
 	Additions  vo.Money
 	Deductions vo.Money
+	Advance    vo.Money
 	Net        vo.Money
 }
 
 // SumTotals รวมยอดของค่าแรงรายคน
 func SumTotals(pays []services.Pay) Totals {
 	z := decimal.Zero
-	t := Totals{z, z, z, z, z, z, z, z}
+	t := Totals{z, z, z, z, z, z, z, z, z}
 	for _, p := range pays {
 		t.Days, t.OtHours = t.Days.Add(p.Days), t.OtHours.Add(p.OtHours)
 		t.Labor, t.Ot, t.LumpSum = t.Labor.Add(p.Labor), t.Ot.Add(p.Ot), t.LumpSum.Add(p.LumpSum)
 		t.Additions, t.Deductions, t.Net = t.Additions.Add(p.Additions), t.Deductions.Add(p.Deductions), t.Net.Add(p.Net)
+		t.Advance = t.Advance.Add(p.Advance)
 	}
 	return t
 }

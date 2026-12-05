@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 
 	"apexis/backend/internal/modules/pettycash/application/usecases"
@@ -151,6 +152,25 @@ func (m *Module) PayRequest(ctx context.Context, companyID, requestID uuid.UUID,
 // UnpayRequest: การเงินยกเลิกใบจ่าย documentID — คำขอกลับเป็นรอจ่าย
 func (m *Module) UnpayRequest(ctx context.Context, companyID, documentID uuid.UUID) error {
 	return reject(m.UseCases.Finance.Unpay(ctx, vo.CompanyID(companyID), documentID))
+}
+
+// IssueVoucher: module อื่นออกใบสำคัญจ่ายที่อนุมัติแล้วจากกองทุน (ภายใน transaction ของผู้เรียก)
+// กฎของเงินสดย่อย (กองทุนปิด / ยังไม่ตั้งวงเงิน / เงินไม่พอ) ถูกห่อเป็น integration.ErrRejected
+func (m *Module) IssueVoucher(ctx context.Context, companyID, userID uuid.UUID, in integration.PettyCashVoucher) (integration.IssuedDocument, error) {
+	id, no, err := m.UseCases.Vouchers.IssueApproved(ctx, vo.CompanyID(companyID), vo.UserID(userID), entities.VoucherData{
+		FundID: vo.FundID(in.FundID), Date: in.Date, Payee: entities.Payee{Name: in.PayeeName, TaxID: in.PayeeTaxID},
+		Description: in.Description, Lines: []entities.VoucherLine{{AccountID: vo.AccountID(in.AccountID), Description: in.Description, Amount: in.Amount}},
+		VatRate: decimal.Zero,
+	})
+	if err != nil {
+		return integration.IssuedDocument{}, reject(err)
+	}
+	return integration.IssuedDocument{ID: uuid.UUID(id), DocumentNo: no}, nil
+}
+
+// CancelVoucher: ยกเลิกใบสำคัญจ่ายที่ออกผ่าน IssueVoucher (ใบที่อยู่ในคำขอเบิกชดเชยแล้วยกเลิกไม่ได้ — 422)
+func (m *Module) CancelVoucher(ctx context.Context, companyID, voucherID uuid.UUID) error {
+	return reject(m.UseCases.Vouchers.CancelIssued(ctx, vo.CompanyID(companyID), vo.VoucherID(voucherID)))
 }
 
 // InputVat: ภาษีซื้อของใบสำคัญจ่ายที่ชดเชยแล้ว (ตามวันที่ใบกำกับภาษี) — finance รวมกับภาษีซื้อของจัดซื้อใน ภ.พ.30

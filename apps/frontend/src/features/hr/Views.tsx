@@ -28,7 +28,7 @@ export function SlipsTable({ slips, totals, showPaid }: { slips: Slip[]; totals:
   }
   return (
     <div className="overflow-x-auto rounded-(--radius-panel) border border-line bg-surface shadow-card">
-      <table className="w-full min-w-[64rem] border-collapse text-sm">
+      <table className="w-full min-w-[70rem] border-collapse text-sm">
         <thead>
           <tr className="border-b border-line bg-subtle">
             <th scope="col" className={`${th} text-left`}>{t.contractor}</th>
@@ -39,6 +39,7 @@ export function SlipsTable({ slips, totals, showPaid }: { slips: Slip[]; totals:
             <th scope="col" className={`${th} text-right`}>{t.lumpSum}</th>
             <th scope="col" className={`${th} text-right`}>{t.additions}</th>
             <th scope="col" className={`${th} text-right`}>{t.deductions}</th>
+            <th scope="col" className={`${th} text-right`}>{t.advance}</th>
             <th scope="col" className={`${th} text-right`}>{t.net}</th>
             <th scope="col" className={`${th} text-right`}>{t.wht}</th>
             {showPaid && <th scope="col" className={`${th} text-right`}>{t.paid}</th>}
@@ -68,13 +69,14 @@ export function SlipsTable({ slips, totals, showPaid }: { slips: Slip[]; totals:
               <td className={num}>{amt(s.lump_sum)}</td>
               <td className={num}>{amt(s.additions)}</td>
               <td className={num}>{amt(s.deductions)}</td>
+              <td className={num}>{amt(s.advance)}</td>
               <td className={`${num} font-semibold`}>{formatAmount(s.net)}</td>
               <td className={`${num} text-ink-muted`}>{amt(s.wht_estimate)}</td>
               {showPaid && <td className={num}>{amt(s.paid)}</td>}
             </tr>
-            {(s.projects.length > 1 || s.adjustments.length > 0) && (
+            {(s.projects.length > 1 || s.adjustments.length > 0 || s.advances.length > 0) && (
               <tr>
-                <td colSpan={showPaid ? 11 : 10} className="px-3 pb-3">
+                <td colSpan={showPaid ? 12 : 11} className="px-3 pb-3">
                   <details className="rounded-(--radius-control) bg-subtle px-3 py-2 text-[13px]">
                     <summary className="cursor-pointer text-ink-muted">{format(t.detail, { name: s.contractor.name })}</summary>
                     <table className="mt-2 w-full border-collapse">
@@ -92,6 +94,14 @@ export function SlipsTable({ slips, totals, showPaid }: { slips: Slip[]; totals:
                             </td>
                             <td className="py-1 pr-3 text-right tabular-nums">{t.lumpSum} {amt(p.lump_sum)}</td>
                             <td className="py-1 text-right font-medium tabular-nums">{formatAmount(p.total)}</td>
+                          </tr>
+                        ))}
+                        {s.advances.map((a) => (
+                          <tr key={a.id}>
+                            <td className="py-1 pr-3" colSpan={4}>
+                              {t.advance} {a.document_no} · {formatDate(a.date)}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">−{formatAmount(a.amount)}</td>
                           </tr>
                         ))}
                         {s.adjustments.map((a, i) => (
@@ -124,6 +134,7 @@ export function SlipsTable({ slips, totals, showPaid }: { slips: Slip[]; totals:
             <td className={num}>{amt(totals.lump_sum)}</td>
             <td className={num}>{amt(totals.additions)}</td>
             <td className={num}>{amt(totals.deductions)}</td>
+            <td className={num}>{amt(totals.advance)}</td>
             <td className={num}>{formatAmount(totals.net)}</td>
             <td className={num}>{formatAmount(sum(slips.map((s) => s.wht_estimate)), { dashZero: true })}</td>
             {showPaid && <td className={num}>{formatAmount(sum(slips.map((s) => s.paid)), { dashZero: true })}</td>}

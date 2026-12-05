@@ -24,7 +24,7 @@ type Props = { params: Promise<{ companyId: string }>; searchParams: Promise<Sea
 const BOOKS = ['hr-attendance', 'hr-project-labor', 'hr-contractor-summary', 'hr-outstanding'] as const
 type Book = (typeof BOOKS)[number]
 
-type Attendance = { rows: { contractor: Ref; project: Ref; work_days: number; days: string; ot_hours: string }[]; days: string; ot_hours: string }
+type Attendance = { rows: { contractor: Ref; project: Ref; work_days: number; leave: number; absent: number; days: string; ot_hours: string }[]; days: string; ot_hours: string }
 type LaborRow = { project?: Ref; contractor?: Ref; days: string; ot_hours: string; labor: string; ot: string; lump_sum: string; total: string }
 type Labor = { rows: LaborRow[]; totals: LaborRow }
 type SummaryRow = {
@@ -36,6 +36,7 @@ type SummaryRow = {
   gross: string
   additions: string
   deductions: string
+  advance: string
   net: string
   wht_estimate: string
   paid: string
@@ -52,7 +53,7 @@ type Outstanding = {
 const num = 'px-3 py-2 text-right tabular-nums whitespace-nowrap print:py-0.5'
 const totalCell = `${num} border-b-4 border-double border-ink/70`
 const cell = 'px-3 py-2'
-const refText = (r?: Ref) => (r ? `${r.code} ${r.name}` : '')
+const refText = (r?: Ref) => (r?.id ? `${r.code} ${r.name}` : '')
 
 /**
  * รายงานบุคคล — ?book=&start_date=&end_date=&project_site_id=&contractor_id= ส่งต่อ GET /reports (แต่ละรายงาน 1 query GROUP BY ใน DB)
@@ -89,24 +90,29 @@ export default async function Page({ params, searchParams }: Props) {
 
   if ('data' in res && book === 'hr-attendance') {
     const d = res.data as Attendance
-    csv = [...head, [c.contractor, c.project, c.workDays, c.days, c.ot], ...d.rows.map((r) => [refText(r.contractor), refText(r.project), r.work_days, plainAmount(r.days), plainAmount(r.ot_hours)]),
-      ['', c.sum, '', plainAmount(d.days), plainAmount(d.ot_hours)]]
+    csv = [...head, [c.contractor, c.project, c.workDays, c.days, c.ot, c.leave, c.absent],
+      ...d.rows.map((r) => [refText(r.contractor), refText(r.project), r.work_days, plainAmount(r.days), plainAmount(r.ot_hours), r.leave, r.absent]),
+      ['', c.sum, '', plainAmount(d.days), plainAmount(d.ot_hours), d.rows.reduce((a, r) => a + r.leave, 0), d.rows.reduce((a, r) => a + r.absent, 0)]]
     table = (
-      <ReportTable minWidth="44rem" head={[c.contractor, c.project]} numHead={[c.workDays, c.days, c.ot]} empty={d.rows.length === 0}
+      <ReportTable minWidth="52rem" head={[c.contractor, c.project]} numHead={[c.workDays, c.days, c.ot, c.leave, c.absent]} empty={d.rows.length === 0}
         foot={
           <tr className="border-t-2 border-ink/70 font-semibold">
             <td colSpan={3} className={`${cell} text-right`}>{c.sum}</td>
             <td className={totalCell}>{formatAmount(d.days)}</td>
             <td className={totalCell}>{formatAmount(d.ot_hours)}</td>
+            <td className={totalCell}>{d.rows.reduce((a, r) => a + r.leave, 0) || '–'}</td>
+            <td className={totalCell}>{d.rows.reduce((a, r) => a + r.absent, 0) || '–'}</td>
           </tr>
         }>
         {d.rows.map((r) => (
           <tr key={`${r.contractor.id}-${r.project.id}`} className="border-b border-line break-inside-avoid">
             <td className={cell}>{refText(r.contractor)}</td>
-            <td className={cell}>{refText(r.project)}</td>
-            <td className={num}>{r.work_days}</td>
-            <td className={num}>{formatAmount(r.days)}</td>
+            <td className={cell}>{refText(r.project) || '–'}</td>
+            <td className={num}>{r.work_days || '–'}</td>
+            <td className={num}>{formatAmount(r.days, { dashZero: true })}</td>
             <td className={num}>{formatAmount(r.ot_hours, { dashZero: true })}</td>
+            <td className={num}>{r.leave || '–'}</td>
+            <td className={num}>{r.absent || '–'}</td>
           </tr>
         ))}
       </ReportTable>
@@ -139,11 +145,11 @@ export default async function Page({ params, searchParams }: Props) {
 
   if ('data' in res && book === 'hr-contractor-summary') {
     const d = res.data as Summary
-    const nums = (r: SummaryRow) => [r.days, r.ot_hours, r.gross, r.additions, r.deductions, r.net, r.wht_estimate, r.paid, r.outstanding]
-    csv = [...head, [c.contractor, c.taxId, c.slips, c.days, c.ot, c.gross, c.additions, c.deductions, c.net, c.wht, c.paid, c.outstanding],
+    const nums = (r: SummaryRow) => [r.days, r.ot_hours, r.gross, r.additions, r.deductions, r.advance, r.net, r.wht_estimate, r.paid, r.outstanding]
+    csv = [...head, [c.contractor, c.taxId, c.slips, c.days, c.ot, c.gross, c.additions, c.deductions, c.advance, c.net, c.wht, c.paid, c.outstanding],
       ...d.rows.map((r) => [refText(r.contractor), r.tax_id ?? '', r.slips, ...nums(r).map(plainAmount)]), [c.sum, '', d.totals.slips, ...nums(d.totals).map(plainAmount)]]
     table = (
-      <ReportTable minWidth="76rem" head={[c.contractor, c.taxId]} numHead={[c.slips, c.days, c.ot, c.gross, c.additions, c.deductions, c.net, c.wht, c.paid, c.outstanding]}
+      <ReportTable minWidth="82rem" head={[c.contractor, c.taxId]} numHead={[c.slips, c.days, c.ot, c.gross, c.additions, c.deductions, c.advance, c.net, c.wht, c.paid, c.outstanding]}
         empty={d.rows.length === 0}
         foot={
           <tr className="border-t-2 border-ink/70 font-semibold">
@@ -157,7 +163,7 @@ export default async function Page({ params, searchParams }: Props) {
             <td className={cell}>{refText(r.contractor)}</td>
             <td className={`${cell} font-mono text-[13px] whitespace-nowrap`}>{r.tax_id || '–'}</td>
             <td className={num}>{r.slips}</td>
-            {nums(r).map((v, j) => <td key={j} className={j === 5 ? `${num} font-medium` : num}>{formatAmount(v, { dashZero: true })}</td>)}
+            {nums(r).map((v, j) => <td key={j} className={j === 6 ? `${num} font-medium` : num}>{formatAmount(v, { dashZero: true })}</td>)}
           </tr>
         ))}
       </ReportTable>

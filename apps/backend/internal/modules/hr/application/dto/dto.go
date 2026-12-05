@@ -27,6 +27,7 @@ type Settings struct {
 	Journal        *Ref
 	LaborAccount   *Ref
 	PayableAccount *Ref
+	AdvanceAccount *Ref
 }
 
 type SettingsInput struct {
@@ -94,16 +95,6 @@ type RateInput struct {
 
 // ---------- ลงงาน ----------
 
-// TimesheetEntry คือการลงงาน 1 วันของผู้รับเหมา 1 คน
-type TimesheetEntry struct {
-	Contractor Ref
-	Project    Ref
-	Date       time.Time
-	Days       vo.Money
-	OtHours    vo.Money
-	Note       string
-}
-
 // LockedPeriod คือรอบที่อนุมัติใบสรุปค่าแรงแล้ว (แก้ลงงาน / งานเหมาในรอบนี้ไม่ได้)
 type LockedPeriod struct {
 	Start      time.Time
@@ -111,26 +102,99 @@ type LockedPeriod struct {
 	DocumentNo string
 }
 
-// Timesheet: Entries = ลงงานของโครงการในช่วง, Elsewhere = วันที่ผู้รับเหมา (ที่ระบุ / ที่มีในช่วง) ลงโครงการอื่นไว้แล้ว
-type Timesheet struct {
-	Project   Ref
-	From, To  time.Time
-	Entries   []TimesheetEntry
-	Elsewhere []TimesheetEntry
-	Locked    []LockedPeriod
+// DayEntry คือการลงงานของผู้รับเหมา 1 คนใน 1 วัน (Project = nil เมื่อลา / ขาด)
+type DayEntry struct {
+	Kind    vo.WorkKind
+	Project *Ref
+	Days    vo.Money
+	OtHours vo.Money
+	Note    string
 }
 
-type TimesheetQuery struct {
-	ProjectSiteID vo.ProjectSiteID
-	From, To      time.Time
-	ContractorIDs []vo.ContractorID // ผู้รับเหมาที่จะแสดงวันที่ลงโครงการอื่นเพิ่ม (นอกจากคนที่มีในโครงการนี้)
+// DayRow: ผู้รับเหมา + การลงงานของวันนั้น (nil = ยังไม่ได้ลง)
+type DayRow struct {
+	Contractor Ref
+	Status     vo.Status
+	Entry      *DayEntry
 }
 
-type TimesheetInput struct {
+// DaySheet: ทุกคนที่ใช้งานอยู่ + คนที่ปิดใช้งานแต่มีลงงานวันนั้น (เรียงตามรหัส)
+type DaySheet struct {
+	Date   time.Time
+	Locked *LockedPeriod
+	Rows   []DayRow
+}
+
+type DaySheetInput struct {
 	Actor
-	ProjectSiteID vo.ProjectSiteID
+	Date    time.Time
+	Entries []entities.WorkLog
+}
+
+// CalendarQuery: ช่วงวันที่ ≤ 31 วัน + กรองโครงการ / ผู้รับเหมา
+type CalendarQuery struct {
 	From, To      time.Time
-	Entries       []entities.WorkLog
+	ProjectSiteID *vo.ProjectSiteID
+	ContractorID  *vo.ContractorID
+}
+
+type CalendarDay struct {
+	Date time.Time
+	DayEntry
+}
+
+type CalendarRow struct {
+	Contractor Ref
+	Days       []CalendarDay
+}
+
+type Calendar struct {
+	From, To time.Time
+	Rows     []CalendarRow
+	Locked   []LockedPeriod
+}
+
+// ---------- เงินเบิก ----------
+
+type AdvanceDeduction struct {
+	PayRun Ref // Code = เลขที่ใบสรุปค่าแรง
+	Amount vo.Money
+}
+
+type Advance struct {
+	ID          string
+	DocumentNo  string
+	Contractor  Ref
+	Date        time.Time
+	Amount      vo.Money
+	Deducted    vo.Money
+	Outstanding vo.Money
+	FundID      string
+	Voucher     Ref // Code = เลขที่ใบสำคัญจ่ายเงินสดย่อย
+	Note        string
+	Status      vo.AdvanceStatus
+	Deductions  []AdvanceDeduction
+	CreatedAt   time.Time
+}
+
+var (
+	AdvanceSortKeys    = []string{"date", "document_no", "amount"}
+	DefaultAdvanceSort = []listing.Sort{{Key: "date", Desc: true}}
+)
+
+type AdvanceFilter struct {
+	Search       string
+	ContractorID *vo.ContractorID
+	Status       []vo.AdvanceStatus
+	Outstanding  bool // เฉพาะที่ยังหักไม่หมด
+	From, To     *time.Time
+	Sort         []listing.Sort
+	Page         listing.Page
+}
+
+type AdvanceInput struct {
+	Actor
+	Data entities.AdvanceData
 }
 
 // ---------- งานเหมา ----------
@@ -205,6 +269,14 @@ type MissingRate struct {
 	Date    time.Time
 }
 
+// SlipAdvance คือเงินเบิกที่หักในใบรายคน
+type SlipAdvance struct {
+	ID         string
+	DocumentNo string
+	Date       time.Time
+	Amount     vo.Money
+}
+
 type SlipAdjustment struct {
 	Type   Ref
 	Kind   vo.AdjustmentKind
@@ -227,11 +299,13 @@ type Slip struct {
 	LumpSum     vo.Money
 	Additions   vo.Money
 	Deductions  vo.Money
+	Advance     vo.Money
 	Net         vo.Money
 	WhtRate     vo.Money
 	WhtEstimate vo.Money
 	Paid        vo.Money
 	Outstanding vo.Money
+	Advances    []SlipAdvance
 	Projects    []SlipProject
 	Adjustments []SlipAdjustment
 	Missing     []MissingRate
@@ -347,7 +421,9 @@ type ReportFilter struct {
 type AttendanceRow struct {
 	Contractor Ref
 	Project    Ref
-	WorkDays   int // จำนวนวันที่ลง
+	WorkDays   int // จำนวนวันที่ลงทำงาน
+	Leave      int // วันลา
+	Absent     int // วันขาด
 	Days       vo.Money
 	OtHours    vo.Money
 }
@@ -384,6 +460,7 @@ type ContractorSummaryRow struct {
 	Gross       vo.Money
 	Additions   vo.Money
 	Deductions  vo.Money
+	Advance     vo.Money
 	Net         vo.Money
 	WhtEstimate vo.Money
 	Paid        vo.Money

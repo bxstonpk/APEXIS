@@ -648,19 +648,23 @@ HR บันทึกงานและตั้งค้างจ่ายเ�
 
 | Method | Path | สิทธิ์ | หมายเหตุ |
 |---|---|---|---|
-| GET / PUT | `/hr-settings` | `hr.settings:read` / `manage` | `journal_id, labor_account_id, payable_account_id` — ตั้งให้อัตโนมัติตอนสร้างบริษัท (GEN, ค่าแรงตามประเภทธุรกิจ, 2102020100); บริษัทเดิมเติมให้ตอนเริ่มโปรแกรม |
+| GET / PUT | `/hr-settings` | `hr.settings:read` / `manage` | `journal_id, labor_account_id, payable_account_id, advance_account_id` — ตั้งให้อัตโนมัติตอนสร้างบริษัท (GEN, ค่าแรงตามประเภทธุรกิจ, 2102020100); บริษัทเดิมเติมให้ตอนเริ่มโปรแกรม |
 | GET / POST | `/hr-contractors` | `hr.contractor:read` / `manage` | `?q=&status=&tax_type=&sort=code\|name\|updated_at`; body `code, name, tax_type (individual\|juristic), tax_id (13 หลัก ไม่บังคับ), branch_no, address, phone, bank{bank_name,account_no,account_name}, wht_rate (ไม่ส่ง = 3), note, status` — รหัส / เลขผู้เสียภาษีซ้ำ = 409 |
 | GET / PUT | `/hr-contractors/{contractorID}` | เหมือนบน | ไม่มีลบ (ปิดใช้งานแทน) |
 | GET / POST | `/hr-contractors/{contractorID}/rates` | `read` / `manage` | body `project_site_id (ไม่ส่ง = ทุกโครงการ), effective_from, daily_rate (> 0), ot_hourly_rate, note`; ตอบอัตราทั้งหมดของผู้รับเหมา; ซ้ำโครงการ + วันที่ = 409 |
 | PUT / DELETE | `/hr-contractors/{contractorID}/rates/{rateID}` | `manage` | ใบที่อนุมัติแล้วแช่ยอดไว้ — ไม่กระทบ |
-| GET | `/hr-timesheets?project_site_id=&from=&to=&contractor_ids=` | `hr.timesheet:read` | ช่วง ≤ 31 วัน; `entries` ของโครงการ + `elsewhere` (วันที่คนเดียวกันลงโครงการอื่น) + `locked` (รอบที่อนุมัติแล้ว) |
-| PUT | `/hr-timesheets` | `hr.timesheet:manage` | body `project_site_id, from, to, entries[{contractor_id, date, days (1\|0.5, ไม่ส่ง = 1), ot_hours, note}]` — แทนที่ลงงานของโครงการทั้งช่วง; 1 คน 1 วัน 1 โครงการ (409); รอบอนุมัติแล้ว / โครงการไม่ active / นอกช่วงโครงการ = 422 |
+| GET | `/hr-day-sheets?date=` | `hr.timesheet:read` | ทุกคนที่ใช้งานอยู่ (+ คนที่ปิดแล้วแต่มีรายการ) พร้อม `entry{kind, project, days, ot_hours, note}` ของวันนั้น + `locked` |
+| PUT | `/hr-day-sheets` | `hr.timesheet:manage` | body `date, entries[{contractor_id, kind (work\|leave\|absent), project_site_id (work), days (1\|0.5), ot_hours, note}]` — แทนที่ทั้งวัน; คนเดียวกันซ้ำ = 409; รอบอนุมัติแล้ว / โครงการไม่ active / นอกช่วงโครงการ = 422 |
+| GET | `/hr-calendar?from=&to=&project_site_id=&contractor_id=` | `hr.timesheet:read` | ช่วง ≤ 31 วัน — `rows[{contractor, days[{date, kind, project, days, ot_hours}]}]` + `locked` |
+| GET / POST | `/hr-advances` | `hr.advance:read` / `manage` | `?q=&contractor_id=&status=&outstanding=true&from=&to=`; body `contractor_id, fund_id (กองทุนเงินสดย่อย), date, amount, note` → ออกใบสำคัญจ่ายเงินสดย่อย (อนุมัติแล้ว) ทันที |
+| GET | `/hr-advances/{advanceID}` | `read` | `deducted, outstanding, voucher, deductions[{pay_run, amount}]` |
+| POST | `/hr-advances/{advanceID}/cancel` | `manage` | ยังไม่ถูกหัก (422) — ยกเลิกใบสำคัญจ่ายเงินสดย่อยด้วย |
 | GET / POST | `/hr-jobs` | `hr.timesheet:read` / `manage` | งานเหมา `?q=&contractor_id=&project_site_id=&from=&to=`; body `contractor_id, project_site_id, date, description, quantity, unit, unit_price` → `amount` |
 | GET / PUT / DELETE | `/hr-jobs/{jobID}` | เหมือนบน | `locked` = รอบของวันที่อนุมัติแล้ว (แก้ / ลบ = 422) |
 | GET / POST | `/hr-adjustment-types` | `hr.pay_run:read` / `hr.settings:manage` | `code, name, kind (addition\|deduction), account_id, status`; ลบที่ถูกใช้แล้ว = 409 |
 | GET / PUT / DELETE | `/hr-adjustment-types/{typeID}` | เหมือนบน | |
 | GET / POST | `/hr-pay-runs` | `hr.pay_run:read` / `manage` | `?q=&status=&from=&to=&sort=period\|document_no`; body `period_start` (วันที่ 1 หรือ 16), `description`; รอบซ้ำ = 409; เลขที่ `WG` |
-| GET / PUT | `/hr-pay-runs/{payRunID}` | `read` / `manage` | ร่าง: `slips` คำนวณสด (`missing_rates` = วันที่ไม่มีอัตรา); PUT (ร่าง) body `description, adjustments[{contractor_id, type_id, amount, note}]` แทนที่ทั้งชุด |
+| GET / PUT | `/hr-pay-runs/{payRunID}` | `read` / `manage` | ร่าง: `slips` คำนวณสด (`missing_rates` = วันที่ไม่มีอัตรา, `advance` / `advances` = เงินเบิกที่หักอัตโนมัติ); PUT (ร่าง) body `description, adjustments[{contractor_id, type_id, amount, note}]` แทนที่ทั้งชุด |
 | POST | `/hr-pay-runs/{payRunID}/approve` | `hr.pay_run:approve` | แช่ใบรายคน + ลงบัญชี ณ วันสิ้นรอบ: Dr ค่าแรง (มิติโครงการ) + Dr เงินบวก / Cr เงินหัก / Cr ค่าแรงค้างจ่าย |
 | POST | `/hr-pay-runs/{payRunID}/cancel` | `manage` (ร่าง) / `approve` (อนุมัติแล้ว) | อนุมัติแล้วที่มีการจ่าย = 422; กลับรายการบัญชี |
 | GET | `/payments/open-pay-slips?contractor_id=` | `finance.payment:read` | (finance) ใบรายคนค้างจ่าย + `wht_rate` ที่แนะนำ |

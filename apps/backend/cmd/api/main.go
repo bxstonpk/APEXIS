@@ -137,7 +137,7 @@ func run(logger *slog.Logger) error {
 	pettyCashModule.RegisterRoutes(mux)
 	// การเงินเป็นเจ้าของเงินเข้า-ออกทั้งหมด — ตัดยอดใบแจ้งหนี้ผ่าน public API ของ sales / purchasing, จ่ายคำขอเงินสดย่อย
 	// บุคคล (ผู้รับเหมา): ลงงาน / ใบสรุปค่าแรง (ตั้งค้างจ่าย) — การเงินจ่ายค่าแรง (ใบจ่าย kind=contractor)
-	hrModule := hr.New(db, identityModule, organizationModule, ledgerModule)
+	hrModule := hr.New(db, identityModule, organizationModule, ledgerModule, pettyCashModule)
 	hrModule.RegisterRoutes(mux)
 	financeModule := finance.New(db, identityModule, organizationModule, ledgerModule, salesModule, purchasingModule, pettyCashModule, hrModule)
 	financeModule.RegisterRoutes(mux)

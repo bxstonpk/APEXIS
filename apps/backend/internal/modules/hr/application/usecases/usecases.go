@@ -34,6 +34,8 @@ type Deps struct {
 	AdjustmentTypes repositories.AdjustmentTypeRepository
 	PayRuns         repositories.PayRunRepository
 	Slips           repositories.SlipRepository
+	Advances        repositories.AdvanceRepository
+	PettyCash       ports.PettyCash
 	Sequence        repositories.Sequence
 	Reports         repositories.ReportRepository
 	Clock           func() time.Time // optional
@@ -46,6 +48,7 @@ type UseCases struct {
 	Jobs            *JobUseCases
 	AdjustmentTypes *AdjustmentTypeUseCases
 	PayRuns         *PayRunUseCases
+	Advances        *AdvanceUseCases
 	Finance         *FinanceUseCases
 	Reports         *ReportUseCases
 }
@@ -56,7 +59,7 @@ func New(d Deps) *UseCases {
 	}
 	b := base{tx: d.Tx, auth: d.Auth, members: d.Members, org: d.Org, ledger: d.Ledger, settings: d.Settings,
 		contractors: d.Contractors, rates: d.Rates, logs: d.WorkLogs, jobs: d.Jobs, adjTypes: d.AdjustmentTypes,
-		runs: d.PayRuns, slips: d.Slips, seq: d.Sequence, now: d.Clock}
+		runs: d.PayRuns, slips: d.Slips, advances: d.Advances, pettyCash: d.PettyCash, seq: d.Sequence, now: d.Clock}
 	return &UseCases{
 		Settings:        &SettingsUseCases{base: b},
 		Contractors:     &ContractorUseCases{base: b},
@@ -64,6 +67,7 @@ func New(d Deps) *UseCases {
 		Jobs:            &JobUseCases{base: b},
 		AdjustmentTypes: &AdjustmentTypeUseCases{base: b},
 		PayRuns:         &PayRunUseCases{base: b},
+		Advances:        &AdvanceUseCases{base: b},
 		Finance:         &FinanceUseCases{base: b},
 		Reports:         &ReportUseCases{base: b, reports: d.Reports},
 	}
@@ -83,6 +87,8 @@ type base struct {
 	adjTypes    repositories.AdjustmentTypeRepository
 	runs        repositories.PayRunRepository
 	slips       repositories.SlipRepository
+	advances    repositories.AdvanceRepository
+	pettyCash   ports.PettyCash
 	seq         repositories.Sequence
 	now         func() time.Time
 }

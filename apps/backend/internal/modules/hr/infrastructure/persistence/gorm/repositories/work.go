@@ -32,119 +32,118 @@ type WorkLogRepository struct{ db *gorm.DB }
 
 func NewWorkLogRepository(db *gorm.DB) *WorkLogRepository { return &WorkLogRepository{db: db} }
 
-type entryRow struct {
-	ContractorID   uuid.UUID
-	ContractorCode string
-	ContractorName string
-	ProjectSiteID  uuid.UUID
-	WorkDate       time.Time
-	Days           decimal.Decimal
-	OtHours        decimal.Decimal
-	Note           string
+type dayRow struct {
+	ContractorID  uuid.UUID
+	Code          string
+	Name          string
+	Status        string
+	Kind          *string
+	ProjectSiteID *uuid.UUID
+	Days          *decimal.Decimal
+	OtHours       *decimal.Decimal
+	Note          *string
 }
 
-func (x entryRow) dto() dto.TimesheetEntry {
-	return dto.TimesheetEntry{Contractor: dto.Ref{ID: x.ContractorID.String(), Code: x.ContractorCode, Name: x.ContractorName},
-		Project: dto.Ref{ID: x.ProjectSiteID.String()}, Date: dateOnly(x.WorkDate), Days: x.Days, OtHours: x.OtHours, Note: x.Note}
-}
-
-const entryColumns = `w.contractor_id, c.code AS contractor_code, c.name AS contractor_name, w.project_site_id, w.work_date, w.days, w.ot_hours, w.note`
-
-// Timesheet — query 2: ลงงานของโครงการ (JOIN ผู้รับเหมา) + ลงงานโครงการอื่นของผู้รับเหมาเหล่านั้น / ที่ระบุ (ใช้ idx_hr_work_logs_*)
-func (r *WorkLogRepository) Timesheet(ctx context.Context, companyID vo.CompanyID, q dto.TimesheetQuery) ([]dto.TimesheetEntry, []dto.TimesheetEntry, error) {
-	conn := database.Conn(ctx, r.db)
-	var rows []entryRow
-	err := conn.Table("hr_work_logs AS w").Select(entryColumns).Joins("JOIN hr_contractors c ON c.id = w.contractor_id").
-		Where("w.company_id = ? AND w.project_site_id = ? AND w.work_date BETWEEN ? AND ?", uuidOf(companyID), uuidOf(q.ProjectSiteID), q.From, q.To).
-		Order("c.code, w.work_date").Scan(&rows).Error
-	if err != nil {
-		return nil, nil, err
+func entry(kind string, project *uuid.UUID, days, ot decimal.Decimal, note string) dto.DayEntry {
+	e := dto.DayEntry{Kind: vo.WorkKind(kind), Days: days, OtHours: ot, Note: note}
+	if project != nil {
+		e.Project = &dto.Ref{ID: project.String()}
 	}
-	entries := make([]dto.TimesheetEntry, len(rows))
-	ids := uuids(q.ContractorIDs)
+	return e
+}
+
+// DaySheet — query เดียว: ผู้รับเหมา LEFT JOIN ลงงานของวันนั้น (คนที่ใช้งานอยู่ + คนที่มีรายการ) เรียงตามรหัส
+func (r *WorkLogRepository) DaySheet(ctx context.Context, companyID vo.CompanyID, date time.Time) ([]dto.DayRow, error) {
+	var rows []dayRow
+	err := database.Conn(ctx, r.db).Table("hr_contractors AS c").
+		Select("c.id AS contractor_id, c.code, c.name, c.status, w.kind, w.project_site_id, w.days, w.ot_hours, w.note").
+		Joins("LEFT JOIN hr_work_logs w ON w.contractor_id = c.id AND w.company_id = c.company_id AND w.work_date = ?", date).
+		Where("c.company_id = ? AND (c.status = ? OR w.id IS NOT NULL)", uuidOf(companyID), string(vo.StatusActive)).
+		Order("c.code").Scan(&rows).Error
+	out := make([]dto.DayRow, len(rows))
 	for i, x := range rows {
-		entries[i] = x.dto()
-		ids = append(ids, x.ContractorID)
-	}
-	if len(ids) == 0 {
-		return entries, []dto.TimesheetEntry{}, nil
-	}
-	var other []entryRow
-	err = conn.Table("hr_work_logs AS w").Select(entryColumns).Joins("JOIN hr_contractors c ON c.id = w.contractor_id").
-		Where("w.company_id = ? AND w.project_site_id <> ? AND w.work_date BETWEEN ? AND ? AND w.contractor_id IN ?",
-			uuidOf(companyID), uuidOf(q.ProjectSiteID), q.From, q.To, ids).
-		Order("c.code, w.work_date").Scan(&other).Error
-	elsewhere := make([]dto.TimesheetEntry, len(other))
-	for i, x := range other {
-		elsewhere[i] = x.dto()
-	}
-	return entries, elsewhere, err
-}
-
-// Conflicts — query เดียว: ลงงานโครงการอื่นของผู้รับเหมาในช่วง แล้วเทียบวันที่ใน Go (ไม่ส่งคู่ id + วันที่เป็นพารามิเตอร์จำนวนมาก)
-func (r *WorkLogRepository) Conflicts(ctx context.Context, companyID vo.CompanyID, ts *entities.Timesheet) ([]entities.WorkLog, error) {
-	ids := ts.ContractorIDs()
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	var rows []models.WorkLogModel
-	err := database.Conn(ctx, r.db).Select("contractor_id, work_date").
-		Where("company_id = ? AND project_site_id <> ? AND work_date BETWEEN ? AND ? AND contractor_id IN ?",
-			uuidOf(companyID), uuidOf(ts.ProjectSiteID), ts.From, ts.To, uuids(ids)).Order("work_date").Find(&rows).Error
-	if err != nil || len(rows) == 0 {
-		return nil, err
-	}
-	type key struct {
-		c uuid.UUID
-		d time.Time
-	}
-	taken := make(map[key]bool, len(rows))
-	for _, m := range rows {
-		taken[key{m.ContractorID, dateOnly(m.WorkDate)}] = true
-	}
-	var out []entities.WorkLog
-	for _, e := range ts.Entries {
-		if taken[key{uuid.UUID(e.ContractorID), e.Date}] {
-			out = append(out, e)
+		out[i] = dto.DayRow{Contractor: dto.Ref{ID: x.ContractorID.String(), Code: x.Code, Name: x.Name}, Status: vo.Status(x.Status)}
+		if x.Kind != nil {
+			e := entry(*x.Kind, x.ProjectSiteID, *x.Days, *x.OtHours, *x.Note)
+			out[i].Entry = &e
 		}
 	}
-	return out, nil
+	return out, err
 }
 
-// Replace — DELETE ช่วงของโครงการ + INSERT เป็นชุด (500 แถว / statement) ใน transaction ของ use case
-func (r *WorkLogRepository) Replace(ctx context.Context, companyID vo.CompanyID, ts *entities.Timesheet, by vo.UserID) error {
+// Replace — DELETE ทั้งวัน + INSERT เป็นชุด (500 แถว / statement) ใน transaction ของ use case
+func (r *WorkLogRepository) Replace(ctx context.Context, companyID vo.CompanyID, sheet *entities.DaySheet, by vo.UserID) error {
 	tx, err := database.TxConn(ctx)
 	if err != nil {
 		return err
 	}
-	if err := tx.Where("company_id = ? AND project_site_id = ? AND work_date BETWEEN ? AND ?",
-		uuidOf(companyID), uuidOf(ts.ProjectSiteID), ts.From, ts.To).Delete(&models.WorkLogModel{}).Error; err != nil {
+	if err := tx.Where("company_id = ? AND work_date = ?", uuidOf(companyID), sheet.Date).Delete(&models.WorkLogModel{}).Error; err != nil {
 		return err
 	}
-	if len(ts.Entries) == 0 {
+	if len(sheet.Entries) == 0 {
 		return nil
 	}
 	now := time.Now().UTC()
-	rows := make([]models.WorkLogModel, len(ts.Entries))
-	for i, e := range ts.Entries {
-		rows[i] = models.WorkLogModel{ID: uuidOf(e.ID), CompanyID: uuidOf(companyID), ContractorID: uuidOf(e.ContractorID),
-			ProjectSiteID: uuidOf(ts.ProjectSiteID), WorkDate: e.Date, Days: e.Days, OtHours: e.OtHours, Note: e.Note,
-			CreatedBy: uuidOf(by), CreatedAt: now}
+	rows := make([]models.WorkLogModel, len(sheet.Entries))
+	for i, e := range sheet.Entries {
+		rows[i] = models.WorkLogModel{ID: uuidOf(e.ID), CompanyID: uuidOf(companyID), ContractorID: uuidOf(e.ContractorID), Kind: string(e.Kind),
+			WorkDate: sheet.Date, Days: e.Days, OtHours: e.OtHours, Note: e.Note, CreatedBy: uuidOf(by), CreatedAt: now}
+		if e.ProjectSiteID != nil {
+			p := uuidOf(*e.ProjectSiteID)
+			rows[i].ProjectSiteID = &p
+		}
 	}
 	err = tx.CreateInBatches(rows, 500).Error
 	if database.UniqueConstraint(err) == "uq_hr_work_logs_day" {
-		return domain.ErrOtherProjectSameDay
+		return domain.ErrDuplicateContractorIn
 	}
 	return err
 }
 
+// Calendar — query เดียว: ลงงานในช่วง JOIN ผู้รับเหมา (ใช้ idx_hr_work_logs_date / _project) เรียงตามรหัส + วันที่
+func (r *WorkLogRepository) Calendar(ctx context.Context, companyID vo.CompanyID, q dto.CalendarQuery) ([]dto.CalendarRow, error) {
+	type row struct {
+		ContractorID  uuid.UUID
+		Code, Name    string
+		WorkDate      time.Time
+		Kind          string
+		ProjectSiteID *uuid.UUID
+		Days, OtHours decimal.Decimal
+		Note          string
+	}
+	db := database.Conn(ctx, r.db).Table("hr_work_logs AS w").
+		Select("w.contractor_id, c.code, c.name, w.work_date, w.kind, w.project_site_id, w.days, w.ot_hours, w.note").
+		Joins("JOIN hr_contractors c ON c.id = w.contractor_id").
+		Where("w.company_id = ? AND w.work_date BETWEEN ? AND ?", uuidOf(companyID), q.From, q.To)
+	if q.ProjectSiteID != nil {
+		db = db.Where("w.project_site_id = ?", uuidOf(*q.ProjectSiteID))
+	}
+	if q.ContractorID != nil {
+		db = db.Where("w.contractor_id = ?", uuidOf(*q.ContractorID))
+	}
+	var rows []row
+	if err := db.Order("c.code, w.work_date").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	var out []dto.CalendarRow
+	for _, x := range rows {
+		if len(out) == 0 || out[len(out)-1].Contractor.ID != x.ContractorID.String() {
+			out = append(out, dto.CalendarRow{Contractor: dto.Ref{ID: x.ContractorID.String(), Code: x.Code, Name: x.Name}})
+		}
+		last := &out[len(out)-1]
+		last.Days = append(last.Days, dto.CalendarDay{Date: dateOnly(x.WorkDate), DayEntry: entry(x.Kind, x.ProjectSiteID, x.Days, x.OtHours, x.Note)})
+	}
+	return out, nil
+}
+
+// Rows — เฉพาะวันทำงาน (ลา / ขาดไม่ได้ค่าแรง)
 func (r *WorkLogRepository) Rows(ctx context.Context, companyID vo.CompanyID, from, to time.Time) ([]services.WorkRow, error) {
 	var rows []models.WorkLogModel
 	err := database.Conn(ctx, r.db).Select("contractor_id, project_site_id, work_date, days, ot_hours").
-		Where("company_id = ? AND work_date BETWEEN ? AND ?", uuidOf(companyID), from, to).Find(&rows).Error
+		Where("company_id = ? AND kind = ? AND work_date BETWEEN ? AND ?", uuidOf(companyID), string(vo.WorkDay), from, to).Find(&rows).Error
 	out := make([]services.WorkRow, len(rows))
 	for i, m := range rows {
-		out[i] = services.WorkRow{ContractorID: vo.ContractorID(m.ContractorID), ProjectSiteID: vo.ProjectSiteID(m.ProjectSiteID),
+		out[i] = services.WorkRow{ContractorID: vo.ContractorID(m.ContractorID), ProjectSiteID: vo.ProjectSiteID(*m.ProjectSiteID),
 			Date: dateOnly(m.WorkDate), Days: m.Days, OtHours: m.OtHours}
 	}
 	return out, err

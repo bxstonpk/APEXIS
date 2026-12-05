@@ -90,6 +90,23 @@ type MissingRate struct {
 	Date          time.Time
 }
 
+// AdvanceRow คือเงินเบิกที่ยังหักไม่หมด (ยอดคงค้าง) — เรียงตามวันที่เบิก
+type AdvanceRow struct {
+	ContractorID vo.ContractorID
+	AdvanceID    vo.AdvanceID
+	DocumentNo   string
+	Date         time.Time
+	Outstanding  vo.Money
+}
+
+// AdvanceDeduction คือยอดที่หักคืนจากเงินเบิกหนึ่งใบในรอบนี้
+type AdvanceDeduction struct {
+	AdvanceID  vo.AdvanceID
+	DocumentNo string
+	Date       time.Time
+	Amount     vo.Money
+}
+
 // Pay คือค่าแรงรายคนของรอบ
 type Pay struct {
 	ContractorID vo.ContractorID
@@ -102,16 +119,19 @@ type Pay struct {
 	LumpSum      vo.Money
 	Additions    vo.Money
 	Deductions   vo.Money
-	Net          vo.Money // ค่าแรง + OT + งานเหมา + เงินบวก - เงินหัก
+	Advance      vo.Money // หักเงินเบิกล่วงหน้า
+	Advances     []AdvanceDeduction
+	Net          vo.Money // ค่าแรง + OT + งานเหมา + เงินบวก - เงินหัก - เงินเบิก
 	Missing      []MissingRate
 }
 
 func (p Pay) Gross() vo.Money { return p.Labor.Add(p.Ot).Add(p.LumpSum) }
 
 // Calculate คำนวณค่าแรงรายคน: ต่อวันปัดตามทศนิยมบริษัท (ค่าแรง = วัน × อัตรา, OT = ชั่วโมง × อัตรา OT)
+// เงินเบิก (advances): หักคืนตามลำดับวันเบิก ไม่เกินยอดคงเหลือหลังบวก / หัก (สุทธิไม่ติดลบเพราะเงินเบิก — ส่วนที่เหลือยกไปรอบหน้า)
 // ผู้รับเหมาที่มีเฉพาะเงินบวก / หัก (ไม่มีงานในรอบ) ไม่ถูกนับ — use case ปฏิเสธตอนบันทึกร่าง
 // ผลเรียงตาม order (ลำดับผู้รับเหมาที่ use case ต้องการ เช่น ตามรหัส); คนที่ไม่อยู่ใน order ต่อท้ายตามลำดับที่พบ
-func Calculate(work []WorkRow, jobs []JobRow, rates []RateRow, adjustments []AdjustmentRow, order []vo.ContractorID, dec int) []Pay {
+func Calculate(work []WorkRow, jobs []JobRow, rates []RateRow, adjustments []AdjustmentRow, advances []AdvanceRow, order []vo.ContractorID, dec int) []Pay {
 	byContractor := map[vo.ContractorID][]RateRow{}
 	for _, r := range rates {
 		byContractor[r.ContractorID] = append(byContractor[r.ContractorID], r)
@@ -123,7 +143,7 @@ func Calculate(work []WorkRow, jobs []JobRow, rates []RateRow, adjustments []Adj
 			return p
 		}
 		z := decimal.Zero
-		p := &Pay{ContractorID: id, Days: z, OtHours: z, Labor: z, Ot: z, LumpSum: z, Additions: z, Deductions: z, Net: z}
+		p := &Pay{ContractorID: id, Days: z, OtHours: z, Labor: z, Ot: z, LumpSum: z, Additions: z, Deductions: z, Advance: z, Net: z}
 		pays[id] = p
 		seen = append(seen, id)
 		return p
@@ -191,6 +211,14 @@ func Calculate(work []WorkRow, jobs []JobRow, rates []RateRow, adjustments []Adj
 			p.Labor, p.Ot, p.LumpSum = p.Labor.Add(pp.Labor), p.Ot.Add(pp.Ot), p.LumpSum.Add(pp.LumpSum)
 		}
 		p.Net = p.Gross().Add(p.Additions).Sub(p.Deductions)
+		for _, a := range advances {
+			if a.ContractorID != id || !p.Net.IsPositive() || !a.Outstanding.IsPositive() {
+				continue
+			}
+			amount := decimal.Min(a.Outstanding, p.Net)
+			p.Advances = append(p.Advances, AdvanceDeduction{AdvanceID: a.AdvanceID, DocumentNo: a.DocumentNo, Date: a.Date, Amount: amount})
+			p.Advance, p.Net = p.Advance.Add(amount), p.Net.Sub(amount)
+		}
 		out[i] = *p
 	}
 	return out
@@ -214,15 +242,16 @@ type JournalLine struct {
 	Description   string
 }
 
-// PayRunJournal: Dr ค่าแรง (แยกตามโครงการ) + Dr บัญชีเงินบวก / Cr บัญชีเงินหัก (รวมตามบัญชี) + Cr ค่าแรงค้างจ่าย (สุทธิ)
-// ไม่มีบรรทัดยอดศูนย์; เดบิต = เครดิตเสมอ (สุทธิ = ค่าแรง + บวก - หัก)
-func PayRunJournal(pays []Pay, labor, payable vo.AccountID) []JournalLine {
+// PayRunJournal: Dr ค่าแรง (แยกตามโครงการ) + Dr บัญชีเงินบวก / Cr บัญชีเงินหัก (รวมตามบัญชี) + Cr เงินทดรองจ่าย (หักเงินเบิก)
+// + Cr ค่าแรงค้างจ่าย (สุทธิ) — ไม่มีบรรทัดยอดศูนย์; เดบิต = เครดิตเสมอ (สุทธิ = ค่าแรง + บวก - หัก - เงินเบิก)
+func PayRunJournal(pays []Pay, labor, payable, advance vo.AccountID) []JournalLine {
 	var lines []JournalLine
 	projects := map[vo.ProjectSiteID]int{}
 	adjust := map[vo.AccountID]vo.Money{}
 	var adjOrder []vo.AccountID
-	net := decimal.Zero
+	net, adv := decimal.Zero, decimal.Zero
 	for _, p := range pays {
+		adv = adv.Add(p.Advance)
 		for _, pp := range p.Projects {
 			amount := pp.Total()
 			if amount.IsZero() {
@@ -257,6 +286,9 @@ func PayRunJournal(pays []Pay, labor, payable vo.AccountID) []JournalLine {
 		case v.IsNegative():
 			lines = append(lines, JournalLine{AccountID: acc, Debit: decimal.Zero, Credit: v.Neg(), Description: "Pay deductions"})
 		}
+	}
+	if adv.IsPositive() {
+		lines = append(lines, JournalLine{AccountID: advance, Debit: decimal.Zero, Credit: adv, Description: "Advance repayment"})
 	}
 	if net.IsPositive() {
 		lines = append(lines, JournalLine{AccountID: payable, Debit: decimal.Zero, Credit: net, Description: "Contractor pay payable"})

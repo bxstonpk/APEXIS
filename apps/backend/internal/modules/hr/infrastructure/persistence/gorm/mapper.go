@@ -35,12 +35,12 @@ func DateOnly(t time.Time) time.Time {
 
 func SettingsToEntity(m models.SettingsModel) entities.Settings {
 	return entities.Settings{JournalID: optID[vo.JournalID](m.JournalID), LaborAccountID: optID[vo.AccountID](m.LaborAccountID),
-		PayableAccountID: optID[vo.AccountID](m.PayableAccountID)}
+		PayableAccountID: optID[vo.AccountID](m.PayableAccountID), AdvanceAccountID: optID[vo.AccountID](m.AdvanceAccountID)}
 }
 
 func SettingsToModel(companyID vo.CompanyID, s entities.Settings) models.SettingsModel {
 	return models.SettingsModel{CompanyID: uuid.UUID(companyID), JournalID: optUUID(s.JournalID), LaborAccountID: optUUID(s.LaborAccountID),
-		PayableAccountID: optUUID(s.PayableAccountID)}
+		PayableAccountID: optUUID(s.PayableAccountID), AdvanceAccountID: optUUID(s.AdvanceAccountID)}
 }
 
 // ---------- ผู้รับเหมา ----------
@@ -115,7 +115,8 @@ func PayRunToModel(r *entities.PayRun) models.PayRunModel {
 	t := s.Totals
 	m := models.PayRunModel{ID: uuid.UUID(s.ID), CompanyID: uuid.UUID(s.CompanyID), DocumentNo: s.DocumentNo,
 		PeriodStart: s.Period.Start(), PeriodEnd: s.Period.End(), Description: s.Description, Status: string(s.Status),
-		Days: t.Days, OtHours: t.OtHours, Labor: t.Labor, Ot: t.Ot, LumpSum: t.LumpSum, Additions: t.Additions, Deductions: t.Deductions, Net: t.Net,
+		Days: t.Days, OtHours: t.OtHours, Labor: t.Labor, Ot: t.Ot, LumpSum: t.LumpSum, Additions: t.Additions, Deductions: t.Deductions,
+		Advance: t.Advance, Net: t.Net,
 		CreatedBy: uuid.UUID(s.CreatedBy), ApprovedBy: optUUID(s.ApprovedBy), ApprovedAt: s.ApprovedAt,
 		CancelledBy: optUUID(s.CancelledBy), CancelledAt: s.CancelledAt}
 	if p := s.Posting; p != nil {
@@ -130,7 +131,7 @@ func PayRunToEntity(m models.PayRunModel, adjustments []models.PayRunAdjustmentM
 	s := entities.PayRunState{ID: vo.PayRunID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), DocumentNo: m.DocumentNo,
 		Period: vo.PayPeriodOf(DateOnly(m.PeriodStart)), Description: m.Description, Status: vo.PayRunStatus(m.Status),
 		Totals: entities.Totals{Days: m.Days, OtHours: m.OtHours, Labor: m.Labor, Ot: m.Ot, LumpSum: m.LumpSum, Additions: m.Additions,
-			Deductions: m.Deductions, Net: m.Net},
+			Deductions: m.Deductions, Advance: m.Advance, Net: m.Net},
 		CreatedBy: vo.UserID(m.CreatedBy), ApprovedBy: optID[vo.UserID](m.ApprovedBy), ApprovedAt: m.ApprovedAt,
 		CancelledBy: optID[vo.UserID](m.CancelledBy), CancelledAt: m.CancelledAt}
 	if m.PayableAccountID != nil && m.JournalID != nil && m.LaborAccountID != nil {
@@ -148,4 +149,21 @@ func PayRunToEntity(m models.PayRunModel, adjustments []models.PayRunAdjustmentM
 		s.Slips = append(s.Slips, sl)
 	}
 	return entities.RehydratePayRun(s)
+}
+
+// ---------- เงินเบิก ----------
+
+func AdvanceToModel(a *entities.Advance) models.AdvanceModel {
+	s := a.State()
+	return models.AdvanceModel{ID: uuid.UUID(s.ID), CompanyID: uuid.UUID(s.CompanyID), DocumentNo: s.DocumentNo, ContractorID: uuid.UUID(s.ContractorID),
+		DocDate: s.Date, Amount: s.Amount, FundID: uuid.UUID(s.FundID), VoucherID: uuid.UUID(s.VoucherID), VoucherNo: s.VoucherNo, Note: s.Note,
+		Status: string(s.Status), CreatedBy: uuid.UUID(s.CreatedBy), CancelledAt: s.CancelledAt}
+}
+
+func AdvanceToEntity(m models.AdvanceModel) *entities.Advance {
+	return entities.RehydrateAdvance(entities.AdvanceState{ID: vo.AdvanceID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), DocumentNo: m.DocumentNo,
+		AdvanceData: entities.AdvanceData{ContractorID: vo.ContractorID(m.ContractorID), Date: DateOnly(m.DocDate), Amount: m.Amount,
+			FundID: vo.FundID(m.FundID), Note: m.Note},
+		VoucherID: vo.VoucherID(m.VoucherID), VoucherNo: m.VoucherNo, Status: vo.AdvanceStatus(m.Status), CreatedBy: vo.UserID(m.CreatedBy),
+		CancelledAt: m.CancelledAt})
 }

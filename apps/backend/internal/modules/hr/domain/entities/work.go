@@ -20,72 +20,87 @@ var (
 	qtyScale = 4
 )
 
-// MaxTimesheetEntries คือจำนวนรายการสูงสุดต่อการบันทึก timesheet หนึ่งครั้ง (เช่น 500 คน × 31 วัน)
-const MaxTimesheetEntries = 15_500
+// MaxDayEntries คือจำนวนผู้รับเหมาสูงสุดต่อการบันทึกลงงานหนึ่งวัน
+const MaxDayEntries = 2000
 
-// WorkLog คือการลงงานของผู้รับเหมา 1 คน 1 วัน (1 โครงการ — unique index บริษัท + ผู้รับเหมา + วันที่)
+// WorkLog คือการลงงานของผู้รับเหมา 1 คน 1 วัน (unique index บริษัท + ผู้รับเหมา + วันที่)
+//   - work: ทำงานที่โครงการ ProjectSiteID, Days = 1 หรือ 0.5, OT 0–24
+//   - leave / absent: ลา / ขาด — ไม่มีโครงการ, Days = 1, OT = 0 (ไม่ได้ค่าแรง)
 type WorkLog struct {
 	ID            vo.WorkLogID
 	ContractorID  vo.ContractorID
-	ProjectSiteID vo.ProjectSiteID
+	Kind          vo.WorkKind
+	ProjectSiteID *vo.ProjectSiteID
 	Date          time.Time
-	Days          vo.Money // 1 หรือ 0.5
-	OtHours       vo.Money // 0–24
+	Days          vo.Money
+	OtHours       vo.Money
 	Note          string
 }
 
-// Timesheet คือการลงงานของโครงการหนึ่งในช่วงวันที่ — บันทึกแทนที่ทั้งช่วง (รายการเดิมของโครงการในช่วงถูกลบ)
-type Timesheet struct {
-	ProjectSiteID vo.ProjectSiteID
-	From, To      time.Time
-	Entries       []WorkLog
+// DaySheet คือการลงงานของทุกคนในวันเดียว — บันทึกแทนที่ทั้งวัน (คนที่ไม่อยู่ในรายการ = ไม่ได้ลง)
+type DaySheet struct {
+	Date    time.Time
+	Entries []WorkLog
 }
 
-// NewTimesheet: ช่วง ≤ 31 วัน; วันที่อยู่ในช่วง; วัน 1 หรือ 0.5; OT 0–24 (ทศนิยม 2); ผู้รับเหมา + วันที่ไม่ซ้ำ
-func NewTimesheet(projectID vo.ProjectSiteID, from, to time.Time, entries []WorkLog) (*Timesheet, error) {
-	if err := vo.CheckRange(from, to); err != nil {
-		return nil, err
+// NewDaySheet: ผู้รับเหมาไม่ซ้ำ; ทำงาน = มีโครงการ + วัน 1 / ½ + OT 0–24 (ทศนิยม 2); ลา / ขาด = ไม่มีโครงการ ไม่มี OT
+func NewDaySheet(date time.Time, entries []WorkLog) (*DaySheet, error) {
+	if !vo.IsDateOnly(date) {
+		return nil, domain.ErrInvalidDate
 	}
-	if len(entries) > MaxTimesheetEntries {
-		return nil, fmt.Errorf("%w: at most %d entries", domain.ErrInvalidEntry, MaxTimesheetEntries)
+	if len(entries) > MaxDayEntries {
+		return nil, fmt.Errorf("%w: at most %d entries", domain.ErrInvalidEntry, MaxDayEntries)
 	}
-	type key struct {
-		c vo.ContractorID
-		d time.Time
-	}
-	seen := make(map[key]bool, len(entries))
+	seen := make(map[vo.ContractorID]bool, len(entries))
 	out := make([]WorkLog, len(entries))
 	for i, e := range entries {
 		n := i + 1
 		var err error
-		switch {
-		case !vo.IsDateOnly(e.Date) || e.Date.Before(from) || e.Date.After(to):
-			return nil, fmt.Errorf("%w: entry %d: date must be within %s to %s", domain.ErrInvalidEntry, n, from.Format(time.DateOnly), to.Format(time.DateOnly))
-		case !e.Days.Equal(fullDay) && !e.Days.Equal(halfDay):
-			return nil, fmt.Errorf("%w: entry %d: days must be 1 or 0.5", domain.ErrInvalidEntry, n)
-		case e.OtHours.IsNegative() || e.OtHours.GreaterThan(maxOt) || !vo.FitsCompany(e.OtHours, 2):
-			return nil, fmt.Errorf("%w: entry %d: ot_hours must be 0 to 24 with at most 2 decimal places", domain.ErrInvalidEntry, n)
-		case seen[key{e.ContractorID, e.Date}]:
-			return nil, fmt.Errorf("%w: entry %d (%s)", domain.ErrDuplicateContractorIn, n, e.Date.Format(time.DateOnly))
+		if seen[e.ContractorID] {
+			return nil, fmt.Errorf("%w: entry %d", domain.ErrDuplicateContractorIn, n)
 		}
-		seen[key{e.ContractorID, e.Date}] = true
+		seen[e.ContractorID] = true
+		if _, err = vo.ParseWorkKind(string(e.Kind)); err != nil {
+			return nil, fmt.Errorf("%w: entry %d: kind must be work, leave or absent", domain.ErrInvalidEntry, n)
+		}
+		if e.Kind == vo.WorkDay {
+			switch {
+			case e.ProjectSiteID == nil:
+				return nil, fmt.Errorf("%w: entry %d: project_site_id is required for work", domain.ErrInvalidEntry, n)
+			case !e.Days.Equal(fullDay) && !e.Days.Equal(halfDay):
+				return nil, fmt.Errorf("%w: entry %d: days must be 1 or 0.5", domain.ErrInvalidEntry, n)
+			case e.OtHours.IsNegative() || e.OtHours.GreaterThan(maxOt) || !vo.FitsCompany(e.OtHours, 2):
+				return nil, fmt.Errorf("%w: entry %d: ot_hours must be 0 to 24 with at most 2 decimal places", domain.ErrInvalidEntry, n)
+			}
+		} else {
+			e.ProjectSiteID, e.Days, e.OtHours = nil, fullDay, decimal.Zero
+		}
 		if e.Note, err = vo.OptionalText(e.Note, 200); err != nil {
 			return nil, err
 		}
-		e.ID, e.ProjectSiteID = vo.NewID[vo.WorkLogID](), projectID
+		e.ID, e.Date = vo.NewID[vo.WorkLogID](), date
 		out[i] = e
 	}
-	return &Timesheet{ProjectSiteID: projectID, From: from, To: to, Entries: out}, nil
+	return &DaySheet{Date: date, Entries: out}, nil
 }
 
-// ContractorIDs: ผู้รับเหมาที่มีในรายการ (ไม่ซ้ำ)
-func (t *Timesheet) ContractorIDs() []vo.ContractorID {
-	seen := map[vo.ContractorID]bool{}
-	var out []vo.ContractorID
-	for _, e := range t.Entries {
-		if !seen[e.ContractorID] {
-			seen[e.ContractorID] = true
-			out = append(out, e.ContractorID)
+// ContractorIDs: ผู้รับเหมาที่มีในรายการ
+func (d *DaySheet) ContractorIDs() []vo.ContractorID {
+	out := make([]vo.ContractorID, len(d.Entries))
+	for i, e := range d.Entries {
+		out[i] = e.ContractorID
+	}
+	return out
+}
+
+// Projects: โครงการของรายการทำงาน (ไม่ซ้ำ)
+func (d *DaySheet) Projects() []vo.ProjectSiteID {
+	seen := map[vo.ProjectSiteID]bool{}
+	var out []vo.ProjectSiteID
+	for _, e := range d.Entries {
+		if e.ProjectSiteID != nil && !seen[*e.ProjectSiteID] {
+			seen[*e.ProjectSiteID] = true
+			out = append(out, *e.ProjectSiteID)
 		}
 	}
 	return out
@@ -204,10 +219,20 @@ func (t *AdjustmentType) Update(d AdjustmentTypeData) error {
 //   - JournalID: สมุดรายวันที่ลงรายการตั้งค้างจ่ายค่าแรงตอนอนุมัติใบสรุปค่าแรง
 //   - LaborAccountID: บัญชีค่าแรง / ค่าจ้างผู้รับเหมา (Dr — แยกบรรทัดตามโครงการ)
 //   - PayableAccountID: บัญชีค่าแรงค้างจ่าย (Cr — การเงินตัดตอนจ่าย)
+//   - AdvanceAccountID: เงินทดรองจ่าย (Dr ตอนเบิกจากเงินสดย่อย / Cr ตอนหักคืนในใบสรุปค่าแรง)
 type Settings struct {
 	JournalID        *vo.JournalID
 	LaborAccountID   *vo.AccountID
 	PayableAccountID *vo.AccountID
+	AdvanceAccountID *vo.AccountID
+}
+
+// RequireAdvance: ต้องตั้งบัญชีเงินทดรองจ่ายก่อนบันทึกเงินเบิก / อนุมัติใบที่มีการหักเงินเบิก
+func (s Settings) RequireAdvance() (vo.AccountID, error) {
+	if s.AdvanceAccountID == nil {
+		return vo.AccountID{}, fmt.Errorf("%w: advance_account_id", domain.ErrSettingsMissing)
+	}
+	return *s.AdvanceAccountID, nil
 }
 
 // Require: ต้องตั้งครบก่อนอนุมัติใบสรุปค่าแรง

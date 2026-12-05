@@ -26,7 +26,7 @@ func (uc *SettingsUseCases) Update(ctx context.Context, in dto.SettingsInput) (d
 	err := uc.writeWith(ctx, in.Actor, vo.PermSettingsManage, func(ctx context.Context, _ int) error {
 		s := in.Settings
 		var ids []vo.AccountID
-		for _, id := range []*vo.AccountID{s.LaborAccountID, s.PayableAccountID} {
+		for _, id := range []*vo.AccountID{s.LaborAccountID, s.PayableAccountID, s.AdvanceAccountID} {
 			if id != nil {
 				ids = append(ids, *id)
 			}
@@ -59,7 +59,10 @@ func (uc *SettingsUseCases) view(ctx context.Context, companyID vo.CompanyID, s 
 	if s.PayableAccountID != nil {
 		out.PayableAccount = &dto.Ref{ID: s.PayableAccountID.String()}
 	}
-	if err := uc.accountRefs(ctx, companyID, []*dto.Ref{out.LaborAccount, out.PayableAccount}); err != nil {
+	if s.AdvanceAccountID != nil {
+		out.AdvanceAccount = &dto.Ref{ID: s.AdvanceAccountID.String()}
+	}
+	if err := uc.accountRefs(ctx, companyID, []*dto.Ref{out.LaborAccount, out.PayableAccount, out.AdvanceAccount}); err != nil {
 		return out, err
 	}
 	if s.JournalID != nil {
@@ -106,7 +109,8 @@ func (uc *SettingsUseCases) Provision(ctx context.Context, companyID vo.CompanyI
 		if err != nil {
 			return err
 		}
-		s := entities.Settings{PayableAccountID: pick(accounts, codePayable), JournalID: pick(journals, codeJournal)}
+		s := entities.Settings{PayableAccountID: pick(accounts, codePayable), JournalID: pick(journals, codeJournal),
+			AdvanceAccountID: pick(accounts, codeAdvance)}
 		for _, c := range append(append([]string{}, laborCodes[businessType]...), fallbackLaborCodes...) {
 			if s.LaborAccountID = pick(accounts, c); s.LaborAccountID != nil {
 				break
@@ -121,7 +125,6 @@ func (uc *SettingsUseCases) Provision(ctx context.Context, companyID vo.CompanyI
 			account    *vo.AccountID
 		}{
 			{"TRAVEL", "ค่าเดินทาง / เบี้ยเลี้ยง", vo.Addition, s.LaborAccountID},
-			{"ADVANCE", "หักเบิกล่วงหน้า", vo.Deduction, pick(accounts, codeAdvance)},
 			{"FINE", "หักค่าปรับ", vo.Deduction, pick(accounts, codeMiscIncom)},
 			{"RETENTION", "หักเงินประกันผลงาน", vo.Deduction, pick(accounts, codeRetention)},
 		}
@@ -152,7 +155,29 @@ func (uc *SettingsUseCases) ProvisionExisting(ctx context.Context) (int, error) 
 			return 0, err
 		}
 	}
-	return len(companies), nil
+	// ค่าตั้งที่สร้างก่อนมีเงินเบิก: เติมบัญชีเงินทดรองจ่ายจากผังมาตรฐาน (ไม่มีในผัง = คงว่าง ให้ตั้งเอง)
+	missing, err := uc.settings.WithoutAdvanceAccount(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range missing {
+		err := uc.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+			accounts, err := uc.ledger.AccountsByCode(ctx, id, []string{codeAdvance})
+			if err != nil || pick(accounts, codeAdvance) == nil {
+				return err
+			}
+			s, err := uc.settings.Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			s.AdvanceAccountID = pick(accounts, codeAdvance)
+			return uc.settings.Save(ctx, id, s)
+		})
+		if err != nil {
+			return 0, err
+		}
+	}
+	return len(companies) + len(missing), nil
 }
 
 // pick คืน id ของรหัส (nil เมื่อไม่พบในผัง)

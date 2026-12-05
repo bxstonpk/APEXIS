@@ -338,6 +338,122 @@ async function taxFilings(code) {
   console.log(`✓ ${code} ยื่นภาษี ต.ค.`)
 }
 
+// ---------- บุคคล: ผู้รับเหมา (ทุกบริษัทตัวอย่าง — ข้ามถ้ามีใบสรุปค่าแรงแล้ว; แต่ละขั้นใช้ของที่มีอยู่ซ้ำ จึงรันต่อได้ถ้าค้างกลางทาง) ----------
+// โครงการ 2 แห่ง → ผู้รับเหมา 6 ราย + อัตรา → ลงงานรายวัน 1 พ.ย. – 3 ธ.ค. (ทำงาน / ครึ่งวัน / OT / ลา / ขาด, อาทิตย์หยุด)
+// → งานเหมา 2 งาน → เบิกเงิน 3 ใบ (จ่ายจากเงินสดย่อย) → ใบสรุปค่าแรง 1–15 พ.ย. (อนุมัติ + จ่ายครบ),
+// 16–30 พ.ย. (อนุมัติ + จ่ายบางคน), 1–15 ธ.ค. (ร่าง)
+async function hr(code) {
+  const co = list(await req('GET', `/me/companies?q=${code}&page_size=50`)).find((c) => c.code === code)
+  if (!co) return
+  const C = `/companies/${co.id}`
+  if (list(await req('GET', `${C}/hr-pay-runs?page_size=5`)).length > 0) {
+    console.log(`- ${code} บุคคลมีอยู่แล้ว ข้าม`)
+    return
+  }
+  const project = async (pcode, name, start) =>
+    list(await req('GET', `${C}/project-sites?q=${pcode}&page_size=5`)).find((p) => p.code === pcode) ??
+    (await req('POST', `${C}/project-sites`, { code: pcode, name, start_date: start, status: 'active' }))
+  const office = await project('PRJ-OFFICE', 'อาคารสำนักงาน 3 ชั้น ถนนพระราม 9', '2026-10-01')
+  const house = await project('PRJ-HOUSE', 'บ้านพักอาศัย หมู่บ้านสุขใจ', '2026-11-01')
+
+  const people = [
+    ['CT001', 'นายสมศักดิ์ ใจดี', 'individual', '3100100000011', 'ช่างปูน', '500', '90'],
+    ['CT002', 'นายบุญมี แข็งแรง', 'individual', '3100100000022', 'กรรมกร', '400', '70'],
+    ['CT003', 'นายประยุทธ ขยันงาน', 'individual', '3100100000033', 'ช่างเหล็ก', '550', '100'],
+    ['CT004', 'นางสาวมาลี สุขใจ', 'individual', '3100100000044', 'กรรมกร', '380', '65'],
+    ['CT005', 'นายเอกชัย ไฟฟ้า', 'individual', '3100100000055', 'ช่างไฟฟ้า', '650', '110'],
+    ['CT006', 'บริษัท แรงงานไทย จำกัด', 'juristic', '0105559000066', 'ทีมช่างกระเบื้อง 3 คน', '1500', '250'],
+  ]
+  const ct = Object.fromEntries(list(await req('GET', `${C}/hr-contractors?page_size=100`)).map((c) => [c.code, c]))
+  for (const [cc, name, taxType, taxId, note, daily, ot] of people) {
+    if (ct[cc]) continue
+    ct[cc] = await req('POST', `${C}/hr-contractors`, {
+      code: cc, name, tax_type: taxType, tax_id: taxId, phone: '08-1234-5678', note, wht_rate: '3',
+      bank: { bank_name: 'กสิกรไทย', account_no: `0${cc.slice(2)}-2-34567-8`, account_name: name },
+    })
+    await req('POST', `${C}/hr-contractors/${ct[cc].id}/rates`, { effective_from: '2026-10-01', daily_rate: daily, ot_hourly_rate: ot })
+  }
+  // ช่างเหล็กได้ค่าแรงสูงกว่าที่บ้านพัก (อัตราเฉพาะโครงการ)
+  if (!list(await req('GET', `${C}/hr-contractors/${ct.CT003.id}/rates`)).some((r) => r.project?.id === house.id)) await req('POST', `${C}/hr-contractors/${ct.CT003.id}/rates`, { project_site_id: house.id, effective_from: '2026-11-01', daily_rate: '600', ot_hourly_rate: '110', note: 'งานบ้านพัก' })
+
+  // ---------- ลงงานรายวัน ----------
+  const special = {
+    '2026-11-10': { CT002: { kind: 'leave', note: 'ลากิจ' } },
+    '2026-11-18': { CT004: { kind: 'leave', note: 'ลาป่วย' } },
+    '2026-11-24': { CT002: { kind: 'absent' } },
+    '2026-12-02': { CT001: { kind: 'absent' } },
+  }
+  const dates = []
+  for (let d = new Date('2026-11-01T00:00:00Z'); d <= new Date('2026-12-03T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) dates.push(d.toISOString().slice(0, 10))
+  for (const date of dates) {
+    const wd = new Date(`${date}T00:00:00Z`).getUTCDay()
+    if (wd === 0) continue // อาทิตย์หยุด
+    const dom = Number(date.slice(8))
+    const sat = wd === 6
+    const week = Math.floor((dom - 1) / 7)
+    const plan = {
+      CT001: office,
+      CT002: office,
+      CT003: week % 2 === 0 ? office : house,
+      CT004: house,
+      CT005: wd % 2 === 1 ? office : house,
+      CT006: house,
+    }
+    const entries = Object.entries(plan).map(([cc, p]) => {
+      const sp = special[date]?.[cc]
+      if (sp) return { contractor_id: ct[cc].id, ...sp }
+      return {
+        contractor_id: ct[cc].id, kind: 'work', project_site_id: p.id,
+        days: sat && cc !== 'CT006' ? '0.5' : '1',
+        ot_hours: !sat && (cc === 'CT001' || cc === 'CT003') && dom % 3 === 0 ? '2' : '0',
+      }
+    })
+    await req('PUT', `${C}/hr-day-sheets`, { date, entries })
+  }
+
+  // ---------- งานเหมา ----------
+  if (list(await req('GET', `${C}/hr-jobs?page_size=5`)).length === 0) await req('POST', `${C}/hr-jobs`, { contractor_id: ct.CT006.id, project_site_id: house.id, date: '2026-11-14', description: 'ปูกระเบื้องพื้นชั้น 1', quantity: '85', unit: 'ตร.ม.', unit_price: '120' })
+  if (list(await req('GET', `${C}/hr-jobs?page_size=5`)).length === 1) await req('POST', `${C}/hr-jobs`, { contractor_id: ct.CT003.id, project_site_id: office.id, date: '2026-11-27', description: 'ผูกเหล็กคานชั้น 2', quantity: '1', unit: 'งาน', unit_price: '8500' })
+
+  // ---------- เบิกเงิน (จ่ายจากเงินสดย่อย PC-HO) ----------
+  const fund = list(await req('GET', `${C}/petty-cash-funds?q=PC-HO&page_size=5`)).find((f) => f.code === 'PC-HO')
+  const hasAdvances = list(await req('GET', `${C}/hr-advances?page_size=5`)).length > 0
+  for (const [cc, date, amount, note] of hasAdvances ? [] : [['CT002', '2026-11-08', '1000', 'ค่ารถกลับบ้าน'], ['CT004', '2026-11-20', '500', 'ค่ายา'], ['CT001', '2026-12-01', '800', 'ค่าเช่าห้อง']]) {
+    await req('POST', `${C}/hr-advances`, { contractor_id: ct[cc].id, fund_id: fund.id, date, amount, note })
+  }
+
+  // ---------- ใบสรุปค่าแรง + จ่ายที่การเงิน ----------
+  const types = Object.fromEntries(list(await req('GET', `${C}/hr-adjustment-types?page_size=50`)).map((t) => [t.code, t.id]))
+  const bank = list(await req('GET', `${C}/cash-accounts?q=KBANK&page_size=5`)).find((a) => a.code === 'KBANK')
+  const wht = list(await req('GET', `${C}/withholding-tax-types?q=SVC3&page_size=5`)).find((w) => w.code === 'SVC3')
+  const payWages = async (contractor, date) => {
+    const slips = list(await req('GET', `${C}/payments/open-pay-slips?contractor_id=${contractor.id}`))
+    if (!slips.length) return
+    const lines = slips.map((s) => ({ invoice_id: s.id, amount: s.outstanding, wht_type_id: wht.id }))
+    const gross = slips.reduce((a, s) => a + Number(s.outstanding), 0)
+    const tax = slips.reduce((a, s) => a + Math.round(Number(s.outstanding) * 3) / 100, 0)
+    await req('POST', `${C}/payments`, { kind: 'contractor', contractor_id: contractor.id, date, lines,
+      methods: [{ cash_account_id: bank.id, amount: (gross - tax).toFixed(2), reference: `โอนค่าแรง ${contractor.code}` }] })
+  }
+  const r1 = await req('POST', `${C}/hr-pay-runs`, { period_start: '2026-11-01', description: 'ค่าแรงผู้รับเหมา 1–15 พ.ย.' })
+  await req('PUT', `${C}/hr-pay-runs/${r1.id}`, { description: 'ค่าแรงผู้รับเหมา 1–15 พ.ย.', adjustments: [
+    { contractor_id: ct.CT001.id, type_id: types.TRAVEL, amount: '200', note: 'ค่าเดินทางไปรับวัสดุ' },
+  ] })
+  await req('POST', `${C}/hr-pay-runs/${r1.id}/approve`, {})
+  for (const cc of Object.keys(ct)) await payWages(ct[cc], '2026-11-16')
+
+  const r2 = await req('POST', `${C}/hr-pay-runs`, { period_start: '2026-11-16', description: 'ค่าแรงผู้รับเหมา 16–30 พ.ย.' })
+  await req('PUT', `${C}/hr-pay-runs/${r2.id}`, { description: 'ค่าแรงผู้รับเหมา 16–30 พ.ย.', adjustments: [
+    { contractor_id: ct.CT002.id, type_id: types.FINE, amount: '150', note: 'ทำเครื่องมือเสียหาย' },
+    { contractor_id: ct.CT005.id, type_id: types.TRAVEL, amount: '300', note: 'เบี้ยเลี้ยงทำงานต่างพื้นที่' },
+  ] })
+  await req('POST', `${C}/hr-pay-runs/${r2.id}/approve`, {})
+  for (const cc of ['CT001', 'CT006']) await payWages(ct[cc], '2026-12-01')
+
+  await req('POST', `${C}/hr-pay-runs`, { period_start: '2026-12-01', description: 'ค่าแรงผู้รับเหมา 1–15 ธ.ค.' })
+  console.log(`✓ ${code} บุคคล (ผู้รับเหมา / ลงงาน / เบิกเงิน / ใบสรุปค่าแรง)`)
+}
+
 for (const fn of [trading, service, manufacturing, construction]) {
   try {
     await fn()
@@ -358,6 +474,15 @@ for (const code of ['DEMO-TRD', 'DEMO-SVC', 'DEMO-MFG', 'DEMO-CON']) {
     await taxFilings(code)
   } catch (e) {
     console.error(`✗ taxFilings ${code}: ${e.message}`)
+    process.exitCode = 1
+  }
+}
+
+for (const code of ['DEMO-CON', 'DEMO-SVC', 'DEMO-TRD', 'DEMO-MFG']) {
+  try {
+    await hr(code)
+  } catch (e) {
+    console.error(`✗ hr ${code}: ${e.message}`)
     process.exitCode = 1
   }
 }
