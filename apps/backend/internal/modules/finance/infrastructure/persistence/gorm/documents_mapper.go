@@ -115,11 +115,11 @@ func ReceiptToModel(r *entities.Receipt) models.ReceiptModel {
 		CompanyID: uuid.UUID(s.CompanyID), DocumentNo: s.Posting.DocumentNo, DocDate: s.Date,
 		DocumentModel: docModel(uuid.UUID(s.ID), s.Description, s.Status, s.Posting, s.Cancellation),
 		Kind:          string(s.Kind), PartyModel: partyModel(s.Party),
-		TotalAmount: s.Totals.Amount, TotalWht: s.Totals.Wht, TotalReceived: s.Totals.Received,
+		TotalAmount: s.Totals.Amount, TotalWht: s.Totals.Wht, TotalReceived: s.Totals.Received, Excess: s.Excess,
 	}
 	for i, l := range s.Lines {
 		m.Lines = append(m.Lines, models.ReceiptLineModel{
-			ReceiptID: m.ID, LineNo: i + 1, InvoiceID: OptUUID(l.InvoiceID), InvoiceNo: l.InvoiceNo, AccountID: OptUUID(l.AccountID),
+			ReceiptID: m.ID, LineNo: i + 1, InvoiceID: OptUUID(l.InvoiceID), Credit: l.Credit, InvoiceNo: l.InvoiceNo, AccountID: OptUUID(l.AccountID),
 			Description: l.Description, Amount: l.Amount, Wht: l.Wht, InvoiceKind: l.InvoiceKind, VatBase: l.VatBase, Vat: l.Vat,
 		})
 	}
@@ -133,12 +133,12 @@ func ReceiptToEntity(m models.ReceiptModel) *entities.Receipt {
 	s := entities.ReceiptState{
 		ID: vo.ReceiptID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), Kind: vo.ReceiptKind(m.Kind), Party: party(m.PartyModel),
 		Date: DateUTC(m.DocDate), Description: m.Description, Status: vo.DocStatus(m.Status),
-		Totals:  entities.ReceiptTotals{Amount: m.TotalAmount, Wht: m.TotalWht, Received: m.TotalReceived},
+		Totals: entities.ReceiptTotals{Amount: m.TotalAmount, Wht: m.TotalWht, Received: m.TotalReceived}, Excess: m.Excess,
 		Posting: posting(m.DocumentNo, m.DocumentModel), Cancellation: cancellation(m.DocumentModel),
 	}
 	for _, l := range m.Lines {
 		s.Lines = append(s.Lines, entities.ReceiptLine{
-			InvoiceID: OptID[vo.InvoiceID](l.InvoiceID), InvoiceNo: l.InvoiceNo, AccountID: OptID[vo.GLAccountID](l.AccountID),
+			InvoiceID: OptID[vo.InvoiceID](l.InvoiceID), Credit: l.Credit, InvoiceNo: l.InvoiceNo, AccountID: OptID[vo.GLAccountID](l.AccountID),
 			Description: l.Description, Amount: l.Amount, Wht: l.Wht, InvoiceKind: l.InvoiceKind, VatBase: l.VatBase, Vat: l.Vat,
 		})
 	}
@@ -156,7 +156,7 @@ func PaymentToModel(p *entities.Payment) models.PaymentModel {
 		CompanyID: uuid.UUID(s.CompanyID), DocumentNo: s.Posting.DocumentNo, DocDate: s.Date,
 		DocumentModel: docModel(uuid.UUID(s.ID), s.Description, s.Status, s.Posting, s.Cancellation),
 		Kind:          string(s.Kind), PartyModel: partyModel(s.Party),
-		TotalAmount: s.Totals.Amount, TotalWht: s.Totals.Wht, TotalPaid: s.Totals.Paid,
+		TotalAmount: s.Totals.Amount, TotalWht: s.Totals.Wht, TotalPaid: s.Totals.Paid, Excess: s.Excess,
 	}
 	if s.WhtCertificateNo != "" {
 		no := s.WhtCertificateNo
@@ -164,7 +164,7 @@ func PaymentToModel(p *entities.Payment) models.PaymentModel {
 	}
 	for i, l := range s.Lines {
 		m.Lines = append(m.Lines, models.PaymentLineModel{
-			PaymentID: m.ID, LineNo: i + 1, InvoiceID: OptUUID(l.InvoiceID), InvoiceNo: l.InvoiceNo, SupplierInvoiceNo: l.SupplierInvoiceNo,
+			PaymentID: m.ID, LineNo: i + 1, InvoiceID: OptUUID(l.InvoiceID), Credit: l.Credit, InvoiceNo: l.InvoiceNo, SupplierInvoiceNo: l.SupplierInvoiceNo,
 			AccountID: OptUUID(l.AccountID), Description: l.Description, Amount: l.Amount,
 			WhtTypeID: OptUUID(l.WhtTypeID), WhtRate: l.WhtRate, WhtBase: l.WhtBase, Wht: l.Wht,
 		})
@@ -179,7 +179,7 @@ func PaymentToEntity(m models.PaymentModel) *entities.Payment {
 	s := entities.PaymentState{
 		ID: vo.PaymentID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), Kind: vo.PaymentKind(m.Kind), Party: party(m.PartyModel),
 		Date: DateUTC(m.DocDate), Description: m.Description, Status: vo.DocStatus(m.Status),
-		Totals:  entities.PaymentTotals{Amount: m.TotalAmount, Wht: m.TotalWht, Paid: m.TotalPaid},
+		Totals: entities.PaymentTotals{Amount: m.TotalAmount, Wht: m.TotalWht, Paid: m.TotalPaid}, Excess: m.Excess,
 		Posting: posting(m.DocumentNo, m.DocumentModel), Cancellation: cancellation(m.DocumentModel),
 	}
 	if m.WhtCertificateNo != nil {
@@ -187,7 +187,7 @@ func PaymentToEntity(m models.PaymentModel) *entities.Payment {
 	}
 	for _, l := range m.Lines {
 		s.Lines = append(s.Lines, entities.PaymentLine{
-			InvoiceID: OptID[vo.InvoiceID](l.InvoiceID), InvoiceNo: l.InvoiceNo, SupplierInvoiceNo: l.SupplierInvoiceNo,
+			InvoiceID: OptID[vo.InvoiceID](l.InvoiceID), Credit: l.Credit, InvoiceNo: l.InvoiceNo, SupplierInvoiceNo: l.SupplierInvoiceNo,
 			AccountID: OptID[vo.GLAccountID](l.AccountID), Description: l.Description, Amount: l.Amount,
 			WhtTypeID: OptID[vo.WhtTypeID](l.WhtTypeID), WhtRate: l.WhtRate, WhtBase: l.WhtBase, Wht: l.Wht,
 		})

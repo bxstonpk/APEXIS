@@ -26,6 +26,8 @@ import { PickField } from '@/features/forms/PickField'
  * - รับชำระหนี้ลูกค้า: เลือกใบวางบิลเพื่อเลือกใบแจ้งหนี้ให้อัตโนมัติ (?customer_id=&billing_note_id= จากหน้าใบวางบิล),
  *   ใบแจ้งหนี้แสดงชนิด (ขายสินค้า / ใบแจ้งหนี้ / มัดจำ) และภาษียังไม่ถึงกำหนด (รับเงินครั้งนี้ = ใบเสร็จรับเงิน / ใบกำกับภาษี)
  *   — การรับเงินทั้งหมดยืนยันที่การเงิน (แอปขายออกเอกสารอย่างเดียว)
+ * - เครดิตของคู่ค้า (kind = credit ในรายการค้าง): ชำระหนี้ = หักกลบ (ยอดติดลบ) + รับ / จ่ายเกินยอดเป็นเครดิตใหม่;
+ *   ชนิดคืนเงิน (รับเงินคืนจากผู้ขาย / จ่ายคืนเงินลูกค้า) = แสดงเฉพาะเครดิต ยอดเป็นบวก
  */
 
 export type MoneyDocMode = 'receipt' | 'payment'
@@ -45,6 +47,8 @@ export type MoneyDocApi = {
   contractors?: { parties: string; open: string }
   /** จ่ายเงิน: งวดเงินเดือนที่อนุมัติแล้วรอจ่าย (GET /payments/open-payrolls) — มี = แสดงชนิด "จ่ายเงินเดือน" (จ่ายทั้งงวดในใบเดียว) */
   payrolls?: string
+  /** คืนเงิน: รับเงินคืนจากผู้ขาย (receipt) / จ่ายคืนเงินลูกค้า (payment) — คู่ค้าอีกฝั่ง + เครดิตคงเหลือ */
+  refund?: { parties: string; open: string }
 }
 
 /** คำขอเงินสดย่อยที่รอการเงินจ่าย (ตั้งวงเงิน / เพิ่มวงเงิน / เบิกชดเชย) */
@@ -96,16 +100,21 @@ export function MoneyDocForm({
   const partyKind = mode === 'receipt' ? 'customer' : 'supplier'
   const kinds = Object.fromEntries(
     Object.entries(mode === 'receipt' ? t.kinds.receipt : t.kinds.payment).filter(
-      ([k]) => (k !== 'petty_cash' || !!api.pettyCash) && (k !== 'contractor' || !!api.contractors) && (k !== 'payroll' || !!api.payrolls),
+      ([k]) => (k !== 'petty_cash' || !!api.pettyCash) && (k !== 'contractor' || !!api.contractors) && (k !== 'payroll' || !!api.payrolls) &&
+        ((k !== 'supplier_refund' && k !== 'customer_refund') || !!api.refund),
     ),
   )
 
   const [kind, setKind] = useState<string>(partyKind)
   const isContractor = kind === 'contractor' && !!api.contractors
-  const partyLabel = isContractor ? t.fields.contractor : mode === 'receipt' ? t.fields.customer : t.fields.supplier
-  const partyKey = isContractor ? 'contractor' : partyKind
-  const partySource = isContractor ? api.contractors!.parties : api.parties
-  const openSource = isContractor ? api.contractors!.open : api.open
+  const isRefund = (kind === 'supplier_refund' || kind === 'customer_refund') && !!api.refund
+  const refundKey = mode === 'receipt' ? 'supplier' : 'customer'
+  const partyKey = isContractor ? 'contractor' : isRefund ? refundKey : partyKind
+  const partyLabel = isContractor ? t.fields.contractor : partyKey === 'customer' ? t.fields.customer : t.fields.supplier
+  const partySource = isContractor ? api.contractors!.parties : isRefund ? api.refund!.parties : api.parties
+  const openSource = isContractor ? api.contractors!.open : isRefund ? api.refund!.open : api.open
+  /** ชำระหนี้คู่ค้าที่หักกลบเครดิต / รับ-จ่ายเกินยอดได้ */
+  const canOffset = kind === partyKind
   const [head, setHead] = useState({ date: today(), description: '' })
   const [party, setParty] = useState<Ref | null>(initialParty)
   const [payee, setPayee] = useState({ name: '', tax_id: '', branch_no: '', address: '', tax_type: '' })
@@ -114,6 +123,7 @@ export function MoneyDocForm({
   const [invoices, setInvoices] = useState<OpenInvoice[] | null>(null)
   const [loadingInvoices, setLoadingInvoices] = useState(false)
   const [selected, setSelected] = useState<Record<string, Selected>>({})
+  const [excess, setExcess] = useState('')
   const [others, setOthers] = useState<OtherLine[]>([otherLine()])
   const [methods, setMethods] = useState<MethodLine[]>([methodLine()])
   const [whtTypes, setWhtTypes] = useState<WhtType[]>([])
@@ -121,7 +131,7 @@ export function MoneyDocForm({
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const isParty = kind === partyKind || isContractor
+  const isParty = kind === partyKind || isContractor || isRefund
   const isPetty = kind === 'petty_cash'
   const [requests, setRequests] = useState<PettyCashRequest[] | null>(null)
   const [requestId, setRequestId] = useState('')
@@ -138,6 +148,7 @@ export function MoneyDocForm({
     setPartyFor(partyKey)
     setParty(null)
     setSelected({})
+    setExcess('')
   }
 
   useEffect(() => {
@@ -208,7 +219,7 @@ export function MoneyDocForm({
   const rateOf = (id: string) => toUnits(whtTypes.find((w) => w.id === id)?.rate ?? '0')
 
   // ---------- ยอดรวม ----------
-  const lineTotals = isPetty
+  const lineTotals: { amount: bigint; wht: bigint; credit?: boolean }[] = isPetty
     ? request
       ? [{ amount: toUnits(request.amount), wht: 0n }]
       : []
@@ -222,19 +233,25 @@ export function MoneyDocForm({
         .map((inv) => {
           const s = selected[inv.id]!
           const amount = toUnits(s.amount)
+          // เครดิตหักกลบ = ลดยอด (ชนิดคืนเงิน = ยอดที่คืน เป็นบวก)
+          if (inv.kind === 'credit') return { amount: isRefund ? amount : -amount, wht: 0n, credit: !isRefund }
           const wht =
             mode === 'receipt' ? toUnits(s.wht) : s.whtType ? previewWht(amount, rateOf(s.whtType), { net: toUnits(inv.net), gross: toUnits(inv.gross) }) : 0n
-          return { amount, wht }
+          return { amount, wht, credit: false }
         })
     : others.map((l) => {
         const amount = toUnits(l.amount)
         return { amount, wht: mode === 'payment' && l.whtType ? previewWht(amount, rateOf(l.whtType)) : 0n }
       })
-  const amount = lineTotals.reduce((a, l) => a + l.amount, 0n)
+  const credits = -lineTotals.reduce((a, l) => (l.credit ? a + l.amount : a), 0n)
+  const excessUnits = canOffset ? toUnits(excess) : 0n
+  const amount = lineTotals.reduce((a, l) => (l.credit ? a : a + l.amount), 0n)
   const wht = lineTotals.reduce((a, l) => a + l.wht, 0n)
-  const net = amount - wht
+  const net = amount - credits + excessUnits - wht
   const paid = methodsTotal(methods)
-  const balanced = net > 0n && net === paid
+  // หักกลบพอดี (ยอดเงินจริง 0) = ไม่มีช่องทาง
+  const offsetOnly = net === 0n && credits > 0n
+  const balanced = offsetOnly || (net > 0n && net === paid)
 
   const setSel = (id: string, patch: Partial<Selected>) =>
     setSelected((s) => ({ ...s, [id]: { on: false, amount: '', wht: '', whtType: '', ...s[id], ...patch } }))
@@ -260,8 +277,10 @@ export function MoneyDocForm({
         if (!s?.on) continue
         const n = normalizeAmount(s.amount)
         if (!n || toUnits(n) <= 0n) e[`inv-${inv.id}`] = t.errors.amountRequired
-        else if (toUnits(n) > toUnits(inv.outstanding)) e[`inv-${inv.id}`] = t.errors.overOutstanding
+        else if (toUnits(n) > toUnits(inv.outstanding)) e[`inv-${inv.id}`] = inv.kind === 'credit' ? t.errors.overCredit : t.errors.overOutstanding
       }
+      if (canOffset && excess.trim() && (!normalizeAmount(excess) || toUnits(excess) < 0n)) e.excess = t.errors.excessInvalid
+      if (canOffset && credits > amount) e.lines = t.errors.creditsOverTotal
     } else {
       for (const l of others) {
         if (!l.account) e[`acc-${l.key}`] = t.errors.accountRequired
@@ -270,7 +289,7 @@ export function MoneyDocForm({
       }
     }
     if (lineTotals.length === 0) e.lines = t.errors.noLines
-    Object.assign(e, validateMethods(methods))
+    if (!offsetOnly) Object.assign(e, validateMethods(methods))
     if (!e.lines && !balanced) e.methods = t.errors.methodsMismatch
     setErrors(e)
     return Object.keys(e).length === 0
@@ -285,7 +304,7 @@ export function MoneyDocForm({
       kind,
       date: head.date,
       description: head.description.trim(),
-      methods: methodsBody(methods),
+      methods: offsetOnly ? [] : methodsBody(methods),
     }
     if (isPetty) {
       body.petty_cash_request_id = request!.id
@@ -294,10 +313,12 @@ export function MoneyDocForm({
     } else if (isParty) {
       body[`${partyKey}_id`] = party!.id
       if (note) body.billing_note_id = note
+      if (canOffset && excessUnits > 0n) body.excess = normalizeAmount(excess)
       body.lines = (invoices ?? [])
         .filter((inv) => selected[inv.id]?.on)
         .map((inv) => {
           const s = selected[inv.id]!
+          if (inv.kind === 'credit') return { invoice_id: inv.id, credit: true, amount: normalizeAmount(s.amount) }
           return mode === 'receipt'
             ? { invoice_id: inv.id, amount: normalizeAmount(s.amount), wht: normalizeAmount(s.wht) || '0' }
             : { invoice_id: inv.id, amount: normalizeAmount(s.amount), wht_type_id: s.whtType || null }
@@ -470,7 +491,7 @@ export function MoneyDocForm({
           {isParty ? (
             !party || loadingInvoices || !invoices?.length ? (
               <p className="px-4 py-10 text-center text-sm text-ink-muted" aria-live="polite">
-                {!party ? t.invoices.pickParty : loadingInvoices ? t.invoices.loading : t.invoices.none}
+                {!party ? t.invoices.pickParty : loadingInvoices ? t.invoices.loading : isRefund ? t.invoices.noCredits : t.invoices.none}
               </p>
             ) : (
               <table className="w-full min-w-[46rem] border-collapse text-sm">
@@ -506,6 +527,8 @@ export function MoneyDocForm({
                   {invoices.map((inv) => {
                     const s = selected[inv.id]
                     const undue = toUnits(inv.vat_undue ?? '0') > 0n && !inv.tax_invoice
+                    const isCredit = inv.kind === 'credit'
+                    const sign = isCredit && !isRefund ? -1n : 1n
                     return (
                       <tr key={inv.id} className={cx('border-b border-line align-top last:border-b-0', s?.on && 'bg-primary-soft/30')}>
                         <td className="px-3 py-2">
@@ -522,7 +545,11 @@ export function MoneyDocForm({
                           {inv.partner_ref && <span className="block text-[12px] text-ink-muted">{inv.partner_ref}</span>}
                           {(inv.kind || undue || inv.tax_invoice) && (
                             <span className="mt-1 flex flex-wrap gap-1">
-                              {inv.kind && <Badge tone={inv.kind === 'service_invoice' || inv.kind === 'service' ? 'info' : 'neutral'}>{tr.kindBadge[inv.kind] ?? inv.kind}</Badge>}
+                              {inv.kind && (
+                                <Badge tone={isCredit ? 'success' : inv.kind === 'service_invoice' || inv.kind === 'service' ? 'info' : 'neutral'}>
+                                  {tr.kindBadge[inv.kind] ?? inv.kind}
+                                </Badge>
+                              )}
                               {undue && (
                                 <Badge tone="warning">
                                   {format(tr.vatUndue, { vat: formatAmount(inv.vat_undue) })}
@@ -534,7 +561,7 @@ export function MoneyDocForm({
                           )}
                         </td>
                         <td className="px-2 py-2 whitespace-nowrap">{formatDate(inv.due_date)}</td>
-                        <td className="px-2 py-2 text-right tabular-nums">{formatAmount(inv.outstanding)}</td>
+                        <td className={cx('px-2 py-2 text-right tabular-nums', sign < 0n && 'text-success')}>{formatAmount(sign * toUnits(inv.outstanding))}</td>
                         <td className="px-2 py-2">
                           <TextField
                             label={`${t.invoices.pay} ${inv.document_no}`}
@@ -548,7 +575,7 @@ export function MoneyDocForm({
                           />
                         </td>
                         <td className="px-2 py-2">
-                          {mode === 'receipt' ? (
+                          {isCredit ? null : mode === 'receipt' ? (
                             <TextField
                               label={`${t.fields.wht} ${inv.document_no}`}
                               hideLabel
@@ -689,15 +716,35 @@ export function MoneyDocForm({
           <dl className="flex flex-col gap-2 text-sm">
             {(
               [
-                [t.totals.amount, amount],
-                [t.totals.wht, -wht],
+                [t.totals.amount, amount, true],
+                [t.totals.credits, -credits, credits > 0n],
+                [t.totals.wht, -wht, true],
               ] as const
-            ).map(([label, v]) => (
+            )
+              .filter(([, , show]) => show)
+              .map(([label, v]) => (
               <div key={label} className="flex justify-between gap-4">
                 <dt className="text-ink-muted">{label}</dt>
                 <dd className="tabular-nums">{formatAmount(v)}</dd>
               </div>
             ))}
+            {canOffset && (
+              <div className="flex items-start justify-between gap-4">
+                <dt className="pt-2 text-ink-muted">{mode === 'receipt' ? t.fields.excessReceipt : t.fields.excessPayment}</dt>
+                <dd>
+                  <TextField
+                    label={mode === 'receipt' ? t.fields.excessReceipt : t.fields.excessPayment}
+                    hideLabel
+                    inputMode="decimal"
+                    value={excess}
+                    error={errors.excess}
+                    disabled={!party}
+                    className="w-32 [&_input]:text-right [&_input]:tabular-nums"
+                    onChange={(e) => setExcess(e.target.value)}
+                  />
+                </dd>
+              </div>
+            )}
             <div className="flex justify-between gap-4 border-t border-line pt-2 font-semibold">
               <dt>{t.totals.net}</dt>
               <dd className="tabular-nums">{formatAmount(net)}</dd>

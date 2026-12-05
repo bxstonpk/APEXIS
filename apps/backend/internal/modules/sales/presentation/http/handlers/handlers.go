@@ -52,7 +52,7 @@ var errorMapper = func() *httpx.ErrorMapper {
 			domain.ErrInvalidVatRate, domain.ErrInvalidAmount, domain.ErrInvalidLine, thaiaddress.ErrInvalidAddress,
 			domain.ErrInvalidCreditKind, domain.ErrReasonRequired},
 		notFound: {domain.ErrCustomerNotFound, domain.ErrQuotationNotFound, domain.ErrOrderNotFound, domain.ErrBillingNoteNotFound,
-			domain.ErrInvoiceNotFound, domain.ErrItemNotFound, domain.ErrCreditNoteNotFound},
+			domain.ErrInvoiceNotFound, domain.ErrItemNotFound, domain.ErrCreditNoteNotFound, domain.ErrCreditNotFound},
 		conflict: {domain.ErrCodeExists, domain.ErrTaxIDExists, domain.ErrInUse, domain.ErrDocumentNoUsed, domain.ErrQuotationUsed},
 		rejected: {domain.ErrCompanyInactive, domain.ErrCustomerInactive, domain.ErrItemInactive, domain.ErrVatNotApplicable,
 			domain.ErrNotDraft, domain.ErrQuotationState, domain.ErrQuotationExpired, domain.ErrOrderNotApproved, domain.ErrOrderNotOpen,
@@ -62,7 +62,7 @@ var errorMapper = func() *httpx.ErrorMapper {
 			domain.ErrOverCredit, domain.ErrOverReturn, domain.ErrCreditPrice, domain.ErrCreditBeforeInvoice, domain.ErrInvoiceHasCredits, domain.ErrCostUnknown,
 			domain.ErrServiceInvoiceGoodsLine, domain.ErrNotServiceInvoice, domain.ErrTaxInvoiceIssued, domain.ErrNoUndueVat, domain.ErrDepositNotUsable,
 			domain.ErrDepositOverApplied, domain.ErrDepositApplied, domain.ErrDepositExceedsSale, domain.ErrDepositNotPaid, domain.ErrDocumentNotAvailable,
-			domain.ErrBillingInvoice, domain.ErrBillingNoteCancelled},
+			domain.ErrBillingInvoice, domain.ErrBillingNoteCancelled, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed},
 	} {
 		for _, e := range errs {
 			rules = append(rules, httpx.ErrorRule{Err: e, Status: status})
@@ -75,7 +75,7 @@ var errorMapper = func() *httpx.ErrorMapper {
 		domain.ErrInvoiceNotPayable, domain.ErrSettingsMissing, domain.ErrAccountInvalid,
 		domain.ErrOverCredit, domain.ErrOverReturn, domain.ErrCreditPrice, domain.ErrCostUnknown,
 		domain.ErrServiceInvoiceGoodsLine, domain.ErrDepositNotUsable, domain.ErrDepositOverApplied, domain.ErrDepositNotPaid,
-		domain.ErrDocumentNotAvailable, domain.ErrBillingInvoice)
+		domain.ErrDocumentNotAvailable, domain.ErrBillingInvoice, domain.ErrCreditNotFound, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed)
 }()
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, status int, fn func(a dto.Actor) (any, error)) {

@@ -177,14 +177,89 @@ func TestCreditNotes(t *testing.T) {
 		t.Fatalf("output VAT after cancel = %v", r)
 	}
 
-	// ---------- ใบลดหนี้เกินยอดค้าง: รับชำระที่เหลือ 1,498 แล้วลดหนี้อีกไม่ได้ ----------
+	// ---------- ใบลดหนี้เกินยอดค้าง: รับชำระที่เหลือ 1,498 แล้วลดหนี้อีก = เครดิตของลูกค้า ----------
 	cash := a.expect(a.do("POST", base+"/cash-accounts", owner, obj{"code": "CASH", "name": "เงินสด", "type": "cash", "gl_account_id": acc["1101"]}), 201, "cash").id()
 	rj := a.expect(a.do("POST", base+"/journals", owner, obj{"code": "CRJ", "name": "สมุดรายวันรับ"}), 201, "receipt journal").id()
-	a.expect(a.do("PUT", base+"/finance-settings", owner, obj{"receipt_journal_id": rj}), 200, "finance settings")
+	pj := a.expect(a.do("POST", base+"/journals", owner, obj{"code": "CPJ", "name": "สมุดรายวันจ่าย"}), 201, "payment journal").id()
+	a.expect(a.do("PUT", base+"/finance-settings", owner, obj{"receipt_journal_id": rj, "payment_journal_id": pj}), 200, "finance settings")
 	a.expect(a.do("POST", base+"/receipts", owner, obj{"kind": "customer", "customer_id": cust, "date": "2026-03-20",
 		"lines": []obj{{"invoice_id": ivID, "amount": "1498"}}, "methods": []obj{{"cash_account_id": cash, "amount": "1498"}}}), 201, "receipt")
-	credit(obj{"kind": "allowance", "reason": "x", "date": "2026-03-21", "lines": []obj{{"invoice_line_no": 1, "amount": "10"}}}, 422, "credit above outstanding")
-	if d := invoice(); d["received_amount"] != "1498" || d["credited_amount"] != "107" || d["outstanding"] != "0" {
+	cn3 := credit(obj{"kind": "allowance", "reason": "x", "date": "2026-03-21", "lines": []obj{{"invoice_line_no": 1, "amount": "10"}}}, 201, "credit above outstanding")
+	if d := invoice(); d["received_amount"] != "1498" || d["outstanding"] != "0" {
 		t.Fatalf("invoice after receipt = %v", d)
+	}
+	credits := func(path string) []obj {
+		t.Helper()
+		return objs(a.expect(a.do("GET", base+path+cust, owner, nil), 200, path).body["data"])
+	}
+	cr := credits("/payments/customer-credits?customer_id=")
+	if len(cr) != 1 || cr[0]["document_no"] != cn3["document_no"] || cr[0]["outstanding"] != "10.7" || cr[0]["kind"] != "credit" {
+		t.Fatalf("customer credits = %v", cr)
+	}
+	if r := book("ar-aging&end_date=2026-03-31"); r["totals"].(obj)["total"] != "-10.7" {
+		t.Fatalf("AR aging with credit = %v", r["totals"])
+	}
+	if r := book("ar-aging&end_date=2026-03-20"); len(objs(r["rows"])) != 0 {
+		t.Fatalf("AR aging before the credit = %v", r["rows"])
+	}
+
+	// ใบแจ้งหนี้ใหม่ 1,070: รับเงินหักกลบเครดิต 10.7 + รับเกิน 50 -> รับจริง 1,109.3, เกิดเครดิตใหม่ 50
+	so2 := a.expect(a.do("POST", base+"/sales-orders", owner, obj{"customer_id": cust, "date": "2026-03-22",
+		"lines": []obj{{"item_id": svc, "quantity": "1", "unit_price": "1000"}}}), 201, "order 2").id()
+	a.expect(a.do("PATCH", base+"/sales-orders/"+so2, owner, obj{"status": "approved"}), 200, "approve 2")
+	iv2 := a.expect(a.do("POST", base+"/sales-invoices", owner, obj{"order_id": so2, "date": "2026-03-22",
+		"lines": []obj{{"order_line_no": 1, "quantity": "1"}}}), 201, "invoice 2").id()
+	open := credits("/receipts/open-invoices?customer_id=")
+	if len(open) != 2 || open[1]["kind"] != "credit" {
+		t.Fatalf("open invoices with credit = %v", open)
+	}
+	receipt := func(lines []obj, excess, paid string, status int, what string) obj {
+		t.Helper()
+		r := a.expect(a.do("POST", base+"/receipts", owner, obj{"kind": "customer", "customer_id": cust, "date": "2026-03-23", "lines": lines,
+			"excess": excess, "methods": []obj{{"cash_account_id": cash, "amount": paid}}}), status, what)
+		if status != 201 {
+			return nil
+		}
+		return r.data()
+	}
+	crID := cr[0]["id"].(string)
+	receipt([]obj{{"invoice_id": iv2, "amount": "1070"}, {"invoice_id": crID, "credit": true, "amount": "20"}}, "0", "1050", 422, "credit above remaining")
+	receipt([]obj{{"invoice_id": iv2, "amount": "1070"}, {"invoice_id": crID, "credit": true, "amount": "10.7"}}, "50", "1100", 400, "methods mismatch")
+	rc := receipt([]obj{{"invoice_id": iv2, "amount": "1070"}, {"invoice_id": crID, "credit": true, "amount": "10.7"}}, "50", "1109.3", 201, "offset + excess")
+	if rc["amount"] != "1109.3" || rc["excess"] != "50" || objs(rc["lines"])[1]["credit"] != true {
+		t.Fatalf("receipt with credit = %v", rc)
+	}
+	if e := entryLines(rc["entry_id"].(string)); e["1101"] != "1109.3/0" || e["1130"] != "0/1109.3" {
+		t.Fatalf("receipt entry = %v", e)
+	}
+	cr = credits("/payments/customer-credits?customer_id=")
+	if len(cr) != 1 || cr[0]["document_no"] != rc["document_no"] || cr[0]["outstanding"] != "50" {
+		t.Fatalf("credits after offset = %v", cr)
+	}
+	a.expect(a.do("PATCH", base+"/sales-credit-notes/"+cn3["id"].(string), owner, obj{"status": "cancelled"}), 422, "cancel a used credit")
+
+	// จ่ายคืนลูกค้า 50: Dr ลูกหนี้ / Cr เงินสด
+	refund := a.expect(a.do("POST", base+"/payments", owner, obj{"kind": "customer_refund", "customer_id": cust, "date": "2026-03-25",
+		"lines": []obj{{"invoice_id": cr[0]["id"], "credit": true, "amount": "50"}}, "methods": []obj{{"cash_account_id": cash, "amount": "50"}}}), 201, "refund").data()
+	if e := entryLines(refund["entry_id"].(string)); e["1130"] != "50/0" || e["1101"] != "0/50" {
+		t.Fatalf("refund entry = %v", e)
+	}
+	if cr = credits("/payments/customer-credits?customer_id="); len(cr) != 0 {
+		t.Fatalf("credits after refund = %v", cr)
+	}
+	if r := book("ar-aging&end_date=2026-03-31"); len(objs(r["rows"])) != 0 {
+		t.Fatalf("AR aging after refund = %v", r["rows"])
+	}
+	a.expect(a.do("PATCH", base+"/receipts/"+rc["id"].(string), owner, obj{"status": "cancelled"}), 422, "cancel a receipt whose excess was refunded")
+
+	// ยกเลิกย้อนลำดับ: จ่ายคืน -> รับเงิน -> ใบลดหนี้
+	a.expect(a.do("PATCH", base+"/payments/"+refund["id"].(string), owner, obj{"status": "cancelled"}), 200, "cancel refund")
+	a.expect(a.do("PATCH", base+"/receipts/"+rc["id"].(string), owner, obj{"status": "cancelled"}), 200, "cancel receipt")
+	if cr = credits("/payments/customer-credits?customer_id="); len(cr) != 1 || cr[0]["outstanding"] != "10.7" {
+		t.Fatalf("credits after cancelling the receipt = %v", cr)
+	}
+	a.expect(a.do("PATCH", base+"/sales-credit-notes/"+cn3["id"].(string), owner, obj{"status": "cancelled"}), 200, "cancel credit note")
+	if cr = credits("/payments/customer-credits?customer_id="); len(cr) != 0 {
+		t.Fatalf("credits after cancelling the credit note = %v", cr)
 	}
 }

@@ -260,6 +260,7 @@ type InvoiceRow struct {
 	TotalGross        decimal.Decimal
 	ReceivedAmount    decimal.Decimal
 	CreditedAmount    decimal.Decimal
+	CreditSettled     decimal.Decimal // ส่วนของใบลดหนี้ที่ตัดยอดใบนี้ (ส่วนเกินยอดค้างเป็นเครดิตของลูกค้า)
 	DepositBase       decimal.Decimal
 	DepositVat        decimal.Decimal
 	VatDeferred       decimal.Decimal
@@ -271,13 +272,13 @@ type InvoiceRow struct {
 	DepositAppliedVat decimal.Decimal
 }
 
-// summary: received_amount ในตารางรวมรับเงิน + ใบลดหนี้ + มัดจำที่หัก — แยกยอดรับชำระ = received - credited - มัดจำ
+// summary: received_amount ในตารางรวมรับเงิน + ใบลดหนี้ที่ตัดยอด + มัดจำที่หัก — แยกยอดรับชำระ = received - ใบลดหนี้ที่ตัดยอด - มัดจำ
 func (r InvoiceRow) summary() dto.InvoiceSummary {
 	depGross := r.DepositBase.Add(r.DepositVat)
 	out := dto.InvoiceSummary{
 		PostedSummary: r.PostedRow.summary(), Kind: r.Kind, DueDate: dateUTC(r.DueDate),
 		Totals:   dto.Totals{Net: r.TotalNet, Vat: r.TotalVat, Gross: r.TotalGross},
-		Received: r.ReceivedAmount.Sub(r.CreditedAmount).Sub(depGross), Credited: r.CreditedAmount, DepositGross: depGross,
+		Received: r.ReceivedAmount.Sub(r.CreditSettled).Sub(depGross), Credited: r.CreditedAmount, DepositGross: depGross,
 		Outstanding: r.TotalGross.Sub(r.ReceivedAmount), VatStatus: "output", VatRecognized: decimal.Zero, VatUndue: decimal.Zero,
 	}
 	if r.Kind == string(vo.KindServiceInvoice) {
@@ -302,9 +303,12 @@ func (r InvoiceRow) summary() dto.InvoiceSummary {
 	return out
 }
 
-// invoiceExtra: ยอดใบลดหนี้ (ยังไม่ยกเลิก) เป็น subquery ต่อแถว (index: sales_credit_notes.invoice_id)
+// invoiceExtra: ยอดใบลดหนี้ (ยังไม่ยกเลิก) + ส่วนที่ตัดยอดใบนี้ เป็น subquery ต่อแถว
+// (index: sales_credit_notes.invoice_id, sales_invoice_settlements.invoice_id)
 const invoiceExtra = `d.kind, d.due_date, d.total_net, d.total_vat, d.total_gross, d.received_amount,
 	(SELECT COALESCE(SUM(n.total_gross), 0) FROM sales_credit_notes AS n WHERE n.invoice_id = d.id AND n.status = 'posted') AS credited_amount,
+	(SELECT COALESCE(SUM(st.amount), 0) FROM sales_invoice_settlements AS st JOIN sales_credit_notes AS n ON n.id = st.document_id
+	  WHERE st.invoice_id = d.id AND st.status = 'posted') AS credit_settled,
 	d.deposit_base, d.deposit_vat, d.vat_deferred, d.vat_recognized, d.vat_credited, d.tax_invoice_no, d.tax_invoice_date,
 	d.deposit_applied, d.deposit_applied_vat`
 

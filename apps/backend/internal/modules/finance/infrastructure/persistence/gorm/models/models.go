@@ -103,9 +103,11 @@ type ReceiptModel struct {
 	DocumentNo string    `gorm:"size:30;not null;uniqueIndex:uq_fin_receipts_no,priority:2"`
 	DocDate    time.Time `gorm:"type:date;not null;index:idx_fin_receipts_date,priority:2"`
 	DocumentModel
-	Kind string `gorm:"size:20;not null;check:chk_fin_receipts_kind,kind IN ('customer','other')"`
+	Kind string `gorm:"size:20;not null;check:chk_fin_receipts_kind,kind IN ('customer','other','supplier_refund')"`
 	PartyModel
-	TotalAmount   decimal.Decimal      `gorm:"type:numeric(24,6);not null;check:chk_fin_receipts_amount,total_amount > 0"`
+	// total_amount = ตัดหนี้สุทธิ (ใบแจ้งหนี้ - เครดิตที่หักกลบ + รับเกิน) — 0 ได้เมื่อหักกลบพอดี
+	TotalAmount   decimal.Decimal      `gorm:"type:numeric(24,6);not null;check:chk_fin_receipts_amount,total_amount >= 0"`
+	Excess        decimal.Decimal      `gorm:"type:numeric(24,6);not null;default:0;check:chk_fin_receipts_excess,excess >= 0"`
 	TotalWht      decimal.Decimal      `gorm:"type:numeric(24,6);not null;check:chk_fin_receipts_wht,total_wht >= 0 AND total_wht <= total_amount"`
 	TotalReceived decimal.Decimal      `gorm:"type:numeric(24,6);not null;check:chk_fin_receipts_received,total_received = total_amount - total_wht"`
 	Lines         []ReceiptLineModel   `gorm:"foreignKey:ReceiptID;constraint:OnDelete:CASCADE"`
@@ -119,6 +121,7 @@ type ReceiptLineModel struct {
 	ReceiptID   uuid.UUID       `gorm:"type:uuid;primaryKey"`
 	LineNo      int             `gorm:"primaryKey"`
 	InvoiceID   *uuid.UUID      `gorm:"type:uuid;index;check:chk_fin_receipt_lines_target,(invoice_id IS NULL) <> (account_id IS NULL)"`
+	Credit      bool            `gorm:"not null;default:false"` // invoice_id = เครดิตของคู่ค้า (หักกลบ / รับเงินคืน)
 	InvoiceNo   string          `gorm:"size:30;not null;default:''"`
 	AccountID   *uuid.UUID      `gorm:"type:uuid"`
 	Description string          `gorm:"size:500;not null;default:''"`
@@ -144,9 +147,11 @@ type PaymentModel struct {
 	DocumentNo string    `gorm:"size:30;not null;uniqueIndex:uq_fin_payments_no,priority:2"`
 	DocDate    time.Time `gorm:"type:date;not null;index:idx_fin_payments_date,priority:2"`
 	DocumentModel
-	Kind string `gorm:"size:20;not null;check:chk_fin_payments_kind,kind IN ('supplier','other','petty_cash','contractor','payroll')"`
+	Kind string `gorm:"size:20;not null;check:chk_fin_payments_kind,kind IN ('supplier','other','petty_cash','contractor','payroll','customer_refund')"`
 	PartyModel
-	TotalAmount decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_fin_payments_amount,total_amount > 0"`
+	// total_amount = ตัดหนี้สุทธิ (ใบแจ้งหนี้ - เครดิตที่หักกลบ + จ่ายเกิน) — 0 ได้เมื่อหักกลบพอดี
+	TotalAmount decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_fin_payments_amount,total_amount >= 0"`
+	Excess      decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:chk_fin_payments_excess,excess >= 0"`
 	TotalWht    decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_fin_payments_wht,total_wht >= 0 AND total_wht <= total_amount"`
 	TotalPaid   decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_fin_payments_paid,total_paid = total_amount - total_wht"`
 	// WhtCertificateNo: เลขที่หนังสือรับรองการหักภาษี ณ ที่จ่าย (50 ทวิ) — NULL = ไม่มีภาษีหัก (unique ต่อบริษัท, NULL ซ้ำได้)
@@ -161,6 +166,7 @@ type PaymentLineModel struct {
 	PaymentID         uuid.UUID       `gorm:"type:uuid;primaryKey"`
 	LineNo            int             `gorm:"primaryKey"`
 	InvoiceID         *uuid.UUID      `gorm:"type:uuid;index;check:chk_fin_payment_lines_target,(invoice_id IS NULL) <> (account_id IS NULL)"`
+	Credit            bool            `gorm:"not null;default:false"` // invoice_id = เครดิตของคู่ค้า (หักกลบ / จ่ายคืน)
 	InvoiceNo         string          `gorm:"size:30;not null;default:''"`
 	SupplierInvoiceNo string          `gorm:"size:50;not null;default:''"`
 	AccountID         *uuid.UUID      `gorm:"type:uuid"`
@@ -241,10 +247,19 @@ func AutoMigrate(db *gorm.DB) error {
 			return err
 		}
 	}
-	// CHECK ชนิดใบจ่ายเพิ่ม 'petty_cash' / 'contractor' / 'payroll' — AutoMigrate ไม่แก้ constraint ที่มีชื่อเดิมอยู่แล้ว จึงลบให้สร้างใหม่
-	if m := db.Migrator(); m.HasTable(&PaymentModel{}) && m.HasConstraint(&PaymentModel{}, "chk_fin_payments_kind") {
-		if err := m.DropConstraint(&PaymentModel{}, "chk_fin_payments_kind"); err != nil {
-			return err
+	// CHECK ที่เปลี่ยนเงื่อนไข (ชนิดเอกสารใหม่ / ยอดสุทธิ 0 ได้เมื่อหักกลบเครดิต) — AutoMigrate ไม่แก้ constraint ที่มีชื่อเดิมอยู่แล้ว จึงลบให้สร้างใหม่
+	m := db.Migrator()
+	for _, c := range []struct {
+		model any
+		name  string
+	}{
+		{&PaymentModel{}, "chk_fin_payments_kind"}, {&PaymentModel{}, "chk_fin_payments_amount"},
+		{&ReceiptModel{}, "chk_fin_receipts_kind"}, {&ReceiptModel{}, "chk_fin_receipts_amount"},
+	} {
+		if m.HasTable(c.model) && m.HasConstraint(c.model, c.name) {
+			if err := m.DropConstraint(c.model, c.name); err != nil {
+				return err
+			}
 		}
 	}
 	return db.AutoMigrate(

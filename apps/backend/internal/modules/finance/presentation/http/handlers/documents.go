@@ -224,13 +224,17 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler, authenticate func(http.Handl
 	handle("DELETE "+base+"/withholding-tax-types/{whtTypeID}", h.DeleteWhtType)
 
 	kinds := func(ks ...string) []string { return ks }
-	handle("GET "+base+"/receipts", listDocs(h, kinds("customer", "other"), uc.Receipts.List, responses.FromSummary))
+	handle("GET "+base+"/receipts", listDocs(h, kinds("customer", "supplier_refund", "other"), uc.Receipts.List, responses.FromSummary))
 	handle("POST "+base+"/receipts", createDoc[requests.Receipt](h, uc.Receipts.Create, responses.FromReceipt))
 	handle("GET "+base+"/receipts/open-invoices", openInvoices(h, "customer_id", uc.Receipts.OpenInvoices))
+	// เครดิตของผู้ขายที่ยังเหลือ (หน้ารับเงินชนิด supplier_refund)
+	handle("GET "+base+"/receipts/supplier-credits", openInvoices(h, "supplier_id", func(ctx context.Context, a dto.Actor, id uuid.UUID, _ *uuid.UUID) ([]dto.OpenInvoice, error) {
+		return uc.Receipts.SupplierCredits(ctx, a, id)
+	}))
 	handle("GET "+base+"/receipts/{receiptID}", getDoc(h, "receiptID", uc.Receipts.Get, responses.FromReceipt))
 	handle("PATCH "+base+"/receipts/{receiptID}", cancelDoc(h, "receiptID", uc.Receipts.Cancel, responses.FromReceipt))
 
-	handle("GET "+base+"/payments", listDocs(h, kinds("supplier", "other", "petty_cash", "contractor", "payroll"), uc.Payments.List, responses.FromPaymentSummary))
+	handle("GET "+base+"/payments", listDocs(h, kinds("supplier", "customer_refund", "other", "petty_cash", "contractor", "payroll"), uc.Payments.List, responses.FromPaymentSummary))
 	handle("POST "+base+"/payments", createDoc[requests.Payment](h, uc.Payments.Create, responses.FromPayment))
 	handle("GET "+base+"/payments/open-invoices", openInvoices(h, "supplier_id", func(ctx context.Context, a dto.Actor, id uuid.UUID, _ *uuid.UUID) ([]dto.OpenInvoice, error) {
 		return uc.Payments.OpenInvoices(ctx, a, id)
@@ -253,6 +257,10 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler, authenticate func(http.Handl
 			return one(responses.FromPettyCashRequests(rows), err)
 		})
 	})
+	// เครดิตของลูกค้าที่ยังเหลือ (หน้าจ่ายเงินชนิด customer_refund)
+	handle("GET "+base+"/payments/customer-credits", openInvoices(h, "customer_id", func(ctx context.Context, a dto.Actor, id uuid.UUID, _ *uuid.UUID) ([]dto.OpenInvoice, error) {
+		return uc.Payments.CustomerCredits(ctx, a, id)
+	}))
 	handle("GET "+base+"/payments/wht-types", h.listWhtTypes(true))
 	handle("GET "+base+"/payments/{paymentID}", getDoc(h, "paymentID", uc.Payments.Get, responses.FromPayment))
 	handle("PATCH "+base+"/payments/{paymentID}", cancelDoc(h, "paymentID", uc.Payments.Cancel, responses.FromPayment))

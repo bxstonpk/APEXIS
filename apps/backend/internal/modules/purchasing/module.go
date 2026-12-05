@@ -74,6 +74,7 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, invent
 		Invoices:    gormrepo.NewInvoiceRepository(db),
 		Reports:     gormrepo.NewReportRepository(db),
 		Settlements: gormrepo.NewSettlementRepository(db),
+		Credits:     gormrepo.NewCreditRepository(db),
 		CreditNotes: gormrepo.NewCreditNoteRepository(db),
 		TaxInvoices: gormrepo.NewTaxInvoiceRepository(db),
 		Documents:   gormrepo.NewPurchaseDocumentRepository(db),
@@ -111,9 +112,13 @@ func (m *Module) SettlePayables(ctx context.Context, companyID, supplierID uuid.
 	in := make([]dto.SettlementLine, len(lines))
 	for i, l := range lines {
 		in[i] = dto.SettlementLine{InvoiceID: vo.InvoiceID(l.InvoiceID), Amount: l.Amount}
+		if l.Credit {
+			id := vo.CreditID(l.InvoiceID)
+			in[i].CreditID = &id
+		}
 	}
 	res, err := m.UseCases.Settlements.Settle(ctx, vo.CompanyID(companyID), vo.SupplierID(supplierID),
-		dto.SettlementDoc{ID: doc.DocumentID, No: doc.DocumentNo, Date: doc.Date}, in)
+		dto.SettlementDoc{ID: doc.DocumentID, No: doc.DocumentNo, Date: doc.Date, Excess: doc.Excess}, in)
 	if err != nil {
 		return integration.SettlementResult{}, reject(err)
 	}
@@ -125,6 +130,9 @@ func (m *Module) SettlePayables(ctx context.Context, companyID, supplierID uuid.
 	}
 	for i, x := range res.Invoices {
 		out.Invoices[i] = integration.SettledInvoice{InvoiceID: uuid.UUID(x.ID), DocumentNo: x.DocumentNo, PartnerRef: x.SupplierInvoiceNo, Net: x.Net, Gross: x.Gross}
+		if x.Credit {
+			out.Invoices[i].Kind = "credit"
+		}
 	}
 	return out, nil
 }
@@ -145,6 +153,15 @@ func (m *Module) OpenPayables(ctx context.Context, companyID, supplierID uuid.UU
 		id, _ := uuid.Parse(r.ID)
 		out[i] = integration.OpenInvoice{ID: id, DocumentNo: r.DocumentNo, PartnerRef: r.SupplierInvoiceNo, Date: r.Date, DueDate: r.DueDate,
 			Net: r.Net, Gross: r.Gross, Outstanding: r.Outstanding, Kind: r.Kind} // goods = ซื้อสินค้า, service = ซื้อบริการ
+	}
+	// เครดิตของผู้ขายที่ยังเหลือ (Kind credit) — หักกลบในใบจ่าย / รับเงินคืนที่ finance
+	credits, err := m.UseCases.Settlements.Credits(ctx, vo.CompanyID(companyID), vo.SupplierID(supplierID))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range credits {
+		out = append(out, integration.OpenInvoice{ID: uuid.UUID(c.ID), DocumentNo: c.DocumentNo, PartnerRef: c.Source, Date: c.Date, DueDate: c.Date,
+			Net: c.Amount, Gross: c.Amount, Outstanding: c.Remaining, Kind: "credit"})
 	}
 	return out, nil
 }

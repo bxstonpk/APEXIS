@@ -12,6 +12,7 @@ var (
 	ErrInvalidText     = errors.New("text is too long")
 	ErrInvalidStatus   = errors.New("invalid status")
 	ErrInvalidDate     = errors.New("invalid date")
+	ErrInvalidAmount   = errors.New("invalid amount")
 	ErrInvalidTaxID    = errors.New("tax id must be 13 digits")
 	ErrInvalidBranchNo = errors.New("branch number must be 5 digits")
 	ErrDuplicateBranch = errors.New("duplicate supplier branch number") // detailed
@@ -66,27 +67,31 @@ var (
 	ErrJournalInvalid    = errors.New("journal not found or inactive")
 	ErrWarehouseRequired = errors.New("warehouse_id is required to receive stock items")
 	ErrInvoicePaid       = errors.New("invoice has payments (cancel the payments first)")
-	ErrOverPayment       = errors.New("amount exceeds the invoice outstanding balance")          // detailed
-	ErrInvoiceNotPayable = errors.New("invoice is not a posted invoice of this supplier")        // detailed
-	ErrInactiveRef       = errors.New("withholding tax type or cash / bank account is inactive") // detailed
-	ErrBranchNotFound    = errors.New("supplier branch not found")                               // detailed
+	ErrOverPayment       = errors.New("amount exceeds the invoice outstanding balance")               // detailed
+	ErrInvoiceNotPayable = errors.New("invoice is not a posted invoice of this supplier")             // detailed
+	ErrCreditNotFound    = errors.New("supplier credit not found")                                    // detailed
+	ErrCreditNotUsable   = errors.New("credit is not an open credit of this supplier")                // detailed
+	ErrOverCreditUse     = errors.New("amount exceeds the remaining credit")                          // detailed
+	ErrCreditUsed        = errors.New("credit has been used; cancel the documents that use it first") // detailed
+	ErrInactiveRef       = errors.New("withholding tax type or cash / bank account is inactive")      // detailed
+	ErrBranchNotFound    = errors.New("supplier branch not found")                                    // detailed
 	// ใบลดหนี้ผู้ขาย
 	ErrInvoiceNotCreditable = errors.New("invoice is not a posted supplier invoice")
 	ErrCreditBeforeInvoice  = errors.New("credit note date must be on or after the invoice posting date")
 	ErrOverCredit           = errors.New("credit exceeds what is left on the invoice") // detailed
 	ErrInvoiceHasCredits    = errors.New("invoice has credit notes (cancel the credit notes first)")
 	// ภาษีซื้อยังไม่ถึงกำหนด (ซื้อบริการ — รอใบกำกับภาษีจากผู้ขาย)
-	ErrNoUndueInputVat        = errors.New("supplier invoice has no input VAT waiting for a tax invoice")
-	ErrOverRecognition        = errors.New("tax invoice VAT exceeds the input VAT waiting for a tax invoice") // detailed
-	ErrInvoiceHasTaxInvoices  = errors.New("invoice has recorded tax invoices (cancel them first)")
+	ErrNoUndueInputVat       = errors.New("supplier invoice has no input VAT waiting for a tax invoice")
+	ErrOverRecognition       = errors.New("tax invoice VAT exceeds the input VAT waiting for a tax invoice") // detailed
+	ErrInvoiceHasTaxInvoices = errors.New("invoice has recorded tax invoices (cancel them first)")
 	// แยกสายเอกสาร: ใบสั่งซื้อ / ซื้อสินค้ารับเฉพาะสินค้า, ใบสั่งจ้าง / ซื้อบริการรับเฉพาะบริการ
 	ErrGoodsDocumentServiceLine = errors.New("goods document service line") // detailed
 	ErrServiceDocumentGoodsLine = errors.New("service document goods line") // detailed
 	ErrReturnOnServiceInvoice   = errors.New("service invoices can only be credited as an allowance")
 	ErrNoTaxInvoiceToRecord     = errors.New("only service invoices record received tax invoices")
-	ErrCreditExceedsUndueVat  = errors.New("credit note VAT exceeds the input VAT still waiting for a tax invoice") // detailed
-	ErrTaxInvoiceNotFound     = errors.New("supplier tax invoice not found")
-	ErrTaxInvoiceNoExists     = errors.New("supplier tax invoice number already recorded for this supplier")
+	ErrCreditExceedsUndueVat    = errors.New("credit note VAT exceeds the input VAT still waiting for a tax invoice") // detailed
+	ErrTaxInvoiceNotFound       = errors.New("supplier tax invoice not found")
+	ErrTaxInvoiceNoExists       = errors.New("supplier tax invoice number already recorded for this supplier")
 )
 
 // ภาษีซื้อของใบกำกับที่ได้รับไม่ถูกต้อง (400)
@@ -98,7 +103,7 @@ var ErrForbidden = errors.New("permission denied")
 var all = []error{
 	ErrInvalidID, ErrInvalidCode, ErrInvalidName, ErrInvalidText, ErrInvalidStatus, ErrInvalidDate, ErrInvalidTaxID,
 	ErrInvalidDocType, ErrInvalidBranchNo, ErrDuplicateBranch, ErrInvalidTerm, ErrInvalidVatRate, ErrInvalidLine, ErrInvalidTaxType,
-	ErrInvoicePaid, ErrOverPayment, ErrInvoiceNotPayable, ErrInactiveRef,
+	ErrInvoicePaid, ErrOverPayment, ErrInvoiceNotPayable, ErrCreditNotFound, ErrCreditNotUsable, ErrOverCreditUse, ErrCreditUsed, ErrInvalidAmount, ErrInactiveRef,
 	ErrSupplierNotFound, ErrOrderNotFound, ErrReceiptNotFound, ErrInvoiceNotFound, ErrItemNotFound,
 	ErrCodeExists, ErrInUse, ErrInvoiceNoExists, ErrDocumentNoUsed, ErrTaxIDExists,
 	ErrCompanyInactive, ErrSupplierInactive, ErrItemInactive, ErrVatNotApplicable, ErrOrderNotDraft, ErrOrderNotApproved,

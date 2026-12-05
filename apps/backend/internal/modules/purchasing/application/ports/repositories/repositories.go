@@ -116,6 +116,21 @@ type SettlementRepository interface {
 	Cancel(ctx context.Context, companyID vo.CompanyID, documentID uuid.UUID) error
 }
 
+// CreditRepository: เครดิตของผู้ขาย + การใช้เครดิตในเอกสารของ finance (หักกลบ / จ่ายคืน)
+type CreditRepository interface {
+	Create(ctx context.Context, c *entities.Credit) error
+	// LockByIDs / LockBySource: FOR UPDATE เรียง id (กัน deadlock) — LockByIDs ไม่พบบางรายการ = ErrCreditNotFound
+	LockByIDs(ctx context.Context, companyID vo.CompanyID, ids []vo.CreditID) ([]*entities.Credit, error)
+	LockBySource(ctx context.Context, companyID vo.CompanyID, sourceID uuid.UUID) ([]*entities.Credit, error)
+	SaveState(ctx context.Context, credits []*entities.Credit) error
+	CreateUses(ctx context.Context, companyID vo.CompanyID, doc dto.SettlementDoc, uses []dto.CreditUse) error
+	// LockUses: การใช้ที่ยังมีผลของเอกสาร (FOR UPDATE)
+	LockUses(ctx context.Context, companyID vo.CompanyID, documentID uuid.UUID) ([]dto.CreditUse, error)
+	CancelUses(ctx context.Context, companyID vo.CompanyID, documentID uuid.UUID) error
+	// Open: เครดิตที่ยังเหลือของผู้ขาย (supplierID nil = ทุกราย) เรียงตามวันที่
+	Open(ctx context.Context, companyID vo.CompanyID, supplierID *vo.SupplierID) ([]dto.OpenCredit, error)
+}
+
 type ReportRepository interface {
 	Outstanding(ctx context.Context, companyID vo.CompanyID, f dto.OutstandingFilter) (listing.Result[dto.OutstandingRow], error)
 	// Aging: ใบแจ้งหนี้ที่ลงบัญชีถึงวันที่ asOf (ยังไม่ยกเลิก) ตามอายุนับจากวันครบกำหนด — แบ่งหน้าใน DB

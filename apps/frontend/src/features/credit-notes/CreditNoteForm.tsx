@@ -110,7 +110,6 @@ export function CreditNoteForm({
       }
     }
     if (!Object.keys(errs).length && lines.length === 0) errs.lines = f.nothingToDo
-    if (!errs.lines && preview.gross > toUnits(invoice.outstanding)) errs.lines = format(f.overOutstanding, { amount: formatAmount(invoice.outstanding) })
     setErrors(errs)
     if (Object.keys(errs).length) return focusFirstInvalid(formRef.current)
     const body: Record<string, unknown> = {
@@ -332,6 +331,12 @@ export function CreditNoteForm({
           <dd className="border-t border-line pt-1 text-right font-semibold tabular-nums">{formatAmount(preview.gross)}</dd>
           <dt className="text-[12px] text-ink-muted">{f.outstanding}</dt>
           <dd className="text-right text-[12px] text-ink-muted tabular-nums">{formatAmount(invoice.outstanding)}</dd>
+          {preview.gross > toUnits(invoice.outstanding) && (
+            <>
+              <dt className="text-[12px] text-ink-muted">{f.toCredit}</dt>
+              <dd className="text-right text-[12px] text-ink-muted tabular-nums">{formatAmount(preview.gross - (toUnits(invoice.outstanding) > 0n ? toUnits(invoice.outstanding) : 0n))}</dd>
+            </>
+          )}
         </dl>
       </section>
 

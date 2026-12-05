@@ -4,7 +4,7 @@ import { Ban, Printer } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
-import { Alert, Button, ButtonLink } from '@/components'
+import { Alert, Badge, Button, ButtonLink } from '@/components'
 import { format, texts } from '@/config'
 import { formatAmount, toUnits } from '@/features/accounting/money'
 import { FormBar } from '@/features/forms/FormParts'
@@ -114,6 +114,9 @@ export function MoneyDocView({
   const kinds = mode === 'receipt' ? t.kinds.receipt : t.kinds.payment
   const p = doc.party
   const isPayment = mode === 'payment'
+  // เครดิตในใบชำระหนี้ = หักกลบ (แสดงติดลบ); ใบคืนเงิน = ยอดที่คืน
+  const offsets = doc.kind === 'customer' || doc.kind === 'supplier'
+  const excess = !!doc.excess && toUnits(doc.excess) > 0n
   return (
     <div className="flex flex-col gap-6">
       {doc.status === 'cancelled' && <Alert>{t.cancelledNotice}</Alert>}
@@ -152,6 +155,11 @@ export function MoneyDocView({
                     <span className="font-mono text-[13px]">
                       {l.invoice.code}
                       {l.invoice.name && <span className="ml-2 font-sans text-ink-muted">{l.invoice.name}</span>}
+                      {l.credit && (
+                        <span className="ml-2 font-sans">
+                          <Badge tone="success">{t.receipts.kindBadge.credit}</Badge>
+                        </span>
+                      )}
                     </span>
                   ) : (
                     l.description || '–'
@@ -162,10 +170,17 @@ export function MoneyDocView({
                     </span>
                   )}
                 </td>
-                <td className={num}>{formatAmount(l.amount)}</td>
+                <td className={num}>{formatAmount(l.credit && offsets ? `-${l.amount}` : l.amount)}</td>
                 <td className={num}>{formatAmount(l.wht, { dashZero: true })}</td>
               </tr>
             ))}
+            {excess && (
+              <tr className="border-b border-line">
+                <td className="px-3 py-2.5">{isPayment ? t.fields.excessPayment : t.fields.excessReceipt}</td>
+                <td className={num}>{formatAmount(doc.excess!)}</td>
+                <td className={num}>–</td>
+              </tr>
+            )}
           </tbody>
           <tfoot>
             <tr className="bg-subtle font-semibold">

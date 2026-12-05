@@ -226,9 +226,9 @@ func NewPayables(p PayablesAccess) *Settlements {
 func (s *Settlements) Settle(ctx context.Context, companyID vo.CompanyID, partyID uuid.UUID, doc ports.SettlementDoc, lines []ports.Settlement) (ports.SettlementResult, error) {
 	in := make([]integration.Settlement, len(lines))
 	for i, l := range lines {
-		in[i] = integration.Settlement{InvoiceID: uuid.UUID(l.InvoiceID), Amount: l.Amount}
+		in[i] = integration.Settlement{InvoiceID: uuid.UUID(l.InvoiceID), Credit: l.Credit, Amount: l.Amount}
 	}
-	res, err := s.settle(ctx, uuid.UUID(companyID), partyID, integration.SettlementDoc{DocumentID: doc.ID, DocumentNo: doc.No, Date: doc.Date}, in)
+	res, err := s.settle(ctx, uuid.UUID(companyID), partyID, integration.SettlementDoc{DocumentID: doc.ID, DocumentNo: doc.No, Date: doc.Date, Excess: doc.Excess}, in)
 	if err != nil {
 		return ports.SettlementResult{}, err
 	}

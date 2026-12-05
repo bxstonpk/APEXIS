@@ -66,14 +66,18 @@ type Ledger interface {
 // ---------- ลูกหนี้ / เจ้าหนี้ (sales / purchasing) ----------
 
 // SettlementDoc คือเอกสารของ finance ที่ตัดยอดใบแจ้งหนี้
+// SettlementDoc: Excess = รับ / จ่ายเกินยอด (module ปลายทางเก็บเป็นเครดิตของคู่ค้า)
 type SettlementDoc struct {
-	ID   uuid.UUID
-	No   string
-	Date time.Time
+	ID     uuid.UUID
+	No     string
+	Date   time.Time
+	Excess vo.Money
 }
 
+// Settlement: Credit = InvoiceID คือ id เครดิตของคู่ค้าที่ใช้ (หักกลบ / คืนเงิน)
 type Settlement struct {
 	InvoiceID vo.InvoiceID
+	Credit    bool
 	Amount    vo.Money
 }
 

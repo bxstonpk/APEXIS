@@ -2,11 +2,11 @@ package usecases
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"apexis/backend/internal/modules/purchasing/application/dto"
 	"apexis/backend/internal/modules/purchasing/application/ports"
@@ -28,6 +28,7 @@ type CreditNoteUseCases struct {
 	notes       repositories.CreditNoteRepository
 	invoices    repositories.InvoiceRepository
 	settlements repositories.SettlementRepository
+	credits     repositories.CreditRepository
 }
 
 func (uc *CreditNoteUseCases) Get(ctx context.Context, in dto.ByID[vo.CreditNoteID]) (dto.CreditNote, error) {
@@ -253,14 +254,12 @@ func (uc *CreditNoteUseCases) Create(ctx context.Context, in dto.Create[dto.Cred
 			cn.SetEntry(entryID, entryNo)
 		}
 
-		// ตัดยอดค้างของใบแจ้งหนี้ (ลดหนี้ได้ไม่เกินยอดค้าง)
-		if err := inv.Pay(is.SupplierID, s.Totals.Gross); err != nil {
-			if errors.Is(err, domain.ErrOverPayment) {
-				return fmt.Errorf("%w: credit %s exceeds the invoice outstanding balance %s (cancel payments first)",
-					domain.ErrOverCredit, s.Totals.Gross, inv.Outstanding())
-			}
+		// ตัดยอดค้างของใบแจ้งหนี้เท่าที่ค้าง — ส่วนที่เกิน (จ่ายครบแล้ว) เป็นเครดิตของผู้ขาย (รับเงินคืน / หักกลบที่ finance)
+		settle := decimal.Min(s.Totals.Gross, decimal.Max(inv.Outstanding(), decimal.Zero))
+		if err := inv.Pay(is.SupplierID, settle); err != nil {
 			return err
 		}
+		excess := s.Totals.Gross.Sub(settle)
 		if err := uc.invoices.SavePaid(ctx, []*entities.Invoice{inv}); err != nil {
 			return err
 		}
@@ -273,8 +272,21 @@ func (uc *CreditNoteUseCases) Create(ctx context.Context, in dto.Create[dto.Cred
 		if err := uc.notes.Create(ctx, cn); err != nil {
 			return err
 		}
+		if excess.IsPositive() {
+			cr, err := entities.NewCredit(entities.CreditState{CompanyID: in.CompanyID, SupplierID: is.SupplierID, Source: entities.CreditFromCreditNote,
+				SourceID: uuid.UUID(id), SourceNo: no, Date: s.Date, Amount: excess})
+			if err != nil {
+				return err
+			}
+			if err := uc.credits.Create(ctx, cr); err != nil {
+				return err
+			}
+		}
+		if !settle.IsPositive() {
+			return nil
+		}
 		return uc.settlements.Create(ctx, in.CompanyID, dto.SettlementDoc{ID: uuid.UUID(id), No: no, Date: s.Date},
-			[]dto.SettlementLine{{InvoiceID: inv.ID(), Amount: s.Totals.Gross}})
+			[]dto.SettlementLine{{InvoiceID: inv.ID(), Amount: settle}})
 	})
 	if err != nil {
 		return dto.CreditNote{}, err
@@ -297,10 +309,14 @@ func (uc *CreditNoteUseCases) Cancel(ctx context.Context, in dto.ByID[vo.CreditN
 			return err
 		}
 		docID := uuid.UUID(s.ID)
+		if err := unsettleCredits(ctx, uc.credits, in.CompanyID, docID); err != nil {
+			return err
+		}
 		settled, err := uc.settlements.LockDocument(ctx, in.CompanyID, docID)
 		if err != nil {
 			return err
 		}
+		vatUndone := false
 		if len(settled) > 0 {
 			ids := make([]vo.InvoiceID, len(settled))
 			amounts := make(map[vo.InvoiceID]vo.Money, len(settled))
@@ -319,6 +335,7 @@ func (uc *CreditNoteUseCases) Cancel(ctx context.Context, in dto.ByID[vo.CreditN
 					if err := uc.invoices.SaveVat(ctx, inv); err != nil {
 						return err
 					}
+					vatUndone = true
 				}
 			}
 			if err := uc.invoices.SavePaid(ctx, invoices); err != nil {
@@ -326,6 +343,19 @@ func (uc *CreditNoteUseCases) Cancel(ctx context.Context, in dto.ByID[vo.CreditN
 			}
 			if err := uc.settlements.Cancel(ctx, in.CompanyID, docID); err != nil {
 				return err
+			}
+		}
+		// ใบลดหนี้ที่ทั้งใบเป็นเครดิต (ใบแจ้งหนี้จ่ายครบแล้ว) ไม่มีประวัติตัดยอด — คืนภาษีซื้อยังไม่ถึงกำหนดที่ลดไว้แยก
+		if s.VatKind == entities.VatKindUndue && !vatUndone {
+			invs, err := uc.invoices.LockForSettlement(ctx, in.CompanyID, []vo.InvoiceID{s.InvoiceID})
+			if err != nil {
+				return err
+			}
+			for _, inv := range invs {
+				inv.UncreditUndue(s.Totals.Net, s.Totals.Vat)
+				if err := uc.invoices.SaveVat(ctx, inv); err != nil {
+					return err
+				}
 			}
 		}
 		if s.StockDocumentID != nil {

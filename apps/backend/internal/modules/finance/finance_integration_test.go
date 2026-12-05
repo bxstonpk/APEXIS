@@ -345,6 +345,63 @@ func TestPayments(t *testing.T) {
 	if r := a.expect(a.do("GET", base+"/payments?cash_account_id="+cash, owner, nil), 200, "payments by cash account"); r.total() != 2 {
 		t.Fatalf("payments using cash = %d", r.total())
 	}
+
+	// ---------- เครดิตของผู้ขาย: ลดหนี้ใบที่จ่ายครบแล้ว -> หักกลบตอนจ่าย + จ่ายเกิน -> รับเงินคืนจากผู้ขาย ----------
+	a.expect(a.do("POST", base+"/payments", owner, withSupplier(payment([]obj{{"invoice_id": invB, "amount": "5350"}}, method(bank, "5350")))), 201, "pay B")
+	scn := a.expect(a.do("POST", base+"/supplier-credit-notes", owner, obj{"invoice_id": invB, "supplier_credit_note_no": "SCN-1", "date": "2026-03-20",
+		"kind": "allowance", "reason": "ส่วนลด", "lines": []obj{{"invoice_line_no": 1, "amount": "100"}}}), 201, "credit note on a paid invoice").data()
+	supplierCredits := func() []obj {
+		t.Helper()
+		return objs(a.expect(a.do("GET", base+"/receipts/supplier-credits?supplier_id="+sup, owner, nil), 200, "supplier credits").body["data"])
+	}
+	sc := supplierCredits()
+	if len(sc) != 1 || sc[0]["outstanding"] != "107" || sc[0]["kind"] != "credit" || sc[0]["document_no"] != scn["document_no"] {
+		t.Fatalf("supplier credits = %v", sc)
+	}
+	if aging("2026-03-31") != "-107" {
+		t.Fatalf("aging with supplier credit = %s", aging("2026-03-31"))
+	}
+	wo := a.expect(a.do("POST", base+"/work-orders", owner, obj{"supplier_id": sup, "date": "2026-03-21", "lines": []obj{{"item_id": svc, "quantity": "1", "unit_price": "1000"}}}), 201, "WO 2").id()
+	a.expect(a.do("PATCH", base+"/work-orders/"+wo, owner, obj{"status": "approved"}), 200, "approve WO 2")
+	a.expect(a.do("POST", base+"/service-acceptances", owner, obj{"order_id": wo, "date": "2026-03-21", "lines": []obj{{"order_line_no": 1, "quantity": "1"}}}), 201, "acceptance 2")
+	invC := a.expect(a.do("POST", base+"/supplier-service-invoices", owner, obj{"order_id": wo, "supplier_invoice_no": "C-1", "date": "2026-03-21",
+		"tax_invoice_no": "C-1", "lines": []obj{{"order_line_no": 1, "quantity": "1"}}}), 201, "invoice C").id()
+	if open := objs(a.expect(a.do("GET", base+"/payments/open-invoices?supplier_id="+sup, owner, nil), 200, "open with credit").body["data"]); len(open) != 2 || open[1]["kind"] != "credit" {
+		t.Fatalf("open invoices with credit = %v", open)
+	}
+	offset := withSupplier(payment([]obj{{"invoice_id": invC, "amount": "1070"}, {"invoice_id": sc[0]["id"], "credit": true, "amount": "107"}}, method(bank, "993")))
+	offset["date"], offset["excess"] = "2026-03-22", "30"
+	pc := a.expect(a.do("POST", base+"/payments", owner, offset), 201, "offset + overpay").data()
+	if pc["amount"] != "993" || pc["excess"] != "30" || objs(pc["lines"])[1]["credit"] != true {
+		t.Fatalf("payment with credit = %v", pc)
+	}
+	if sc = supplierCredits(); len(sc) != 1 || sc[0]["document_no"] != pc["document_no"] || sc[0]["outstanding"] != "30" {
+		t.Fatalf("credits after offset = %v", sc)
+	}
+	a.expect(a.do("PATCH", base+"/supplier-credit-notes/"+scn["id"].(string), owner, obj{"status": "cancelled"}), 422, "cancel a used supplier credit")
+
+	rj := a.expect(a.do("POST", base+"/journals", owner, obj{"code": "RJ", "name": "รับ"}), 201, "receipt journal").id()
+	a.expect(a.do("PUT", base+"/finance-settings", owner, obj{"payment_journal_id": jv["id"], "receipt_journal_id": rj, "wht_pnd3_account_id": wht3, "wht_pnd53_account_id": wht53}), 200, "receipt journal")
+	refund := obj{"kind": "supplier_refund", "supplier_id": sup, "date": "2026-03-25",
+		"lines": []obj{{"invoice_id": sc[0]["id"], "credit": true, "amount": "30"}}, "methods": []obj{method(bank, "30")}}
+	rf := a.expect(a.do("POST", base+"/receipts", owner, refund), 201, "supplier refund").data()
+	got = map[string]string{}
+	for _, l := range objs(a.expect(a.do("GET", base+"/journal-entries/"+rf["entry_id"].(string), owner, nil), 200, "refund entry").data()["lines"]) {
+		got[l["account"].(obj)["code"].(string)] = l["debit"].(string) + "/" + l["credit"].(string)
+	}
+	if got["1102"] != "30/0" || got["2100"] != "0/30" || len(got) != 2 {
+		t.Fatalf("supplier refund entry = %v", got)
+	}
+	if sc = supplierCredits(); len(sc) != 0 || aging("2026-03-31") != "0" {
+		t.Fatalf("after refund: credits %v aging %s", sc, aging("2026-03-31"))
+	}
+	a.expect(a.do("PATCH", base+"/payments/"+pc["id"].(string), owner, obj{"status": "cancelled"}), 422, "cancel a payment whose excess was refunded")
+	a.expect(a.do("PATCH", base+"/receipts/"+rf["id"].(string), owner, obj{"status": "cancelled"}), 200, "cancel refund")
+	a.expect(a.do("PATCH", base+"/payments/"+pc["id"].(string), owner, obj{"status": "cancelled"}), 200, "cancel offset payment")
+	a.expect(a.do("PATCH", base+"/supplier-credit-notes/"+scn["id"].(string), owner, obj{"status": "cancelled"}), 200, "cancel supplier credit note")
+	if sc = supplierCredits(); len(sc) != 0 || outstanding(invB) != "0" || outstanding(invC) != "1070" {
+		t.Fatalf("after cancelling: credits %v B=%s C=%s", sc, outstanding(invB), outstanding(invC))
+	}
 }
 
 // รับเงินอื่น, โอนเงินระหว่างบัญชี, ค่าตั้งที่ขาด, สิทธิ์เดิมของบทบาทถูกแปลงเป็นของการเงิน

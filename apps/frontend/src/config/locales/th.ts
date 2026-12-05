@@ -1084,8 +1084,8 @@ export const th = {
 
   finance: {
     kinds: {
-      receipt: { customer: 'รับชำระหนี้ลูกค้า', other: 'รับเงินอื่น' } as Record<string, string>,
-      payment: { supplier: 'จ่ายชำระหนี้ผู้ขาย', contractor: 'จ่ายค่าแรงผู้รับเหมา', payroll: 'จ่ายเงินเดือนพนักงาน', other: 'จ่ายเงินอื่น', petty_cash: 'ชดเชยเงินสดย่อย' } as Record<string, string>,
+      receipt: { customer: 'รับชำระหนี้ลูกค้า', supplier_refund: 'รับเงินคืนจากผู้ขาย', other: 'รับเงินอื่น' } as Record<string, string>,
+      payment: { supplier: 'จ่ายชำระหนี้ผู้ขาย', customer_refund: 'จ่ายคืนเงินลูกค้า', contractor: 'จ่ายค่าแรงผู้รับเหมา', payroll: 'จ่ายเงินเดือนพนักงาน', other: 'จ่ายเงินอื่น', petty_cash: 'ชดเชยเงินสดย่อย' } as Record<string, string>,
     },
     /** ชนิดคำขอเงินสดย่อยที่การเงินจ่าย */
     pettyCashKinds: { establish: 'ตั้งวงเงิน', increase: 'เพิ่มวงเงิน', replenish: 'เบิกชดเชย' } as Record<string, string>,
@@ -1128,6 +1128,8 @@ export const th = {
       pettyCashRequest: 'คำขอเงินสดย่อย',
       payroll: 'งวดเงินเดือน',
       pettyCashFund: 'วงเงินสดย่อย',
+      excessReceipt: 'รับเกินยอด',
+      excessPayment: 'จ่ายเกินยอด',
     },
     noWht: '— ไม่หัก —',
     sections: {
@@ -1150,6 +1152,7 @@ export const th = {
       pickParty: 'เลือกลูกค้า / ผู้ขายก่อน แล้วระบบจะแสดงใบแจ้งหนี้ที่ค้าง',
       loading: 'กำลังโหลดใบแจ้งหนี้...',
       none: 'ไม่มีใบแจ้งหนี้ค้างชำระ',
+      noCredits: 'ไม่มีเครดิตคงเหลือ',
       selectAll: 'เลือกทั้งหมด',
     },
     lines: {
@@ -1163,6 +1166,8 @@ export const th = {
     totals: {
       amount: 'ยอดรวม',
       wht: 'ภาษีหัก ณ ที่จ่าย',
+      credits: 'หักกลบเครดิต',
+      excess: 'เกินยอด',
       net: 'ยอดเงินจริง',
       methods: 'รวมช่องทาง',
       balanced: 'ยอดช่องทางตรงกับยอดเงินจริง',
@@ -1178,6 +1183,9 @@ export const th = {
       accountRequired: 'กรุณาเลือกบัญชี',
       amountRequired: 'กรุณากรอกจำนวนเงิน',
       overOutstanding: 'เกินยอดค้าง',
+      overCredit: 'เกินเครดิตคงเหลือ',
+      creditsOverTotal: 'ยอดหักกลบเครดิตเกินยอดที่ตัดใบแจ้งหนี้',
+      excessInvalid: 'จำนวนเงินไม่ถูกต้อง',
       methodsMismatch: 'ยอดช่องทางรับ / จ่ายต้องเท่ากับยอดเงินจริง',
       sameAccount: 'บัญชีต้นทางและปลายทางต้องต่างกัน',
     },
@@ -1196,7 +1204,7 @@ export const th = {
       newTitle: 'บันทึกรับเงิน',
       notFound: 'ไม่พบเอกสารรับเงิน',
       billingNote: 'ใบวางบิล',
-      kindBadge: { invoice: 'ขายสินค้า', service_invoice: 'ใบแจ้งหนี้', deposit: 'มัดจำ', goods: 'ซื้อสินค้า', service: 'ซื้อบริการ', wages: 'ค่าแรง' } as Record<string, string>,
+      kindBadge: { invoice: 'ขายสินค้า', service_invoice: 'ใบแจ้งหนี้', deposit: 'มัดจำ', goods: 'ซื้อสินค้า', service: 'ซื้อบริการ', wages: 'ค่าแรง', credit: 'เครดิต' } as Record<string, string>,
       vatUndue: 'ภาษียังไม่ถึงกำหนด {vat}',
       vatUndueHint: 'รับเงินครั้งนี้ออกใบเสร็จรับเงิน / ใบกำกับภาษี',
       taxInvoiceIssued: 'ออกใบกำกับภาษีแล้ว',
@@ -1487,12 +1495,13 @@ export const th = {
       overRemaining: 'เกินจำนวนที่คืนได้',
       overPrice: 'ต้องไม่เกินราคาในใบกำกับ',
       overValue: 'เกินมูลค่าที่ลดได้',
-      overOutstanding: 'ยอดลดหนี้รวมเกินยอดค้างของใบกำกับ ({amount})',
+      notPosted: 'ใบกำกับถูกยกเลิกแล้ว',
       nothingToDo: 'ใส่จำนวนคืนหรือจำนวนเงินที่ลดอย่างน้อย 1 บรรทัด',
       net: 'มูลค่าที่ลด (ก่อน VAT)',
       vat: 'ภาษีมูลค่าเพิ่ม {rate}%',
       gross: 'ยอดลดหนี้รวม',
       outstanding: 'ยอดค้างของใบกำกับ',
+      toCredit: 'เป็นเครดิตของคู่ค้า',
     },
     fields: {
       invoice: 'ใบกำกับภาษีเดิม',
@@ -3425,6 +3434,12 @@ export const th = {
     'delivered_quantity_is_already_invoiced_(cancel_the_invoice_first)': 'ของที่ส่งออกบิลแล้ว — ยกเลิกใบกำกับภาษีก่อน',
     'invoice_has_receipts_(cancel_the_receipts_first)': 'ใบกำกับภาษีมีการรับเงินแล้ว — ยกเลิกใบรับเงินที่แอปการเงินก่อน',
     amount_exceeds_the_invoice_outstanding_balance: 'ยอดเกินยอดค้างชำระของใบแจ้งหนี้',
+    customer_credit_not_found: 'ไม่พบเครดิตของลูกค้า',
+    supplier_credit_not_found: 'ไม่พบเครดิตของผู้ขาย',
+    credit_is_not_an_open_credit_of_this_customer: 'เครดิตไม่ใช่ของลูกค้ารายนี้หรือถูกยกเลิกแล้ว',
+    credit_is_not_an_open_credit_of_this_supplier: 'เครดิตไม่ใช่ของผู้ขายรายนี้หรือถูกยกเลิกแล้ว',
+    amount_exceeds_the_remaining_credit: 'ยอดเกินเครดิตคงเหลือ',
+    'credit_has_been_used;_cancel_the_documents_that_use_it_first': 'เครดิตถูกใช้แล้ว — ยกเลิกเอกสารที่ใช้เครดิตก่อน',
     invoice_is_not_a_posted_invoice_of_this_customer: 'ใบแจ้งหนี้ไม่ใช่ของลูกค้ารายนี้หรือถูกยกเลิกแล้ว',
     sales_settings_are_incomplete: 'ยังตั้งค่าการขายไม่ครบ (สมุดรายวัน / บัญชีลูกหนี้ / ภาษีขาย) — ไปที่ ขาย › ตั้งค่า',
     'account_cannot_be_used_for_posting_(not_found,_header_or_inactive)': 'บัญชีที่เลือกลงรายการไม่ได้',
