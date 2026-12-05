@@ -32,6 +32,7 @@ export default async function Page({ params }: { params: Promise<{ companyId: st
           contractors: can(ctx.permissions, 'hr.contractor:read')
             ? { parties: `/companies/${companyId}/hr-contractors`, open: `${financeApi.payments(companyId)}/open-pay-slips` }
             : undefined,
+          payrolls: `${financeApi.payments(companyId)}/open-payrolls`,
         }}
       />
     </FormPage>

@@ -42,6 +42,8 @@ export type MoneyDocApi = {
   pettyCash?: string
   /** จ่ายเงิน: ค่าแรงผู้รับเหมา (hr) — มี = แสดงชนิด "จ่ายค่าแรงผู้รับเหมา" (ผู้รับเหมา + ใบรายคนค้างจ่าย) */
   contractors?: { parties: string; open: string }
+  /** จ่ายเงิน: งวดเงินเดือนที่อนุมัติแล้วรอจ่าย (GET /payments/open-payrolls) — มี = แสดงชนิด "จ่ายเงินเดือน" (จ่ายทั้งงวดในใบเดียว) */
+  payrolls?: string
 }
 
 /** คำขอเงินสดย่อยที่รอการเงินจ่าย (ตั้งวงเงิน / เพิ่มวงเงิน / เบิกชดเชย) */
@@ -93,7 +95,7 @@ export function MoneyDocForm({
   const partyKind = mode === 'receipt' ? 'customer' : 'supplier'
   const kinds = Object.fromEntries(
     Object.entries(mode === 'receipt' ? t.kinds.receipt : t.kinds.payment).filter(
-      ([k]) => (k !== 'petty_cash' || !!api.pettyCash) && (k !== 'contractor' || !!api.contractors),
+      ([k]) => (k !== 'petty_cash' || !!api.pettyCash) && (k !== 'contractor' || !!api.contractors) && (k !== 'payroll' || !!api.payrolls),
     ),
   )
 
@@ -123,6 +125,11 @@ export function MoneyDocForm({
   const [requests, setRequests] = useState<PettyCashRequest[] | null>(null)
   const [requestId, setRequestId] = useState('')
   const request = requests?.find((r) => r.id === requestId) ?? null
+  const isPayroll = kind === 'payroll'
+  const [payrolls, setPayrolls] = useState<OpenInvoice[] | null>(null)
+  const [payrollId, setPayrollId] = useState('')
+  const payroll = payrolls?.find((r) => r.id === payrollId) ?? null
+  const isSingle = isPetty || isPayroll
 
   // เปลี่ยนชนิดระหว่างผู้ขาย / ผู้รับเหมา = ล้างคู่ค้าที่เลือก (คนละทะเบียน)
   const [partyFor, setPartyFor] = useState(partyKey)
@@ -136,6 +143,11 @@ export function MoneyDocForm({
     if (!isPetty || !api.pettyCash || requests) return
     apiRequest<PettyCashRequest[]>(api.pettyCash).then(setRequests, () => setRequests([]))
   }, [isPetty, api.pettyCash, requests])
+
+  useEffect(() => {
+    if (!isPayroll || !api.payrolls || payrolls) return
+    apiRequest<OpenInvoice[]>(api.payrolls).then(setPayrolls, () => setPayrolls([]))
+  }, [isPayroll, api.payrolls, payrolls])
 
   useEffect(() => {
     if (!api.whtTypes) return
@@ -199,6 +211,10 @@ export function MoneyDocForm({
     ? request
       ? [{ amount: toUnits(request.amount), wht: 0n }]
       : []
+    : isPayroll
+    ? payroll
+      ? [{ amount: toUnits(payroll.outstanding), wht: 0n }]
+      : []
     : isParty
     ? (invoices ?? [])
         .filter((inv) => selected[inv.id]?.on)
@@ -227,10 +243,11 @@ export function MoneyDocForm({
   function validate() {
     const e: Record<string, string> = {}
     if (!head.date) e.date = requiredMessage(t.fields.date)
-    if (isPetty) {
-      if (!request) e.request = t.errors.pettyCashRequired
+    if (isSingle) {
+      if (isPetty && !request) e.request = t.errors.pettyCashRequired
+      if (isPayroll && !payroll) e.request = t.errors.payrollRequired
       Object.assign(e, validateMethods(methods))
-      if (request && !balanced) e.methods = t.errors.methodsMismatch
+      if ((request || payroll) && !balanced) e.methods = t.errors.methodsMismatch
       setErrors(e)
       return Object.keys(e).length === 0
     }
@@ -271,6 +288,8 @@ export function MoneyDocForm({
     }
     if (isPetty) {
       body.petty_cash_request_id = request!.id
+    } else if (isPayroll) {
+      body.lines = [{ invoice_id: payroll!.id, amount: payroll!.outstanding }]
     } else if (isParty) {
       body[`${partyKey}_id`] = party!.id
       if (note) body.billing_note_id = note
@@ -331,7 +350,25 @@ export function MoneyDocForm({
         <TextField label={t.fields.description} value={head.description} maxLength={500} onChange={(e) => setHead((h) => ({ ...h, description: e.target.value }))} />
       </FormSection>
 
-      {isPetty ? (
+      {isPayroll ? (
+        <FormSection title={t.sections.payroll}>
+          <SelectField
+            label={t.fields.payroll}
+            required
+            value={payrollId}
+            error={errors.request}
+            className="sm:col-span-2"
+            options={[
+              { value: '', label: payrolls === null ? t.payrolls.loading : payrolls.length ? t.payrolls.pick : t.payrolls.none },
+              ...(payrolls ?? []).map((r) => ({
+                value: r.id,
+                label: `${r.document_no} · ${formatDate(r.date)}${r.partner_ref ? ` · ${r.partner_ref}` : ''} · ${formatAmount(r.outstanding)}`,
+              })),
+            ]}
+            onChange={(e) => setPayrollId(e.target.value)}
+          />
+        </FormSection>
+      ) : isPetty ? (
         <FormSection title={t.sections.pettyCash}>
           <SelectField
             label={t.fields.pettyCashRequest}
@@ -423,7 +460,7 @@ export function MoneyDocForm({
       </FormSection>
       )}
 
-      {!isPetty && (
+      {!isSingle && (
       <section aria-labelledby="doc-lines" className="flex min-w-0 flex-col gap-3">
         <h2 id="doc-lines" className="text-[15px] font-semibold">
           {isParty ? t.sections.invoices : t.sections.lines}
