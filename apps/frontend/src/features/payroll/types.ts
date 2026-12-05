@@ -43,6 +43,8 @@ export type Allowance = {
   health_insurance: string
   home_loan_interest: string
   other: string
+  /** ยอดยกมาก่อนเริ่มใช้ระบบ: ม.ค. ถึงเดือน month (0 = ไม่มี) */
+  opening: { month: number; income: string; tax: string; sso: string; pf: string }
 }
 
 export type LeaveType = { id: string; code: string; name: string; paid: boolean; quota: string; status: 'active' | 'inactive' }

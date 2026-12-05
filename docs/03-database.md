@@ -159,7 +159,7 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `hr_payroll_settings` | ค่าตั้งเงินเดือนต่อบริษัท (PK company_id) | CHECK sso_ceiling >= sso_floor |
 | `hr_employees` | พนักงาน | UNIQUE (company, code), (company, national_id); CHECK schedule / status / pf 0–15 / end >= start |
 | `hr_employee_salaries` | ประวัติเงินเดือน | UNIQUE (employee, effective_from); CHECK amount > 0; FK RESTRICT |
-| `hr_tax_allowances` | ค่าลดหย่อนต่อปี (PK employee, year) | CHECK จำนวนบุตร / บิดามารดา |
+| `hr_tax_allowances` | ค่าลดหย่อน + ยอดยกมา (`opening_month, opening_income, opening_tax, opening_sso, opening_pf`) ต่อปี (PK employee, year) | CHECK จำนวนบุตร / บิดามารดา, opening_month 0–11 |
 | `hr_leave_types`, `hr_leaves` | ประเภทลา / การลา | UNIQUE (company, code); CHECK to >= from, days > 0; FK ประเภท RESTRICT (ลบที่ถูกใช้ = 409) |
 | `hr_time_records` | ลงเวลา | UNIQUE (company, employee, work_date); CHECK late >= 0, OT 0–24 |
 | `hr_income_types` | ประเภทเงินได้ / เงินหัก | UNIQUE (company, code); FK จากบรรทัดของงวด RESTRICT |

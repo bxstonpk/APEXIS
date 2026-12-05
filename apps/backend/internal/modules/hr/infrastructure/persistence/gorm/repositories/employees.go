@@ -13,7 +13,6 @@ import (
 	ports "apexis/backend/internal/modules/hr/application/ports/repositories"
 	"apexis/backend/internal/modules/hr/domain/entities"
 	domain "apexis/backend/internal/modules/hr/domain/errors"
-	"apexis/backend/internal/modules/hr/domain/services"
 	vo "apexis/backend/internal/modules/hr/domain/value_objects"
 	gp "apexis/backend/internal/modules/hr/infrastructure/persistence/gorm"
 	"apexis/backend/internal/modules/hr/infrastructure/persistence/gorm/models"
@@ -316,7 +315,8 @@ func NewAllowanceRepository(db *gorm.DB) *AllowanceRepository { return &Allowanc
 
 func allowanceOf(m models.AllowanceModel) entities.TaxAllowance {
 	return entities.TaxAllowance{Year: m.Year, Spouse: m.Spouse, Children: m.Children, Parents: m.Parents, LifeInsurance: m.LifeInsurance,
-		HealthInsurance: m.HealthInsurance, HomeLoanInterest: m.HomeLoanInterest, Other: m.Other}
+		HealthInsurance: m.HealthInsurance, HomeLoanInterest: m.HomeLoanInterest, Other: m.Other,
+		Opening: entities.YTDOpening{Month: m.OpeningMonth, Income: m.OpeningIncome, Tax: m.OpeningTax, SSO: m.OpeningSSO, PF: m.OpeningPF}}
 }
 
 // Get: ยังไม่กรอก = ค่าลดหย่อนว่างของปี
@@ -325,7 +325,8 @@ func (r *AllowanceRepository) Get(ctx context.Context, companyID vo.CompanyID, e
 	err := database.Conn(ctx, r.db).Where("company_id = ? AND employee_id = ? AND year = ?", uuidOf(companyID), uuidOf(employeeID), year).Take(&m).Error
 	if database.IsNotFound(err) {
 		z := decimal.Zero
-		return entities.TaxAllowance{Year: year, LifeInsurance: z, HealthInsurance: z, HomeLoanInterest: z, Other: z}, nil
+		return entities.TaxAllowance{Year: year, LifeInsurance: z, HealthInsurance: z, HomeLoanInterest: z, Other: z,
+			Opening: entities.YTDOpening{Income: z, Tax: z, SSO: z, PF: z}}, nil
 	}
 	return allowanceOf(m), err
 }
@@ -333,24 +334,24 @@ func (r *AllowanceRepository) Get(ctx context.Context, companyID vo.CompanyID, e
 func (r *AllowanceRepository) Save(ctx context.Context, companyID vo.CompanyID, employeeID vo.EmployeeID, a entities.TaxAllowance) error {
 	m := models.AllowanceModel{EmployeeID: uuidOf(employeeID), Year: a.Year, CompanyID: uuidOf(companyID), Spouse: a.Spouse, Children: a.Children,
 		Parents: a.Parents, LifeInsurance: a.LifeInsurance, HealthInsurance: a.HealthInsurance, HomeLoanInterest: a.HomeLoanInterest, Other: a.Other,
+		OpeningMonth: a.Opening.Month, OpeningIncome: a.Opening.Income, OpeningTax: a.Opening.Tax, OpeningSSO: a.Opening.SSO, OpeningPF: a.Opening.PF,
 		UpdatedAt: time.Now().UTC()}
 	return database.Conn(ctx, r.db).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "employee_id"}, {Name: "year"}},
 		DoUpdates: clause.AssignmentColumns([]string{"spouse", "children", "parents", "life_insurance", "health_insurance", "home_loan_interest",
-			"other", "updated_at"}),
+			"other", "opening_month", "opening_income", "opening_tax", "opening_sso", "opening_pf", "updated_at"}),
 	}).Create(&m).Error
 }
 
-func (r *AllowanceRepository) ForEmployees(ctx context.Context, companyID vo.CompanyID, ids []vo.EmployeeID, year int) (map[vo.EmployeeID]services.Allowances, error) {
-	out := make(map[vo.EmployeeID]services.Allowances, len(ids))
+func (r *AllowanceRepository) ForEmployees(ctx context.Context, companyID vo.CompanyID, ids []vo.EmployeeID, year int) (map[vo.EmployeeID]entities.TaxAllowance, error) {
+	out := make(map[vo.EmployeeID]entities.TaxAllowance, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
 	var rows []models.AllowanceModel
 	err := database.Conn(ctx, r.db).Where("company_id = ? AND employee_id IN ? AND year = ?", uuidOf(companyID), uuids(ids), year).Find(&rows).Error
 	for _, m := range rows {
-		out[vo.EmployeeID(m.EmployeeID)] = services.Allowances{Spouse: m.Spouse, Children: m.Children, Parents: m.Parents,
-			LifeInsurance: m.LifeInsurance, HealthInsurance: m.HealthInsurance, HomeLoanInterest: m.HomeLoanInterest, Other: m.Other}
+		out[vo.EmployeeID(m.EmployeeID)] = allowanceOf(m)
 	}
 	return out, err
 }

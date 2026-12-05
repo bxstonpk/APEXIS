@@ -8,6 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domain "apexis/backend/internal/modules/hr/domain/errors"
+	"apexis/backend/internal/modules/hr/domain/services"
 	vo "apexis/backend/internal/modules/hr/domain/value_objects"
 )
 
@@ -155,6 +156,31 @@ type TaxAllowance struct {
 	HealthInsurance  vo.Money // ≤ 25,000 (รวมกับประกันชีวิตไม่เกิน 100,000)
 	HomeLoanInterest vo.Money // ≤ 100,000
 	Other            vo.Money // ค่าลดหย่อนอื่น (เช่น SSF / RMF / ประกันสุขภาพบิดามารดา) — ผู้ใช้กรอกยอดที่ใช้ได้แล้ว
+	Opening          YTDOpening
+}
+
+// YTDOpening คือยอดยกมาของปีภาษีก่อนเริ่มใช้ระบบ (เริ่มใช้กลางปี): ม.ค. ถึงเดือน Month (0 = ไม่มี)
+// — งวดของเดือนหลัง Month นับยอดนี้เป็นยอดสะสม; ภ.ง.ด.1ก / 50 ทวิ รวมยอดนี้
+type YTDOpening struct {
+	Month  int      // 1–11
+	Income vo.Money // เงินได้ที่คิดภาษี (รวมเงินได้ไม่ประจำ)
+	Tax    vo.Money
+	SSO    vo.Money
+	PF     vo.Money
+}
+
+// Allowances: ค่าลดหย่อนสำหรับคำนวณภาษี
+func (a TaxAllowance) Allowances() services.Allowances {
+	return services.Allowances{Spouse: a.Spouse, Children: a.Children, Parents: a.Parents, LifeInsurance: a.LifeInsurance,
+		HealthInsurance: a.HealthInsurance, HomeLoanInterest: a.HomeLoanInterest, Other: a.Other}
+}
+
+// AddTo: บวกยอดยกมาเข้ายอดสะสมของงวดที่อยู่หลังเดือนยกมา
+func (o YTDOpening) AddTo(y services.YTD, month int) services.YTD {
+	if o.Month == 0 || month <= o.Month {
+		return y
+	}
+	return services.YTD{Taxable: y.Taxable.Add(o.Income), Tax: y.Tax.Add(o.Tax), SSO: y.SSO.Add(o.SSO), PF: y.PF.Add(o.PF)}
 }
 
 func (a TaxAllowance) Validate() error {
@@ -167,8 +193,16 @@ func (a TaxAllowance) Validate() error {
 	case a.Parents < 0 || a.Parents > 4:
 		return bad("parents must be 0 to 4")
 	}
+	if a.Opening.Month < 0 || a.Opening.Month > 11 {
+		return bad("opening month must be 0 to 11")
+	}
+	o := a.Opening
+	if o.Month == 0 && (!o.Income.IsZero() || !o.Tax.IsZero() || !o.SSO.IsZero() || !o.PF.IsZero()) {
+		return bad("opening amounts need an opening month")
+	}
 	for name, v := range map[string]vo.Money{"life_insurance": a.LifeInsurance, "health_insurance": a.HealthInsurance,
-		"home_loan_interest": a.HomeLoanInterest, "other": a.Other} {
+		"home_loan_interest": a.HomeLoanInterest, "other": a.Other, "opening.income": o.Income, "opening.tax": o.Tax, "opening.sso": o.SSO,
+		"opening.pf": o.PF} {
 		if v.IsNegative() || !vo.FitsCompany(v, 2) {
 			return bad(name)
 		}

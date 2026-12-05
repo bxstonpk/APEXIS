@@ -695,7 +695,7 @@ HR บันทึกงานและตั้งค้างจ่ายเ�
 | GET / PUT | `/hr-employees/{employeeID}` | เหมือนบน | รหัส / เลขบัตรซ้ำ = 409 |
 | GET / POST | `/hr-employees/{employeeID}/salaries` | `read` / `manage` | body `effective_from, amount, note`; ตอบประวัติทั้งหมด |
 | PUT / DELETE | `/hr-employees/{employeeID}/salaries/{salaryID}` | `manage` | |
-| GET / PUT | `/hr-employees/{employeeID}/allowances/{year}` | `read` / `manage` | `spouse, children, parents, life_insurance, health_insurance, home_loan_interest, other` |
+| GET / PUT | `/hr-employees/{employeeID}/allowances/{year}` | `read` / `manage` | `spouse, children, parents, life_insurance, health_insurance, home_loan_interest, other, opening{month (0–11), income, tax, sso, pf}` — ยอดยกมาก่อนเริ่มใช้ระบบ (ม.ค. ถึง `month`) |
 | GET | `/hr-time-sheets?date=` | `hr.attendance:read` | `work_start, locked, rows[{employee, status, entry{check_in, check_out, late_minutes, ot_hours, ot_multiplier, note}, leave}]` |
 | PUT | `/hr-time-sheets` | `hr.attendance:manage` | body `date, entries[{employee_id, check_in, check_out, ot_hours, ot_multiplier (1\|1.5\|2\|3), note}]` — แทนที่ทั้งวัน; งวดอนุมัติแล้ว = 422 |
 | GET / POST | `/hr-leaves` | `hr.attendance:read` / `manage` | `?q=&employee_id=&type_id=&status=&from=&to=`; body `employee_id, type_id, from, to, days (ไม่ส่ง = จำนวนวันในช่วง), note`; ซ้อน = 409 |

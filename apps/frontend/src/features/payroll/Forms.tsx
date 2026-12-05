@@ -28,6 +28,9 @@ import {
 } from './types'
 
 const numField = '[&_input]:text-right [&_input]:tabular-nums'
+
+/** ชื่อเดือนภาษาไทย ม.ค.–ธ.ค. */
+const MONTHS = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('th-TH', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, i, 1))))
 const th = 'px-3 py-2.5 text-left text-[13px] font-medium text-ink-muted'
 const panel = 'rounded-(--radius-panel) border border-line bg-surface shadow-card'
 
@@ -325,6 +328,14 @@ export function AllowanceForm({ apiBase, canManage, initial }: { apiBase: string
       if (n === null) errs[k] = t.errors.amount
       else money[k] = n
     }
+    const opening = { month: v.opening.month, income: '0', tax: '0', sso: '0', pf: '0' }
+    if (v.opening.month > 0) {
+      for (const k of ['income', 'tax', 'sso', 'pf'] as const) {
+        const n = amountOrZero(v.opening[k])
+        if (n === null) errs[`opening.${k}`] = t.errors.amount
+        else opening[k] = n
+      }
+    }
     if (!(v.children >= 0 && v.children <= 20)) errs.children = t.errors.count
     if (!(v.parents >= 0 && v.parents <= 4)) errs.parents = t.errors.count
     setErrors(errs)
@@ -332,7 +343,7 @@ export function AllowanceForm({ apiBase, canManage, initial }: { apiBase: string
     setBusy(true)
     setError(null)
     try {
-      setV(await apiRequest<Allowance>(`${apiBase}/${v.year}`, { method: 'PUT', body: { spouse: v.spouse, children: v.children, parents: v.parents, ...money } }))
+      setV(await apiRequest<Allowance>(`${apiBase}/${v.year}`, { method: 'PUT', body: { spouse: v.spouse, children: v.children, parents: v.parents, ...money, opening } }))
       showToast(texts.common.toast.saved)
     } catch (err) {
       setError(errorMessage(err))
@@ -367,6 +378,15 @@ export function AllowanceForm({ apiBase, canManage, initial }: { apiBase: string
         {money('health_insurance')}
         {money('home_loan_interest')}
         {money('other')}
+        <h3 className="border-t border-line pt-3 text-sm font-semibold sm:col-span-2 lg:col-span-4">{t.opening.heading}</h3>
+        <SelectField label={t.opening.month} value={String(v.opening.month)} disabled={readOnly}
+          options={[{ value: '0', label: t.opening.none }, ...MONTHS.slice(0, 11).map((label, i) => ({ value: String(i + 1), label: `${MONTHS[0]} – ${label}` }))]}
+          onChange={(e) => setV((s) => ({ ...s, opening: { ...s.opening, month: Number(e.target.value) } }))} />
+        {v.opening.month > 0 &&
+          (['income', 'tax', 'sso', 'pf'] as const).map((k) => (
+            <TextField key={k} label={t.opening[k]} inputMode="decimal" value={v.opening[k]} disabled={readOnly} error={errors[`opening.${k}`]} className={numField}
+              onChange={(e) => setV((s) => ({ ...s, opening: { ...s.opening, [k]: e.target.value } }))} />
+          ))}
         {canManage && (
           <div className="flex justify-end sm:col-span-2 lg:col-span-4">
             <Button type="submit" loading={busy} loadingText={texts.common.saving}>

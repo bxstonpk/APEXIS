@@ -159,6 +159,16 @@ type Allowance struct {
 	HealthInsurance  *Decimal `json:"health_insurance"`
 	HomeLoanInterest *Decimal `json:"home_loan_interest"`
 	Other            *Decimal `json:"other"`
+	Opening          *Opening `json:"opening"`
+}
+
+// Opening: ยอดยกมาก่อนเริ่มใช้ระบบ — month = ม.ค. ถึงเดือนนี้ (1–11; ไม่ส่ง / 0 = ไม่มี)
+type Opening struct {
+	Month  int      `json:"month"`
+	Income *Decimal `json:"income"`
+	Tax    *Decimal `json:"tax"`
+	SSO    *Decimal `json:"sso"`
+	PF     *Decimal `json:"pf"`
 }
 
 func (r Allowance) ToInput(a dto.Actor, employeeID vo.EmployeeID, year int) (dto.AllowanceInput, error) {
@@ -172,6 +182,21 @@ func (r Allowance) ToInput(a dto.Actor, employeeID vo.EmployeeID, year int) (dto
 		dst  *vo.Money
 	}{{"life_insurance", r.LifeInsurance, &x.LifeInsurance}, {"health_insurance", r.HealthInsurance, &x.HealthInsurance},
 		{"home_loan_interest", r.HomeLoanInterest, &x.HomeLoanInterest}, {"other", r.Other, &x.Other}} {
+		if *f.dst, err = f.raw.optional(f.name, decimal.Zero); err != nil {
+			return out, err
+		}
+	}
+	o := r.Opening
+	if o == nil {
+		o = &Opening{}
+	}
+	x.Opening.Month = o.Month
+	for _, f := range []struct {
+		name string
+		raw  *Decimal
+		dst  *vo.Money
+	}{{"opening.income", o.Income, &x.Opening.Income}, {"opening.tax", o.Tax, &x.Opening.Tax}, {"opening.sso", o.SSO, &x.Opening.SSO},
+		{"opening.pf", o.PF, &x.Opening.PF}} {
 		if *f.dst, err = f.raw.optional(f.name, decimal.Zero); err != nil {
 			return out, err
 		}

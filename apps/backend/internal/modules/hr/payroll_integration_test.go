@@ -177,6 +177,13 @@ func TestEmployeePayroll(t *testing.T) {
 		r := a.expect(a.do("POST", base+"/hr-payrolls", owner, obj{"schedule": "semimonthly", "period_start": start}), 201, "half "+start).data()
 		return a.expect(a.do("POST", base+"/hr-payrolls/"+r["id"].(string)+"/approve", owner, nil), 200, "approve "+start).data()
 	}
+	// ยอดยกมา (เริ่มใช้ระบบเดือน ธ.ค.): ม.ค.–พ.ย. เงินได้ 1,100,000 ภาษี 95,000 ประกันสังคม 9,625 กองทุน 11,000
+	op := a.expect(a.do("PUT", base+"/hr-employees/"+id2+"/allowances/2026", owner, obj{"opening": obj{"month": 11, "income": "1100000", "tax": "95000",
+		"sso": "9625", "pf": "11000"}}), 200, "opening").data()["opening"].(obj)
+	if op["month"] != float64(11) || op["income"] != "1100000" {
+		t.Fatalf("opening = %v", op)
+	}
+	a.expect(a.do("PUT", base+"/hr-employees/"+id2+"/allowances/2026", owner, obj{"opening": obj{"month": 0, "income": "1"}}), 400, "opening amount without month")
 	h1 := objs(half("2026-12-01")["slips"])[0]
 	if !eq(h1["salary"], "10000") || !eq(h1["sso"], "0") || !eq(h1["pf"], "0") || !eq(h1["net"], "10000") {
 		t.Fatalf("first half = %v", h1)
@@ -184,7 +191,9 @@ func TestEmployeePayroll(t *testing.T) {
 	h2run := half("2026-12-16")
 	h2 := objs(h2run["slips"])[0]
 	// ประกันสังคมคิดจากค่าจ้างทั้งเดือน 20,000 (เพดาน 17,500) = 875; กองทุน 5% ของ 20,000 = 1,000 (นายจ้างสมทบเท่ากัน)
-	if !eq(h2["salary"], "10000") || !eq(h2["sso"], "875") || !eq(h2["pf"], "1000") || !eq(h2["pf_employer"], "1000") {
+	// ภาษี: เงินได้ทั้งปี 1,100,000 + 20,000 - ค่าใช้จ่าย 100,000 - ส่วนตัว 60,000 - ประกันสังคม 10,500 - กองทุน 12,000 = 937,500
+	// -> ภาษีทั้งปี 102,500 - หักแล้ว 95,000 = 7,500
+	if !eq(h2["salary"], "10000") || !eq(h2["sso"], "875") || !eq(h2["pf"], "1000") || !eq(h2["pf_employer"], "1000") || !eq(h2["tax"], "7500") {
 		t.Fatalf("second half = %v", h2)
 	}
 
@@ -216,7 +225,7 @@ func TestEmployeePayroll(t *testing.T) {
 
 	// ---------- รายงาน / ไฟล์ยื่นแบบ ----------
 	pnd1 := a.expect(a.do("GET", base+"/reports?book=hr-pnd1&month=2026-12", owner, nil), 200, "pnd1").data()
-	if rows := objs(pnd1["rows"]); len(rows) != 2 || !eq(pnd1["tax"], total["tax"].(string)) || rows[0]["national_id"] != "1100100001001" {
+	if rows := objs(pnd1["rows"]); len(rows) != 2 || !dec(pnd1["tax"]).Equal(dec(total["tax"]).Add(decimal.NewFromInt(7500))) || rows[0]["national_id"] != "1100100001001" {
 		t.Fatalf("pnd1 = %v", pnd1)
 	}
 	sso := a.expect(a.do("GET", base+"/reports?book=hr-sso&month=2026-12", owner, nil), 200, "sso").data()
@@ -227,7 +236,11 @@ func TestEmployeePayroll(t *testing.T) {
 	if rows := objs(reg["rows"]); len(rows) != 3 || rows[0]["department"].(obj)["code"] != "ADM" {
 		t.Fatalf("register = %v", reg)
 	}
-	a.expect(a.do("GET", base+"/reports?book=hr-pnd1a&year=2026&employee_id="+id2, owner, nil), 200, "pnd1a")
+	// ภ.ง.ด.1ก / 50 ทวิ รวมยอดยกมา
+	if r := objs(a.expect(a.do("GET", base+"/reports?book=hr-pnd1a&year=2026&employee_id="+id2, owner, nil), 200, "pnd1a").data()["rows"]); len(r) != 1 ||
+		!eq(r[0]["income"], "1120000") || !eq(r[0]["tax"], "102500") || !eq(r[0]["sso"], "10500") || !eq(r[0]["pf"], "12000") {
+		t.Fatalf("pnd1a = %v", r)
+	}
 	download := func(path string) string {
 		req, _ := http.NewRequest("GET", a.srv.URL+base+path, nil)
 		req.Header.Set("Authorization", "Bearer "+owner)

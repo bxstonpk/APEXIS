@@ -455,8 +455,43 @@ async function hr(code) {
   console.log(`✓ ${code} บุคคล (ผู้รับเหมา / ลงงาน / เบิกเงิน / ใบสรุปค่าแรง)`)
 }
 
+// ยอดยกมา ม.ค.–ต.ค. (เริ่มใช้ระบบเดือน พ.ย.): เงินได้ / ประกันสังคม / กองทุน 10 เดือน + ภาษีประมาณการ (สูตรเดียวกับระบบ)
+// รหัส: [เงินได้ต่อเดือน (รวมค่าตำแหน่ง), % กองทุน, เงินเดือนที่คิดกองทุน]
+const PEOPLE_PAY = { EM001: ['50000', '5', '45000'], EM002: ['26000', '0', '26000'], EM003: ['18000', '0', '18000'], EM004: ['22000', '3', '22000'], EM005: ['12000', '0', '12000'] }
+const ALLOW = { EM001: { spouse: true, children: 2, parents: 0, life_insurance: '30000', health_insurance: '0', home_loan_interest: '60000', other: '0' } }
+function incomeTax(net) {
+  const brackets = [[150000, 0], [300000, 5], [500000, 10], [750000, 15], [1000000, 20], [2000000, 25], [5000000, 30], [Infinity, 35]]
+  let tax = 0
+  let lower = 0
+  for (const [upTo, rate] of brackets) {
+    if (net <= lower) break
+    tax += ((Math.min(net, upTo) - lower) * rate) / 100
+    lower = upTo
+  }
+  return tax
+}
+function opening(ec) {
+  const [monthly, pfRate, pfBase] = PEOPLE_PAY[ec]
+  const income = Number(monthly)
+  const sso = Math.round(Math.min(Math.max(income, 1650), 17500) * 0.05)
+  const pf = (Number(pfBase) * Number(pfRate)) / 100
+  const a = ALLOW[ec] ?? {}
+  const year = income * 12
+  const allow = 60000 + (a.spouse ? 60000 : 0) + 30000 * (a.children ?? 0) + Math.min(Number(a.life_insurance ?? 0), 100000) +
+    Math.min(Number(a.home_loan_interest ?? 0), 100000) + sso * 12 + Math.min(pf * 12, year * 0.15, 500000)
+  const monthTax = incomeTax(Math.max(year - Math.min(year / 2, 100000) - allow, 0)) / 12
+  return { month: 10, income: String(income * 10), tax: (monthTax * 10).toFixed(2), sso: String(sso * 10), pf: (pf * 10).toFixed(2) }
+}
+async function openings(C, em) {
+  for (const ec of Object.keys(PEOPLE_PAY)) {
+    if (!em[ec]) continue
+    const a = ALLOW[ec] ?? { spouse: false, children: 0, parents: 0, life_insurance: '0', health_insurance: '0', home_loan_interest: '0', other: '0' }
+    await req('PUT', `${C}/hr-employees/${em[ec].id}/allowances/2026`, { ...a, opening: opening(ec) })
+  }
+}
+
 // ---------- เงินเดือนพนักงานประจำ (ทุกบริษัทตัวอย่าง — ข้ามถ้ามีงวดเงินเดือนแล้ว; ใช้แผนก / พนักงานที่มีอยู่ซ้ำ จึงรันต่อได้ถ้าค้างกลางทาง) ----------
-// แผนก 2 แห่ง → พนักงาน 5 คน (เดือนละครั้ง 3 / เดือนละ 2 รอบ 2) + เงินเดือน + ค่าลดหย่อน → ลงเวลา 2 พ.ย. – 3 ธ.ค. (จ.–ศ., สาย / OT)
+// แผนก 2 แห่ง → พนักงาน 5 คน (เดือนละครั้ง 3 / เดือนละ 2 รอบ 2) + เงินเดือน + ค่าลดหย่อน / ยอดยกมา ม.ค.–ต.ค. → ลงเวลา 2 พ.ย. – 3 ธ.ค. (จ.–ศ., สาย / OT)
 // → ลา (ป่วย / ไม่รับค่าจ้าง / พักร้อน) → เงินกู้ 1 ใบ (จ่ายจากเงินสดย่อย ผ่อน 3 งวด)
 // → งวด พ.ย. เดือนละครั้ง (อนุมัติ + จ่าย), 1–15 พ.ย. / 16–30 พ.ย. (อนุมัติ; จ่ายรอบแรก), 1–15 ธ.ค. (ร่าง)
 async function payroll(code) {
@@ -464,7 +499,9 @@ async function payroll(code) {
   if (!co) return
   const C = `/companies/${co.id}`
   if (list(await req('GET', `${C}/hr-payrolls?page_size=5`)).length > 0) {
-    console.log(`- ${code} เงินเดือนมีอยู่แล้ว ข้าม`)
+    // ยอดยกมาเพิ่มภายหลัง (PUT ซ้ำได้) — งวดที่อนุมัติแล้วไม่เปลี่ยน, งวดร่างคำนวณใหม่
+    await openings(C, Object.fromEntries(list(await req('GET', `${C}/hr-employees?page_size=100`)).map((e) => [e.code, e])))
+    console.log(`- ${code} เงินเดือนมีอยู่แล้ว ข้าม (ตั้งยอดยกมาแล้ว)`)
     return
   }
   const dept = async (dcode, name) =>
@@ -494,7 +531,7 @@ async function payroll(code) {
   if (list(await req('GET', `${C}/hr-employees/${em.EM002.id}/salaries`)).length === 1) {
     await req('POST', `${C}/hr-employees/${em.EM002.id}/salaries`, { effective_from: '2026-11-01', amount: '28000', note: 'ปรับเงินเดือนประจำปี' })
   }
-  await req('PUT', `${C}/hr-employees/${em.EM001.id}/allowances/2026`, { spouse: true, children: 2, parents: 0, life_insurance: '30000', health_insurance: '0', home_loan_interest: '60000', other: '0' })
+  await openings(C, em)
 
   // ---------- ลงเวลา (จ.–ศ.) ----------
   const days = []
