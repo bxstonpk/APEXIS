@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ข้อมูลตัวอย่างสำหรับทดสอบบน dev — บริษัทตัวอย่าง 4 ประเภทธุรกิจ พร้อมทะเบียนและเอกสารครบวงจร
 //
-//   node scripts/seed-dev.mjs            (backend ต้องรันอยู่ — ค่าเริ่มต้น http://localhost:18080)
+//   node scripts/seed-dev.mjs            (backend ต้องรันอยู่ — พอร์ตตาม HTTP_ADDR ใน .env)
 //   API_URL=http://host:port node scripts/seed-dev.mjs
 //
 // - ล็อกอินด้วย INITIAL_ADMIN_USERNAME / INITIAL_ADMIN_PASSWORD จาก .env (ไม่พิมพ์ค่าออกหน้าจอ)
@@ -18,7 +18,8 @@ const env = Object.fromEntries(
     .filter((l) => /^[A-Z_]+=/.test(l))
     .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^"|"$/g, '')]),
 )
-const API = `${process.env.API_URL || 'http://localhost:18080'}/api/v1`
+// พอร์ตตาม HTTP_ADDR ใน .env (เช่น :18090)
+const API = `${process.env.API_URL || `http://127.0.0.1${(env.HTTP_ADDR || ':18080').replace(/^[^:]*/, '')}`}/api/v1`
 let token = ''
 
 async function req(method, path, body) {
@@ -454,6 +455,112 @@ async function hr(code) {
   console.log(`✓ ${code} บุคคล (ผู้รับเหมา / ลงงาน / เบิกเงิน / ใบสรุปค่าแรง)`)
 }
 
+// ---------- เงินเดือนพนักงานประจำ (ทุกบริษัทตัวอย่าง — ข้ามถ้ามีงวดเงินเดือนแล้ว; ใช้แผนก / พนักงานที่มีอยู่ซ้ำ จึงรันต่อได้ถ้าค้างกลางทาง) ----------
+// แผนก 2 แห่ง → พนักงาน 5 คน (เดือนละครั้ง 3 / เดือนละ 2 รอบ 2) + เงินเดือน + ค่าลดหย่อน → ลงเวลา 2 พ.ย. – 3 ธ.ค. (จ.–ศ., สาย / OT)
+// → ลา (ป่วย / ไม่รับค่าจ้าง / พักร้อน) → เงินกู้ 1 ใบ (จ่ายจากเงินสดย่อย ผ่อน 3 งวด)
+// → งวด พ.ย. เดือนละครั้ง (อนุมัติ + จ่าย), 1–15 พ.ย. / 16–30 พ.ย. (อนุมัติ; จ่ายรอบแรก), 1–15 ธ.ค. (ร่าง)
+async function payroll(code) {
+  const co = list(await req('GET', `/me/companies?q=${code}&page_size=50`)).find((c) => c.code === code)
+  if (!co) return
+  const C = `/companies/${co.id}`
+  if (list(await req('GET', `${C}/hr-payrolls?page_size=5`)).length > 0) {
+    console.log(`- ${code} เงินเดือนมีอยู่แล้ว ข้าม`)
+    return
+  }
+  const dept = async (dcode, name) =>
+    list(await req('GET', `${C}/departments?q=${dcode}&page_size=20`)).find((d) => d.code === dcode) ??
+    (await req('POST', `${C}/departments`, { code: dcode, name, status: 'active' }))
+  const adm = await dept('ADM', 'บริหารและบัญชี')
+  const ops = await dept('OPS', 'ปฏิบัติการ')
+
+  const people = [
+    // code, title, first, last, national id, dept, position, schedule, salary, pf
+    ['EM001', 'นาย', 'วิชัย', 'มั่นคง', '1100500000011', adm, 'ผู้จัดการทั่วไป', 'monthly', '45000', '5'],
+    ['EM002', 'นางสาว', 'สุนิสา', 'รักบัญชี', '1100500000022', adm, 'เจ้าหน้าที่บัญชี', 'monthly', '26000', '0'],
+    ['EM003', 'นาง', 'พรทิพย์', 'ใจเย็น', '1100500000033', adm, 'ธุรการ', 'monthly', '18000', '0'],
+    ['EM004', 'นาย', 'ธนพล', 'ขยันยิ่ง', '1100500000044', ops, 'หัวหน้างาน', 'semimonthly', '22000', '3'],
+    ['EM005', 'นาย', 'สมพงษ์', 'ทำดี', '1100500000055', ops, 'พนักงานปฏิบัติการ', 'semimonthly', '12000', '0'],
+  ]
+  const em = Object.fromEntries(list(await req('GET', `${C}/hr-employees?page_size=100`)).map((e) => [e.code, e]))
+  for (const [ec, title, first, last, nid, d, position, schedule, salary, pf] of people) {
+    if (em[ec]) continue
+    em[ec] = await req('POST', `${C}/hr-employees`, {
+      code: ec, title, first_name: first, last_name: last, national_id: nid, department_id: d.id, position, start_date: '2025-06-01',
+      schedule, sso_enrolled: true, pf_rate: pf, pf_employer: pf, phone: '08-1234-5678', address: 'กรุงเทพมหานคร',
+      bank: { bank_name: 'กสิกรไทย', account_no: `123-4-${nid.slice(-5)}-0`, account_name: `${title}${first} ${last}` },
+    })
+    await req('POST', `${C}/hr-employees/${em[ec].id}/salaries`, { effective_from: '2025-06-01', amount: salary })
+  }
+  if (list(await req('GET', `${C}/hr-employees/${em.EM002.id}/salaries`)).length === 1) {
+    await req('POST', `${C}/hr-employees/${em.EM002.id}/salaries`, { effective_from: '2026-11-01', amount: '28000', note: 'ปรับเงินเดือนประจำปี' })
+  }
+  await req('PUT', `${C}/hr-employees/${em.EM001.id}/allowances/2026`, { spouse: true, children: 2, parents: 0, life_insurance: '30000', health_insurance: '0', home_loan_interest: '60000', other: '0' })
+
+  // ---------- ลงเวลา (จ.–ศ.) ----------
+  const days = []
+  for (let d = new Date(Date.UTC(2026, 10, 2)); d <= new Date(Date.UTC(2026, 11, 3)); d.setUTCDate(d.getUTCDate() + 1)) {
+    if (d.getUTCDay() >= 1 && d.getUTCDay() <= 5) days.push(d.toISOString().slice(0, 10))
+  }
+  const off = { EM003: ['2026-11-10', '2026-11-11'], EM005: ['2026-11-18'], EM004: ['2026-12-01'] }
+  for (const [i, date] of days.entries()) {
+    const entries = []
+    for (const ec of Object.keys(em)) {
+      if (off[ec]?.includes(date)) continue
+      const late = (ec === 'EM005' && i % 4 === 0) || (ec === 'EM003' && i % 7 === 3)
+      const ot = ec === 'EM004' && i % 3 === 0 ? '2' : ec === 'EM005' && i % 5 === 1 ? '3' : '0'
+      entries.push({ employee_id: em[ec].id, check_in: late ? '08:50' : '08:20', check_out: ot !== '0' ? (ot === '3' ? '20:30' : '19:30') : '17:30', ot_hours: ot, ot_multiplier: '1.5' })
+    }
+    await req('PUT', `${C}/hr-time-sheets`, { date, entries })
+  }
+
+  // ---------- ลา ----------
+  const lt = Object.fromEntries(list(await req('GET', `${C}/hr-leave-types`)).map((t) => [t.code, t.id]))
+  if (list(await req('GET', `${C}/hr-leaves?page_size=5`)).length === 0) {
+    for (const [ec, type, from, to, note] of [
+      ['EM003', 'SICK', '2026-11-10', '2026-11-11', 'ไข้หวัด'],
+      ['EM005', 'UNPAID', '2026-11-18', '2026-11-18', 'ธุระส่วนตัว (เกินสิทธิ์ลากิจ)'],
+      ['EM004', 'VACATION', '2026-12-01', '2026-12-01', 'พักร้อน'],
+    ]) await req('POST', `${C}/hr-leaves`, { employee_id: em[ec].id, type_id: lt[type], from, to, note })
+  }
+
+  // ---------- เงินกู้ (จ่ายจากเงินสดย่อย PC-HO) ----------
+  const fund = list(await req('GET', `${C}/petty-cash-funds?q=PC-HO&page_size=5`)).find((f) => f.code === 'PC-HO')
+  if (list(await req('GET', `${C}/hr-loans?page_size=5`)).length === 0) {
+    await req('POST', `${C}/hr-loans`, { employee_id: em.EM005.id, fund_id: fund.id, date: '2026-11-05', amount: '3000', installment: '1000', note: 'ค่ารักษาพยาบาลบิดา' })
+  }
+
+  // ---------- งวดเงินเดือน + จ่ายทั้งงวดที่การเงิน ----------
+  const it = Object.fromEntries(list(await req('GET', `${C}/hr-income-types`)).map((t) => [t.code, t.id]))
+  const bank = list(await req('GET', `${C}/cash-accounts?q=KBANK&page_size=5`)).find((a) => a.code === 'KBANK')
+  const run = async (schedule, start, description, lines = []) => {
+    const r = await req('POST', `${C}/hr-payrolls`, { schedule, period_start: start, description })
+    if (lines.length) await req('PUT', `${C}/hr-payrolls/${r.id}`, { description, lines })
+    return r
+  }
+  const approve = (r) => req('POST', `${C}/hr-payrolls/${r.id}/approve`, {})
+  const pay = async (r, date) => {
+    const x = await req('GET', `${C}/hr-payrolls/${r.id}`)
+    await req('POST', `${C}/payments`, { kind: 'payroll', date, description: x.description, lines: [{ invoice_id: x.id, amount: x.totals.net }],
+      methods: [{ cash_account_id: bank.id, amount: x.totals.net, reference: `โอนเงินเดือน ${x.document_no}` }] })
+  }
+  const nov = await run('monthly', '2026-11-01', 'เงินเดือน พ.ย. 2569', [
+    { employee_id: em.EM001.id, type_id: it.POSITION, amount: '5000' },
+    { employee_id: em.EM002.id, type_id: it.DILIGENCE, amount: '500' },
+    { employee_id: em.EM003.id, type_id: it.FINE, amount: '200', note: 'มาสายเกินกำหนด' },
+  ])
+  await approve(nov)
+  await pay(nov, '2026-11-30')
+  const h1 = await run('semimonthly', '2026-11-01', 'เงินเดือนรายครึ่งเดือน 1–15 พ.ย.')
+  await approve(h1)
+  await pay(h1, '2026-11-16')
+  const h2 = await run('semimonthly', '2026-11-16', 'เงินเดือนรายครึ่งเดือน 16–30 พ.ย.', [
+    { employee_id: em.EM004.id, type_id: it.COMMISSION, amount: '1500', note: 'ยอดงานเกินเป้า' },
+  ])
+  await approve(h2)
+  await run('semimonthly', '2026-12-01', 'เงินเดือนรายครึ่งเดือน 1–15 ธ.ค.')
+  console.log(`✓ ${code} เงินเดือน (พนักงาน / ลงเวลา / ลา / เงินกู้ / งวดเงินเดือน)`)
+}
+
 for (const fn of [trading, service, manufacturing, construction]) {
   try {
     await fn()
@@ -483,6 +590,12 @@ for (const code of ['DEMO-CON', 'DEMO-SVC', 'DEMO-TRD', 'DEMO-MFG']) {
     await hr(code)
   } catch (e) {
     console.error(`✗ hr ${code}: ${e.message}`)
+    process.exitCode = 1
+  }
+  try {
+    await payroll(code)
+  } catch (e) {
+    console.error(`✗ payroll ${code}: ${e.message}`)
     process.exitCode = 1
   }
 }

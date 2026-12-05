@@ -668,6 +668,8 @@ HR บันทึกงานและตั้งค้างจ่ายเ�
 | POST | `/hr-pay-runs/{payRunID}/approve` | `hr.pay_run:approve` | แช่ใบรายคน + ลงบัญชี ณ วันสิ้นรอบ: Dr ค่าแรง (มิติโครงการ) + Dr เงินบวก / Cr เงินหัก / Cr ค่าแรงค้างจ่าย |
 | POST | `/hr-pay-runs/{payRunID}/cancel` | `manage` (ร่าง) / `approve` (อนุมัติแล้ว) | อนุมัติแล้วที่มีการจ่าย = 422; กลับรายการบัญชี |
 | GET | `/payments/open-pay-slips?contractor_id=` | `finance.payment:read` | (finance) ใบรายคนค้างจ่าย + `wht_rate` ที่แนะนำ |
+| GET | `/payments/open-payrolls` | `finance.payment:read` | (finance) งวดเงินเดือนที่อนุมัติแล้วรอจ่าย (`net` = ยอดทั้งงวด, `partner_ref` = คำอธิบาย) |
+| POST | `/payments` kind `payroll` | `finance.payment:post` | body `date, lines[{invoice_id = id งวดเงินเดือน, amount = สุทธิทั้งงวด}], methods[]` — 1 บรรทัด, ยอดเต็มงวด, ไม่มีภาษีหัก ณ ที่จ่าย, วันที่ไม่ก่อนสิ้นงวด; Dr เงินเดือนค้างจ่าย / Cr ธนาคาร; ยกเลิกใบจ่าย = งวดกลับเป็นรอจ่าย |
 | POST | `/payments` kind `contractor` | `finance.payment:post` | body `contractor_id, date, lines[{invoice_id = id ใบรายคน, amount, wht_type_id}], methods[]` — วันที่ไม่ก่อนสิ้นรอบ, ไม่เกินค้าง; Dr ค่าแรงค้างจ่าย / Cr ธนาคาร + Cr ภาษีหัก ณ ที่จ่าย; ยกเลิกใบจ่าย = คืนยอดค้าง |
 
 ### รายงาน (`hr.report:read`) — ผ่าน `GET /reports?book=`
@@ -678,6 +680,36 @@ HR บันทึกงานและตั้งค้างจ่ายเ�
 | `hr-project-labor` | เหมือนบน | ค่าแรงตามโครงการจากใบที่อนุมัติ (วัน / OT / ค่าแรง / ค่า OT / งานเหมา / รวม) + `totals` |
 | `hr-contractor-summary` | เหมือนบน | สรุปรายคน: ค่าแรงรวม / บวก / หัก / สุทธิ / ภาษีประมาณการ / จ่ายแล้ว / ค้าง + `totals` |
 | `hr-outstanding` | `start_date, end_date` (ไม่บังคับ = ทุกรอบ), `project_site_id, contractor_id` | ใบรายคนที่ยังค้างจ่าย |
+| `hr-payroll-register` | `start_date, end_date` (บังคับ) | ใบรายคนของงวดเงินเดือนที่อนุมัติ (วันสิ้นงวดในช่วง) + `totals` |
+| `hr-pnd1` | `month=YYYY-MM` | ภ.ง.ด.1: เงินได้ / ภาษี / ประกันสังคม / กองทุนต่อพนักงาน + ยอดรวม |
+| `hr-pnd1a` | `year`, `employee_id` (ไม่บังคับ) | ภ.ง.ด.1ก / 50 ทวิ ทั้งปี |
+| `hr-sso` | `month=YYYY-MM` | สปส.1-10: ค่าจ้าง (หลังขั้นต่ำ / เพดาน) / สมทบลูกจ้าง / นายจ้าง + เลขที่บัญชีนายจ้าง / สาขา |
+| `hr-leave-balances` | `year`, `employee_id` (ไม่บังคับ) | สิทธิ์ / ใช้แล้ว / คงเหลือ ต่อพนักงาน × ประเภทลา |
+
+### เงินเดือนพนักงานประจำ (แอป "เงินเดือน")
+
+| Method | Path | สิทธิ์ | หมายเหตุ |
+|---|---|---|---|
+| GET / PUT | `/hr-payroll-settings` | `hr.settings:read` / `manage` | บัญชี 9 ตัว (`*_account_id`), `sso_rate, sso_floor, sso_ceiling, sso_account_no, sso_branch_no, work_start (HH:MM), late_deduction` |
+| GET / POST | `/hr-employees` | `hr.employee:read` / `manage` | `?q=&status=&schedule=&department_id=&sort=code\|name\|start_date`; body `code, title, first_name, last_name, national_id (13), address, phone, department_id, position, start_date, end_date, schedule (monthly\|semimonthly), sso_enrolled, pf_rate, pf_employer, bank{}, status`; ตอบ `salary` ปัจจุบัน |
+| GET / PUT | `/hr-employees/{employeeID}` | เหมือนบน | รหัส / เลขบัตรซ้ำ = 409 |
+| GET / POST | `/hr-employees/{employeeID}/salaries` | `read` / `manage` | body `effective_from, amount, note`; ตอบประวัติทั้งหมด |
+| PUT / DELETE | `/hr-employees/{employeeID}/salaries/{salaryID}` | `manage` | |
+| GET / PUT | `/hr-employees/{employeeID}/allowances/{year}` | `read` / `manage` | `spouse, children, parents, life_insurance, health_insurance, home_loan_interest, other` |
+| GET | `/hr-time-sheets?date=` | `hr.attendance:read` | `work_start, locked, rows[{employee, status, entry{check_in, check_out, late_minutes, ot_hours, ot_multiplier, note}, leave}]` |
+| PUT | `/hr-time-sheets` | `hr.attendance:manage` | body `date, entries[{employee_id, check_in, check_out, ot_hours, ot_multiplier (1\|1.5\|2\|3), note}]` — แทนที่ทั้งวัน; งวดอนุมัติแล้ว = 422 |
+| GET / POST | `/hr-leaves` | `hr.attendance:read` / `manage` | `?q=&employee_id=&type_id=&status=&from=&to=`; body `employee_id, type_id, from, to, days (ไม่ส่ง = จำนวนวันในช่วง), note`; ซ้อน = 409 |
+| GET / PUT | `/hr-leaves/{leaveID}` + POST `/cancel` | เหมือนบน | `locked` = งวดที่ครอบช่วงลาอนุมัติแล้ว |
+| GET / POST / PUT / DELETE | `/hr-leave-types[/{typeID}]` | `hr.attendance:read` / `hr.settings:manage` | `code, name, paid, quota, status`; ลบที่ถูกใช้ = 409 |
+| GET / POST / PUT / DELETE | `/hr-income-types[/{typeID}]` | `hr.payroll:read` / `hr.settings:manage` | `code, name, kind (earning\|deduction), taxable, sso, irregular, account_id, status`; ลบที่ถูกใช้ = 409 |
+| GET / POST | `/hr-loans` | `hr.payroll:read` / `manage` | `?q=&employee_id=&status=&outstanding=true`; body `employee_id, fund_id, date, amount, installment, note` → ใบสำคัญจ่ายเงินสดย่อย; เลขที่ `LN` |
+| GET | `/hr-loans/{loanID}` + POST `/cancel` | `read` / `manage` | ถูกหักแล้ว = 422 |
+| GET / POST | `/hr-payrolls` | `hr.payroll:read` / `manage` | `?q=&schedule=&status=&sort=period\|document_no\|created_at`; body `schedule, period_start (1 / 16), description`; งวดซ้ำ = 409; เลขที่ `PY` |
+| GET / PUT | `/hr-payrolls/{payrollID}` | `read` / `manage` | ร่าง: `slips` คำนวณสด (`missing` = ไม่มีเงินเดือน); PUT body `description, lines[{employee_id, type_id, amount, note}]` |
+| POST | `/hr-payrolls/{payrollID}/approve` | `hr.payroll:approve` | แช่ยอด + ลงบัญชี ณ วันสิ้นงวด (มิติแผนก) |
+| POST | `/hr-payrolls/{payrollID}/cancel` | `manage` (ร่าง) / `approve` (อนุมัติแล้ว) | จ่ายแล้ว = 422; กลับรายการ + คืนยอดเงินกู้ |
+| GET | `/hr-payroll-exports/pnd1?month=` | `hr.report:read` | ไฟล์ข้อความ ภ.ง.ด.1: `ลำดับ\|เลขบัตร\|คำนำหน้า\|ชื่อ\|นามสกุล\|ที่อยู่\|วันที่จ่าย (พ.ศ.)\|1\|เงินได้\|ภาษี\|1` CRLF |
+| GET | `/hr-payroll-exports/sso?month=&paid_date=` | `hr.report:read` | สปส.1-10 ความยาวคงที่ TIS-620 (record 1 หัว / 2 ผู้ประกันตน) |
 
 ## Dashboard (ภาพรวมของแต่ละแอป)
 
