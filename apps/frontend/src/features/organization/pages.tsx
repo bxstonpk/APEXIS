@@ -33,16 +33,19 @@ export function FormPage({
   description,
   crumb,
   aside,
+  wide,
   children,
 }: {
   title: string
   description?: string
   crumb?: Crumb
   aside?: ReactNode
+  /** หน้าทำงานที่ต้องใช้พื้นที่กว้าง (เช่น ตัวแก้แม่แบบ: โค้ด + ตัวอย่างคู่กัน) */
+  wide?: boolean
   children: ReactNode
 }) {
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className={wide ? 'mx-auto max-w-[120rem]' : 'mx-auto max-w-5xl'}>
       <header className="mb-8 border-b border-line pb-6">
         {crumb && (
           <nav aria-label={texts.common.breadcrumb} className="mb-2">

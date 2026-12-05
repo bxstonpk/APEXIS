@@ -20,7 +20,7 @@ export default async function Page({ params }: { params: Promise<{ companyId: st
   const x = res.item
   const listHref = `/c/${companyId}/organization/templates`
   return (
-    <FormPage crumb={{ app: texts.apps.organization.name, label: t.heading, href: listHref }} title={format(t.editTitle, { name: x.name })} description={t.docTypes[x.doc_type] ?? x.doc_type}>
+    <FormPage wide crumb={{ app: texts.apps.organization.name, label: t.heading, href: listHref }} title={format(t.editTitle, { name: x.name })} description={t.docTypes[x.doc_type] ?? x.doc_type}>
       <TemplateEditor
         companyId={companyId}
         listHref={listHref}

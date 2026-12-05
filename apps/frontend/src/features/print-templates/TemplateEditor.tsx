@@ -10,10 +10,14 @@ import { showToast } from '@/lib/toast'
 import { builtinTemplate, familyOf } from './builtin'
 import { HELPERS, sampleData, VARIABLES, variableSnippet } from './catalog'
 import { renderDocument, type AssetMap } from './engine'
+import { CodeEditor } from './CodeEditor'
+import { PaperPreview } from './PaperPreview'
 import { loadAssetMap, templatesApi } from './TemplatedPrint'
 import { PAPERS, TEMPLATE_DOC_TYPES, isTemplateDocType, type DocumentTemplate, type Paper, type TemplateDocType } from './types'
 
 const MAX_HTML = 200 * 1024
+/** ความสูงของช่องโค้ด / ตัวอย่าง (เท่ากัน, เต็มจอที่เหลือ) */
+const PANE = 'h-[calc(100dvh-13rem)] min-h-[34rem]'
 
 export type EditorInitial = { id?: string; docType: TemplateDocType; name: string; html: string; paper: Paper; status: 'active' | 'inactive' }
 
@@ -45,7 +49,7 @@ export async function readHtmlFile(file: File): Promise<{ html: string } | { err
 }
 
 /**
- * แก้แม่แบบ: โค้ด HTML (ซ้าย, เลขบรรทัด) + ตัวอย่างกระดาษ (ขวา, iframe sandbox) + ตัวแปร / ตัวช่วยคลิกแทรกที่ตำแหน่งเคอร์เซอร์
+ * แก้แม่แบบ: โค้ด HTML (ซ้าย, ระบายสี + เลขบรรทัด) + ตัวอย่างกระดาษ (ขวา, iframe sandbox ย่อให้เห็นเต็มหน้า) + ตัวแปร / ตัวช่วยคลิกแทรกที่ตำแหน่งเคอร์เซอร์
  * สร้างใหม่: เลือกชนิดเอกสาร, นำเข้าไฟล์ .html ได้, ตั้งเป็นค่าเริ่มต้นทันทีได้
  */
 export function TemplateEditor({ companyId, initial, listHref, canManage }: { companyId: string; initial: EditorInitial; listHref: string; canManage: boolean }) {
@@ -63,7 +67,6 @@ export function TemplateEditor({ companyId, initial, listHref, canManage }: { co
   const [busy, setBusy] = useState(false)
   const [assets, setAssets] = useState<AssetMap>({})
   const code = useRef<HTMLTextAreaElement>(null)
-  const gutter = useRef<HTMLDivElement>(null)
 
   // ตัวอย่างสร้างเฉพาะฝั่ง browser (DOMPurify ต้องมี DOM) — กัน HTML ฝั่ง server ไม่ตรงกับฝั่ง browser
   const [mounted, setMounted] = useState(false)
@@ -80,8 +83,6 @@ export function TemplateEditor({ companyId, initial, listHref, canManage }: { co
       return { error: format(t.errors.render, { message: err instanceof Error ? err.message : String(err) }) }
     }
   }, [mounted, html, paper, docType, assets, t.errors.render])
-
-  const lines = useMemo(() => html.split('\n').length, [html])
 
   const insert = (snippet: string) => {
     const el = code.current
@@ -183,7 +184,7 @@ export function TemplateEditor({ companyId, initial, listHref, canManage }: { co
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {/* โค้ด */}
         <section aria-labelledby="tpl-code" className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-h-9 flex-wrap items-center gap-2">
             <h2 id="tpl-code" className="text-[15px] font-semibold">
               {t.editor.code}
             </h2>
@@ -201,57 +202,44 @@ export function TemplateEditor({ companyId, initial, listHref, canManage }: { co
               </Button>
             </div>
           </div>
-          <div className={`flex min-h-[32rem] overflow-hidden rounded-(--radius-panel) border bg-surface font-mono text-[13px] leading-5 ${errors.html ? 'border-danger' : 'border-line'}`}>
-            <div ref={gutter} aria-hidden className="select-none overflow-hidden border-r border-line bg-subtle px-2 py-3 text-right text-ink-muted tabular-nums">
-              {Array.from({ length: lines }, (_, i) => (
-                <div key={i}>{i + 1}</div>
-              ))}
-            </div>
-            <textarea
-              ref={code}
-              aria-label={t.fields.html}
-              aria-invalid={errors.html ? true : undefined}
-              aria-describedby={errors.html ? 'tpl-html-error' : undefined}
-              value={html}
-              readOnly={!canManage}
-              spellCheck={false}
-              wrap="off"
-              onChange={(e) => setHtml(e.target.value)}
-              onScroll={(e) => {
-                if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop
-              }}
-              className="min-h-[32rem] w-full resize-y bg-transparent px-3 py-3 outline-none"
-            />
-          </div>
+          <CodeEditor
+            textareaRef={code}
+            label={t.fields.html}
+            value={html}
+            onChange={setHtml}
+            readOnly={!canManage}
+            invalid={!!errors.html}
+            describedBy={errors.html ? 'tpl-html-error' : undefined}
+            className={PANE}
+          />
           {errors.html && (
             <p id="tpl-html-error" role="alert" className="text-sm text-danger">
               {errors.html}
             </p>
           )}
-          {canManage && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Palette title={t.editor.variables} items={VARIABLES[family].map((v) => ({ snippet: variableSnippet(v), label: v.label, code: v.path }))} onPick={insert} insertLabel={t.actions.insert} />
-              <Palette title={t.editor.helpers} items={HELPERS.map((h) => ({ snippet: h.snippet, label: h.label, code: h.snippet }))} onPick={insert} insertLabel={t.actions.insert} />
-            </div>
-          )}
         </section>
 
         {/* ตัวอย่าง */}
         <section aria-labelledby="tpl-preview" className="flex min-w-0 flex-col gap-2">
-          <h2 id="tpl-preview" className="text-[15px] font-semibold">
+          <h2 id="tpl-preview" className="flex min-h-9 items-center gap-1 text-[15px] font-semibold">
             {t.editor.preview} <span className="text-sm font-normal text-ink-muted">· {t.sampleData}</span>
           </h2>
-          <div className="overflow-auto rounded-(--radius-panel) border border-line bg-neutral-100 p-3">
-            {preview === null ? (
-              <div aria-busy="true" className="h-[60rem] w-full min-w-[220mm] animate-pulse rounded bg-white" />
-            ) : 'error' in preview ? (
-              <Alert tone="error">{preview.error}</Alert>
-            ) : (
-              <iframe title={t.editor.preview} sandbox="allow-same-origin" srcDoc={preview.html} className="block h-[60rem] w-full min-w-[220mm] border-0 bg-transparent" />
-            )}
-          </div>
+          {preview === null ? (
+            <div aria-busy="true" className={`${PANE} animate-pulse rounded-(--radius-panel) border border-line bg-[#e9ecf1]`} />
+          ) : 'error' in preview ? (
+            <Alert tone="error">{preview.error}</Alert>
+          ) : (
+            <PaperPreview html={preview.html} paper={paper} title={t.editor.preview} className={PANE} />
+          )}
         </section>
       </div>
+
+      {canManage && (
+        <div className="grid gap-3 md:grid-cols-2">
+          <Palette title={t.editor.variables} items={VARIABLES[family].map((v) => ({ snippet: variableSnippet(v), label: v.label, code: v.path }))} onPick={insert} insertLabel={t.actions.insert} />
+          <Palette title={t.editor.helpers} items={HELPERS.map((h) => ({ snippet: h.snippet, label: h.label, code: h.snippet }))} onPick={insert} insertLabel={t.actions.insert} />
+        </div>
+      )}
 
       <div className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-line bg-canvas/95 py-3 backdrop-blur">
         <ButtonLink href={listHref} variant="secondary">
