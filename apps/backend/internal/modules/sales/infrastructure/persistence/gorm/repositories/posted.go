@@ -316,6 +316,7 @@ const invoiceExtra = `d.kind, d.due_date, d.total_net, d.total_vat, d.total_gros
 func (r *InvoiceRepository) Get(ctx context.Context, companyID vo.CompanyID, id vo.InvoiceID) (dto.Invoice, error) {
 	var rows []struct {
 		InvoiceRow
+		DiscountRow
 		WarehouseID      *uuid.UUID
 		System           string
 		StockDocumentNo  string
@@ -329,7 +330,7 @@ func (r *InvoiceRepository) Get(ctx context.Context, companyID vo.CompanyID, id 
 		BillToAddress    string
 	}
 	err := invoiceTable.base(ctx, r.db, companyID).
-		Select(invoiceTable.columns(invoiceExtra+", d.warehouse_id, d.system, d.stock_document_no, d.vat_rate, d.price_includes_vat, d.reference, d.description, d.bill_to_name, d.bill_to_tax_id, d.bill_to_branch_no, d.bill_to_address")).
+		Select(invoiceTable.columns(invoiceExtra+", d.warehouse_id, d.system, d.stock_document_no, d.vat_rate, d.price_includes_vat, d.reference, d.description, d.bill_to_name, d.bill_to_tax_id, d.bill_to_branch_no, d.bill_to_address, "+discountColumns)).
 		Where("d.id = ?", uuidOf(id)).Limit(1).Scan(&rows).Error
 	if err != nil {
 		return dto.Invoice{}, err
@@ -362,14 +363,14 @@ func (r *InvoiceRepository) Get(ctx context.Context, companyID vo.CompanyID, id 
 	}
 	out := dto.Invoice{
 		InvoiceSummary: h.InvoiceRow.summary(), StockInfo: stockRow{h.WarehouseID, h.System, h.StockDocumentNo}.dto(),
-		VatRate: h.VatRate, PriceIncludesVat: h.PriceIncludesVat, Reference: h.Reference, Description: h.Description,
+		VatRate: h.VatRate, PriceIncludesVat: h.PriceIncludesVat, Reference: h.Reference, Description: h.Description, Discount: h.DiscountRow.dto(),
 		BillTo: dto.BillTo{Name: h.BillToName, TaxID: h.BillToTaxID, BranchNo: h.BillToBranchNo, Address: h.BillToAddress},
 		Lines:  make([]dto.InvoiceLine, len(lines)), DepositsApplied: make([]dto.DepositApplied, len(deps)),
 	}
 	for i, l := range lines {
 		out.Lines[i] = dto.InvoiceLine{
 			LineNo: l.LineNo, OrderLineNo: l.OrderLineNo, Item: dto.Ref{ID: l.ItemID.String()}, Description: l.Description, Service: l.Service,
-			Quantity: l.Quantity, UnitPrice: l.UnitPrice,
+			Quantity: l.Quantity, UnitPrice: l.UnitPrice, Discount: l.Discount,
 			Amounts: dto.Totals{Net: l.Net, Vat: l.Vat, Gross: l.Gross}, RevenueAccountID: l.RevenueAccountID.String(), Cost: l.Cost,
 			Returned: l.Returned, Credited: l.Credited,
 		}

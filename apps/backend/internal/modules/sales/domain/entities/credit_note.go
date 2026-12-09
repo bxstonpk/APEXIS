@@ -152,7 +152,17 @@ func (i *Invoice) CreditAmounts(kind vo.CreditNoteKind, lineNo int, qty, price, 
 		if !price.IsPositive() || price.GreaterThan(l.UnitPrice) {
 			return a, fmt.Errorf("%w: invoice line %d (invoice price %s)", domain.ErrCreditPrice, lineNo, l.UnitPrice)
 		}
-		a = services.LineAmounts(qty, price, i.s.Vat, amountDecimals)
+		// ส่วนลดท้ายบิลของบรรทัดคืนตามสัดส่วนจำนวน (สะสม — คืนครบ = ส่วนลดครบพอดี)
+		dec := int32(amountDecimals)
+		base := qty.Mul(price).Round(dec)
+		if l.Discount.IsPositive() {
+			share := func(q vo.Quantity) vo.Money { return l.Discount.Mul(q).Div(l.Quantity).Round(dec) }
+			base = base.Sub(share(done.Returned.Add(qty)).Sub(share(done.Returned)))
+		}
+		if !base.IsPositive() {
+			return a, fmt.Errorf("%w: invoice line %d (invoice price %s)", domain.ErrCreditPrice, lineNo, l.UnitPrice)
+		}
+		a = services.BaseAmounts(base, i.s.Vat, amountDecimals)
 	default:
 		if !amount.IsPositive() {
 			return a, fmt.Errorf("%w: invoice line %d amount must be greater than 0", domain.ErrInvalidAmount, lineNo)

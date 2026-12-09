@@ -1,9 +1,9 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { format, texts } from '@/config'
-import { formatAmount } from '@/features/accounting/money'
+import { formatAmount, toString, toUnits } from '@/features/accounting/money'
 import { formatDate } from '@/lib/format'
-import type { Totals } from './types'
+import type { Discount, Totals } from './types'
 
 /** ส่วนแสดงผลของเอกสารขาย (server) */
 
@@ -22,8 +22,23 @@ export function Facts({ items }: { items: [string, ReactNode][] }) {
 
 type Row = { key: string | number; item: { code: string; name: string }; description?: string; quantity: string; unitPrice?: string; amount?: string; extra?: ReactNode }
 
-/** ตารางรายการสินค้า (อ่านอย่างเดียว) + ยอดรวม */
-export function LinesTable({ rows, totals, vatRate, inclusive }: { rows: Row[]; totals?: Totals; vatRate?: string; inclusive?: boolean }) {
+/** จำนวนเงินของบรรทัดก่อนส่วนลดท้ายบิล (จำนวน × ราคา) = ยอดหลังหักส่วนลด + ส่วนลดของบรรทัด */
+export function lineBase(l: { amounts: Totals; discount?: string }, inclusive: boolean): string {
+  return toString(toUnits(inclusive ? l.amounts.gross : l.amounts.net) + toUnits(l.discount ?? '0'))
+}
+
+/** ส่วนลดท้ายบิลที่มีจริง (null = ไม่มี) */
+export function activeDiscount(d: Discount | undefined): Discount | null {
+  return d && d.kind !== 'none' && toUnits(d.amount) > 0n ? d : null
+}
+
+export function discountLabel(d: Discount): string {
+  return d.kind === 'percent' ? format(texts.sales.totals.discountPercent, { pct: d.value }) : texts.sales.totals.discount
+}
+
+/** ตารางรายการสินค้า (อ่านอย่างเดียว) + ยอดรวม — discount = แสดงยอดก่อนส่วนลด / ส่วนลด ก่อนยอดรวม */
+export function LinesTable({ rows, totals, vatRate, inclusive, discount }: { rows: Row[]; totals?: Totals; vatRate?: string; inclusive?: boolean; discount?: Discount }) {
+  const disc = activeDiscount(discount)
   const tl = texts.sales.lines
   const th = 'px-3 py-2.5 text-left text-[13px] font-medium text-ink-muted'
   const num = 'px-3 py-2.5 text-right tabular-nums'
@@ -71,6 +86,20 @@ export function LinesTable({ rows, totals, vatRate, inclusive }: { rows: Row[]; 
         </tbody>
         {totals && (
           <tfoot className="bg-subtle">
+            {disc &&
+              (
+                [
+                  [texts.sales.totals.subtotal, disc.subtotal],
+                  [discountLabel(disc), `-${disc.amount}`],
+                ] as const
+              ).map(([label, v]) => (
+                <tr key={label}>
+                  <td colSpan={priced ? 3 : 1} className="px-3 py-2 text-right text-[13px] text-ink-muted">
+                    {label}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatAmount(v)}</td>
+                </tr>
+              ))}
             {(
               [
                 [texts.sales.totals.net, totals.net],

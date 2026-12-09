@@ -16,6 +16,8 @@ export type Customer = {
   payment_term_days: number
   tax_type: 'juristic' | 'individual'
   credit_limit: string | null
+  /** กลุ่มราคา (null = ไม่มี) */
+  price_group: Ref | null
   status: 'active' | 'inactive'
   /** สาขาเพิ่มเติม — มีเฉพาะ GET รายตัว */
   branches?: PartyBranch[]
@@ -55,7 +57,30 @@ export type SalesDocSummary = {
 export type ItemType = 'stock' | 'non_stock' | 'service'
 export type ItemRef = Ref & { type?: ItemType }
 
-export type SalesLine = { line_no: number; item: ItemRef; description: string; quantity: string; unit_price: string; amounts: Totals }
+/** discount = ส่วนลดท้ายบิลที่กระจายมาบรรทัดนี้ (amounts หักแล้ว) */
+export type SalesLine = { line_no: number; item: ItemRef; description: string; quantity: string; unit_price: string; discount?: string; amounts: Totals }
+
+/** ส่วนลดท้ายบิล: value = ร้อยละ / ยอดที่ตั้ง, amount = ยอดส่วนลดจริง, subtotal = ยอดก่อนส่วนลด (ตามราคาในเอกสาร) */
+export type DiscountKind = 'none' | 'percent' | 'amount'
+export type Discount = { kind: DiscountKind; value: string; amount: string; subtotal: string }
+
+/** GET /price-groups */
+export type PriceGroup = { id: string; code: string; name: string; status: 'active' | 'inactive'; customer_count: number; price_count: number }
+
+/** GET /prices — ราคาขายของกลุ่มราคา หรือ ลูกค้า ในช่วงวันที่ */
+export type Price = {
+  id: string
+  item: ItemRef
+  price_group: Ref | null
+  customer: Ref | null
+  unit_price: string
+  price_includes_vat: boolean
+  valid_from: string
+  valid_to: string | null
+}
+
+/** GET /prices/lookup — ราคาที่ใช้กับเอกสาร (แปลง VAT ตามเอกสารแล้ว) */
+export type PriceQuote = { item_id: string; unit_price: string; source: 'customer' | 'group' }
 /** ใบสั่งขายติดตามเฉพาะจำนวนที่ออกเอกสารขายแล้ว (ขายสินค้า / ขายบริการ) */
 export type OrderLine = SalesLine & { invoiced_quantity: string }
 
@@ -65,6 +90,7 @@ export type Quotation = SalesDocSummary & {
   payment_term_days: number
   order_id: string | null
   created_by: string
+  discount?: Discount
   lines: SalesLine[]
 }
 
@@ -77,6 +103,7 @@ export type Order = SalesDocSummary & {
   approved_at: string | null
   closed_at: string | null
   cancelled_at: string | null
+  discount?: Discount
   lines: OrderLine[]
   warnings?: string[]
 }
@@ -130,6 +157,7 @@ export type Invoice = InvoiceSummary & {
   price_includes_vat: boolean
   reference: string
   description: string
+  discount?: Discount
   vat_recognized?: string
   vat_undue?: string
   deposits_applied?: DepositApplied[]
@@ -143,6 +171,7 @@ export type Invoice = InvoiceSummary & {
     description?: string
     quantity: string
     unit_price: string
+    discount?: string
     amounts: Totals
     revenue_account_id: string
     cost: string
@@ -214,12 +243,16 @@ export type Letterhead = {
 }
 
 export const DOC_QUERY_KEYS = ['q', 'status', 'customer_id', 'start_date', 'end_date', 'sort', 'page', 'page_size'] as const
-export const CUSTOMER_QUERY_KEYS = ['q', 'status', 'sort', 'page', 'page_size'] as const
+export const CUSTOMER_QUERY_KEYS = ['q', 'status', 'price_group_id', 'sort', 'page', 'page_size'] as const
+export const PRICE_GROUP_QUERY_KEYS = ['q', 'status', 'sort', 'page', 'page_size'] as const
+export const PRICE_QUERY_KEYS = ['q', 'item_id', 'price_group_id', 'customer_id', 'date', 'sort', 'page', 'page_size'] as const
 
 export const BILLING_QUERY_KEYS = ['q', 'status', 'customer_id', 'start_date', 'end_date', 'sort', 'page', 'page_size'] as const
 
 export const perms = {
   customerManage: 'sales.customer:manage',
+  priceRead: 'sales.price:read',
+  priceManage: 'sales.price:manage',
   quotationManage: 'sales.quotation:manage',
   orderManage: 'sales.order:manage',
   orderApprove: 'sales.order:approve',
@@ -232,6 +265,8 @@ export const perms = {
 
 export const salesApi = {
   customers: (c: string) => `/companies/${c}/customers`,
+  priceGroups: (c: string) => `/companies/${c}/price-groups`,
+  prices: (c: string) => `/companies/${c}/prices`,
   quotations: (c: string) => `/companies/${c}/quotations`,
   orders: (c: string) => `/companies/${c}/sales-orders`,
   invoices: (c: string) => `/companies/${c}/sales-invoices`,
