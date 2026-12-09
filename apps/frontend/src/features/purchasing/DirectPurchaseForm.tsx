@@ -6,6 +6,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Alert, Button, ReferenceSelect, TextField } from '@/components'
 import { format, texts } from '@/config'
 import { normalizeAmount, toUnits } from '@/features/accounting/money'
+import { DepositsApply, depositsBody, useOpenDeposits, validateDeposits, type DepositInput } from '@/features/sales/DepositsApply'
 import { FormBar, FormSection } from '@/features/forms/FormParts'
 import { today } from '@/lib/format'
 import { apiRequest, errorMessage } from '@/lib/http'
@@ -24,6 +25,7 @@ const newLine = (): Line => ({ key: ++seq, item: null, description: '', quantity
  *
  *   ซื้อสินค้า: เลือกได้เฉพาะสินค้า (stock / ไม่นับสต็อก), คลังที่รับเข้า
  *   ซื้อบริการ: เลือกได้เฉพาะบริการ, เลขที่ใบกำกับที่มาพร้อมใบแจ้งหนี้ (ไม่บังคับ)
+ *   หักมัดจำ: แสดงเมื่อเลือกผู้ขายแล้วและมีสิทธิ์อ่านมัดจำ (openDepositsApi)
  */
 export function DirectPurchaseForm({
   flow,
@@ -34,6 +36,7 @@ export function DirectPurchaseForm({
   warehousesApi,
   docsPath,
   vat,
+  openDepositsApi,
 }: {
   flow: PurchaseKind
   apiPath: string
@@ -43,6 +46,8 @@ export function DirectPurchaseForm({
   warehousesApi: string
   docsPath: string
   vat: { registered: boolean; rate: string } | null
+  /** GET มัดจำคงเหลือของผู้ขาย (ไม่มีสิทธิ์อ่านมัดจำ = ไม่แสดงส่วนหักมัดจำ) */
+  openDepositsApi?: string
 }) {
   const t = texts.purchasing
   const f = t.fulfil
@@ -66,6 +71,13 @@ export function DirectPurchaseForm({
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const withDeposits = !!openDepositsApi
+  const { deposits, loading: loadingDeposits } = useOpenDeposits(openDepositsApi ?? '', withDeposits ? (supplier?.id ?? null) : null, 'supplier_id')
+  const [depositInput, setDepositInput] = useState<DepositInput>({})
+  const pickSupplier = (s: Ref | null) => {
+    setSupplier(s)
+    setDepositInput({})
+  }
   const up = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -82,6 +94,7 @@ export function DirectPurchaseForm({
       if (p === null || p === '' || toUnits(p) < 0n) errs[`price-${l.key}`] = tl.priceInvalid
       return { item_id: l.item?.id, description: l.description.trim(), quantity: q, unit_price: p }
     })
+    if (withDeposits) Object.assign(errs, validateDeposits(deposits, depositInput))
     setErrors(errs)
     if (Object.keys(errs).length) return focusFirstInvalid(formRef.current)
     const payload: Record<string, unknown> = {
@@ -95,6 +108,7 @@ export function DirectPurchaseForm({
       lines: body,
     }
     if (!service) payload.warehouse_id = warehouse?.id ?? null
+    if (withDeposits) payload.deposits = depositsBody(deposits, depositInput)
     if (service && head.taxInvoiceNo.trim()) {
       payload.tax_invoice_no = head.taxInvoiceNo.trim()
       payload.tax_invoice_date = head.taxInvoiceDate || head.invoiceDate || head.date
@@ -123,7 +137,7 @@ export function DirectPurchaseForm({
           source={suppliersApi}
           params={{ status: 'active' }}
           value={supplier}
-          onChange={setSupplier}
+          onChange={pickSupplier}
           error={errors.supplier}
           className="sm:col-span-2"
           texts={texts.reference}
@@ -262,6 +276,18 @@ export function DirectPurchaseForm({
           </Button>
         </div>
       </section>
+
+      {withDeposits && supplier && (
+        <DepositsApply
+          labels={t.depositsBlock}
+          deposits={deposits}
+          loading={loadingDeposits}
+          hasCustomer
+          input={depositInput}
+          onChange={setDepositInput}
+          errors={errors}
+        />
+      )}
 
       <FormBar>
         <div className="ml-auto flex gap-2">

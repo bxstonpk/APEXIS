@@ -6,6 +6,7 @@ import { findApp, visibleApps } from '@/config/apps'
 import { SalesDocForm } from '@/features/sales/SalesDocForm'
 import { CreateMenu } from './CreateMenu'
 import { depositPayload, SupplierDepositForm } from './DepositForm'
+import { DirectPurchaseForm } from './DirectPurchaseForm'
 import { PurchaseFulfilForm } from './FulfilForm'
 import { taxInvoicePayload, TaxInvoicesPanel } from './TaxInvoicesPanel'
 import { docTypeMenu, documentsHref, flows, PURCHASE_DOC_TYPES, type PurchaseOrder } from './types'
@@ -170,6 +171,43 @@ describe('มัดจำจ่ายผู้ขาย', () => {
     await userEvent.click(screen.getByRole('button', { name: t.actions.serviceInvoice }))
     await vi.waitFor(() => expect(posts(fetch)).toHaveLength(1))
     expect(bodyOf(posts(fetch)[0]!).deposits).toEqual([{ deposit_id: 'dep1', amount: '1000' }])
+  })
+})
+
+describe('ซื้อตรงหักมัดจำ', () => {
+  it('ส่วนหักมัดจำแสดงเมื่อเลือกผู้ขาย, โหลดมัดจำของผู้ขายนั้น, ส่ง deposits', async () => {
+    const open = [{ id: 'dep1', document_no: 'PD2026-000001', date: '2026-11-02', vat_rate: '7', base: '3000', vat: '210', remaining_amount: '3000' }]
+    const fetch = vi.fn(async (raw: string, init?: RequestInit) => {
+      const url = raw.replace('/api/v1', '')
+      if (init?.method === 'POST') return json(201, { data: { id: 'pi1', document_no: 'PI2026-000001' } })
+      if (url.startsWith('/dep/open')) return json(200, { data: open })
+      if (url.startsWith('/sup')) return json(200, { data: [{ id: 's1', code: 'S1', name: 'ผู้ขาย 1' }] })
+      if (url.startsWith('/it')) return json(200, { data: [{ id: 'i1', code: 'I1', name: 'สินค้า' }] })
+      return json(200, { data: [] })
+    })
+    vi.stubGlobal('fetch', fetch)
+    render(
+      <DirectPurchaseForm flow="goods" apiPath="/pi" suppliersApi="/sup" itemsApi="/it" itemTypes="stock,non_stock" warehousesApi="/w" docsPath="/d" vat={{ registered: true, rate: '7' }} openDepositsApi="/dep/open" />,
+    )
+    expect(screen.queryByText(t.depositsBlock.heading)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: new RegExp(t.orders.fields.supplier) }))
+    await userEvent.type(screen.getByRole('combobox', { name: texts.reference.search }), 'S')
+    await userEvent.click(await screen.findByRole('option', { name: /S1/ }))
+    const apply = await screen.findByLabelText(`${texts.sales.depositsBlock.apply} PD2026-000001`)
+    expect(calls(fetch).some(([u]) => u.includes('/dep/open?supplier_id=s1'))).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: line(texts.sales.lines.item) }))
+    await userEvent.type(screen.getByRole('combobox', { name: texts.reference.search }), 'I')
+    await userEvent.click(await screen.findByRole('option', { name: /I1/ }))
+    await userEvent.type(screen.getByLabelText(new RegExp(t.fulfil.supplierInvoiceNo)), 'INV-1')
+    await userEvent.type(screen.getByLabelText(line(texts.sales.lines.unitPrice)), '5000')
+    await userEvent.type(apply, '3001')
+    await userEvent.click(screen.getByRole('button', { name: t.actions.invoice }))
+    expect(posts(fetch)).toHaveLength(0)
+    await userEvent.clear(apply)
+    await userEvent.type(apply, '2000')
+    await userEvent.click(screen.getByRole('button', { name: t.actions.invoice }))
+    await vi.waitFor(() => expect(posts(fetch)).toHaveLength(1))
+    expect(bodyOf(posts(fetch)[0]!)).toMatchObject({ supplier_id: 's1', deposits: [{ deposit_id: 'dep1', amount: '2000' }] })
   })
 })
 

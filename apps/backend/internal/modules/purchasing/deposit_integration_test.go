@@ -140,6 +140,16 @@ func TestSupplierDepositFlow(t *testing.T) {
 		t.Fatalf("aging after cancel = %v", ag["totals"])
 	}
 
+	// ---------- ซื้อตรง (ไม่ผ่านใบสั่งจ้าง) หักมัดจำบางส่วน 1,000: ผู้ขายเดียวกัน ----------
+	direct := a.expect(a.do("POST", base+"/supplier-service-invoices", owner, obj{"supplier_id": sup, "supplier_invoice_no": "S-2", "date": "2026-02-12",
+		"lines": []obj{{"item_id": cons, "quantity": "2", "unit_price": "1000"}}, "deposits": []obj{{"deposit_id": depID, "amount": "1000"}}}), 201, "direct with deposit").data()
+	if direct["deposit_base"] != "1000" || direct["deposit_vat"] != "70" || direct["outstanding"] != "1070" {
+		t.Fatalf("direct invoice with deposit = %v", direct)
+	}
+	if o := open(); len(o) != 1 || o[0]["remaining_amount"] != "2000" {
+		t.Fatalf("open deposits after direct = %v", o)
+	}
+
 	// ---------- สิทธิ์: ไม่มีสิทธิ์มัดจำ ----------
 	role := a.expect(a.do("POST", base+"/roles", owner, obj{"code": "buyer", "name": "Buyer", "permissions": []string{"purchasing.service_invoice:read"}}), 201, "role").id()
 	a.expect(a.do("POST", base+"/members", owner, obj{"email": "staff@example.com", "role_ids": []string{role}}), 201, "add staff")

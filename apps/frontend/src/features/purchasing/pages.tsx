@@ -221,6 +221,7 @@ export async function PurchaseFulfilPage({
           warehousesApi={purchasingDocsApi.warehouses(companyId)}
           docsPath={docsPath}
           vat={await loadPurchaseVat(companyId)}
+          openDepositsApi={can(ctx.permissions, depositFlow.perms.read) ? `${depositFlow.api(companyId)}/open` : undefined}
         />
       </FormPage>
     )

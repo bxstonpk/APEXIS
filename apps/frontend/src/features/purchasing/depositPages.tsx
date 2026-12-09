@@ -130,6 +130,7 @@ export async function SupplierDepositViewPage({ companyId, docId, sp }: { compan
   const entryBase = has('ledger.entry:read') ? companyPath(companyId, 'accounting', 'entries') : null
   const actions: DocAction[] = []
   if (posted && !applied && canPost) actions.push({ kind: 'patch', status: 'cancelled', label: t.deposits.cancel, confirm: t.actions.confirm.cancelDoc, danger: true })
+  if (posted) actions.push({ kind: 'link', href: `${path}/${d.id}/print`, label: t.actions.print, icon: 'print' })
   // ใบสั่งของมัดจำเป็นได้ทั้งใบสั่งซื้อ / ใบสั่งจ้าง — ลิงก์ผ่านเอกสารซื้อ (ค้นด้วยเลขที่ใบสั่ง)
   const orderHref = `${purchasingPage(companyId, 'documents')}?q=${encodeURIComponent(d.order.order_no)}`
   const b = d.bill_from

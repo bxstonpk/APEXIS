@@ -46,6 +46,7 @@ var TemplateDocTypes = []string{
 	"sales.credit_note",
 	"purchasing.order",
 	"purchasing.work_order",
+	"purchasing.deposit",
 	"finance.receipt",
 	"finance.wht_certificate",
 	"finance.pnd3",
