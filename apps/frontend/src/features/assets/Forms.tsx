@@ -11,7 +11,7 @@ import { formatDate, today } from '@/lib/format'
 import { apiRequest, errorMessage } from '@/lib/http'
 import { showToast } from '@/lib/toast'
 import { focusFirstInvalid, normalizeCode, requiredMessage } from '@/lib/validation'
-import { positive, type Asset, type Category, type Ref, type Settings, type SourceLine } from './types'
+import { positive, sourceDefaults, type Asset, type Category, type Ref, type Settings, type SourceLine } from './types'
 
 const numField = '[&_input]:text-right [&_input]:tabular-nums'
 const MAX_LIFE = 1200
@@ -168,9 +168,9 @@ export function SettingsForm({ apiPath, journalsApi, accountsApi, canManage, set
 
 const lineKey = (l: { entry_id: string; line_no: number }) => `${l.entry_id}:${l.line_no}`
 
-/** ป้ายของรายการซื้อ: เลขที่รายการบัญชี #บรรทัด · วันที่ · คำอธิบาย · คงเหลือ */
+/** ป้ายของรายการซื้อ: เลขที่รายการบัญชี #บรรทัด · วันที่ · ผู้ขาย เอกสาร (หรือคำอธิบาย) · คงเหลือ */
 export function sourceLabel(l: SourceLine): string {
-  const what = l.description || l.reference
+  const what = l.document ? `${l.document.supplier.name} ${l.document.document_no}` : l.description || l.reference
   return [`${l.entry_no} #${l.line_no}`, formatDate(l.date), what, format(texts.assets.assets.sourcePick.remaining, { amount: formatAmount(l.remaining) })]
     .filter(Boolean)
     .join(' · ')
@@ -181,7 +181,7 @@ export function sourceLabel(l: SourceLine): string {
  * ที่มา: รายการซื้อที่ลงบัญชีแล้ว (เดบิตบัญชีราคาทุนของหมวด) หรือยอดยกมา
  * แผนก / สถานที่ เปลี่ยนผ่านการโอนย้ายหลังขึ้นทะเบียน; มีค่าเสื่อมที่ลงบัญชีแล้ว = แก้ข้อมูลที่มีผลต่อค่าเสื่อมไม่ได้
  */
-export function AssetForm({ apiPath, sourcesApi, departmentsApi, listHref, categories, canManage, asset }: {
+export function AssetForm({ apiPath, sourcesApi, departmentsApi, listHref, categories, canManage, asset, initialSource }: {
   apiPath: string
   sourcesApi: string
   departmentsApi: string
@@ -190,6 +190,8 @@ export function AssetForm({ apiPath, sourcesApi, departmentsApi, listHref, categ
   categories: Category[]
   canManage: boolean
   asset?: Asset
+  /** มาจากหน้ารอขึ้นทะเบียน: เลือกหมวด + รายการซื้อให้ (เติมชื่อ / ราคาทุน / วันที่ / แผนก เมื่อโหลดรายการแล้ว) */
+  initialSource?: { categoryId: string; entryId: string; lineNo: number }
 }) {
   const t = texts.assets.assets
   const f = t.fields
@@ -199,7 +201,7 @@ export function AssetForm({ apiPath, sourcesApi, departmentsApi, listHref, categ
   const form = useResourceForm({ apiPath, id: asset?.id, listHref })
   const [v, setV] = useState({
     source: asset?.source.kind ?? 'ledger',
-    category: asset?.category.id ?? '',
+    category: asset?.category.id ?? (categories.some((c) => c.id === initialSource?.categoryId) ? initialSource!.categoryId : ''),
     line: asset?.source.entry_id ? `${asset.source.entry_id}:${asset.source.line_no}` : '',
     openingAsOf: asset?.source.opening_as_of ?? '',
     openingAccumulated: asset && asset.source.kind === 'opening' ? asset.source.opening_accumulated : '0',
@@ -208,13 +210,19 @@ export function AssetForm({ apiPath, sourcesApi, departmentsApi, listHref, categ
     inServiceOn: asset?.in_service_on ?? '',
     cost: asset?.cost ?? '',
     salvage: asset?.salvage_value ?? '0',
-    life: asset?.useful_life_months ? String(asset.useful_life_months) : '',
+    life: asset?.useful_life_months
+      ? String(asset.useful_life_months)
+      : (() => {
+          const c = categories.find((x) => x.id === initialSource?.categoryId)
+          return c?.depreciable ? String(c.useful_life_months) : ''
+        })(),
     location: asset?.location ?? '',
     note: asset?.note ?? '',
   })
   const [department, setDepartment] = useState<RefOption | null>(asset?.department ?? null)
   const [lines, setLines] = useState<SourceLine[] | null>(null)
   const [linesError, setLinesError] = useState<string | null>(null)
+  const [pending, setPending] = useState(initialSource ? `${initialSource.entryId}:${initialSource.lineNo}` : '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((s) => ({ ...s, [k]: e.target.value }))
   const category = categories.find((c) => c.id === v.category) ?? null
@@ -227,8 +235,8 @@ export function AssetForm({ apiPath, sourcesApi, departmentsApi, listHref, categ
     const ctrl = new AbortController()
     setLines(null)
     setLinesError(null)
-    apiRequest<{ data: SourceLine[] }>(`${sourcesApi}?category_id=${encodeURIComponent(v.category)}`, { signal: ctrl.signal }).then(
-      (r) => setLines(r.data),
+    apiRequest<SourceLine[]>(`${sourcesApi}?category_id=${encodeURIComponent(v.category)}`, { signal: ctrl.signal }).then(
+      (r) => setLines(r),
       (err: unknown) => {
         if (!ctrl.signal.aborted) setLinesError(errorMessage(err))
       },
@@ -241,15 +249,24 @@ export function AssetForm({ apiPath, sourcesApi, departmentsApi, listHref, categ
     setV((s) => ({ ...s, category: id, line: '', life: c?.depreciable ? String(c.useful_life_months) : s.life }))
   }
 
-  function pickLine(key: string) {
-    const l = lines?.find((x) => lineKey(x) === key)
+  function pickLine(key: string, from: SourceLine[] | null = lines) {
+    const l = from?.find((x) => lineKey(x) === key)
+    const d = l && sourceDefaults(l)
     setV((s) => ({
       ...s,
       line: key,
-      ...(l ? { cost: l.remaining, acquiredOn: l.date, name: s.name || l.description } : {}),
+      ...(l && d ? { cost: d.cost, acquiredOn: l.date, name: s.name || d.name } : {}),
     }))
     if (l?.department) setDepartment(l.department)
   }
+
+  // รายการที่เลือกมาจากหน้ารอขึ้นทะเบียน: เลือกให้เมื่อรายการของหมวดโหลดเสร็จ (ครั้งเดียว)
+  useEffect(() => {
+    if (!pending || !lines) return
+    setPending('')
+    if (lines.some((x) => lineKey(x) === pending)) pickLine(pending, lines)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, pending])
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()

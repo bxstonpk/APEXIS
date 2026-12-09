@@ -6,11 +6,14 @@ package purchasing_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"apexis/backend/internal/modules/identity"
 	"apexis/backend/internal/modules/inventory"
@@ -258,6 +261,13 @@ func TestPurchasingFlow(t *testing.T) {
 		gr["accounting_system"] != "perpetual" || gr["entry_no"] == "" || grLines[0]["account_id"] != invAcc || grLines[1]["account_id"] != purchaseAcc {
 		t.Fatalf("receipt = %v", gr)
 	}
+	// เอกสารซื้อของรายการบัญชี (ทรัพย์สินถาวรใช้แสดงที่มา): ใบรับ + บรรทัดที่ลงเดบิตบัญชีของสินค้า
+	if docs, err := a.pur.PurchaseDocuments(context.Background(), uuid.MustParse(company), []uuid.UUID{uuid.MustParse(gr["entry_id"].(string)), uuid.New()}); err != nil ||
+		len(docs) != 1 || docs[0].Type != "goods_receipt" || docs[0].DocumentNo != "RC2026-000001" || docs[0].Supplier.Code != "V" || len(docs[0].Items) != 2 ||
+		docs[0].Items[0].Item.Code != "A" || docs[0].Items[0].Amount.String() != "400" || docs[0].Items[0].Quantity.String() != "4" ||
+		docs[0].Items[1].AccountID.String() != purchaseAcc {
+		t.Fatalf("purchase documents = %+v, %v", docs, err)
+	}
 	onHand := a.expect(a.do("GET", base+"/reports?book=stock-on-hand&end_date=2026-02-28", owner, nil), 200, "stock on hand").data()
 	if onHand["total_value"] != "400" {
 		t.Fatalf("stock value after receipt = %v", onHand["total_value"])
@@ -279,6 +289,11 @@ func TestPurchasingFlow(t *testing.T) {
 		pi["totals"].(obj)["vat"] != "65.8" || pi["totals"].(obj)["gross"] != "1005.8" ||
 		piLines[0]["price_variance"] != "40" || piLines[0]["price_variance_account_id"] != varianceAcc || piLines[1]["price_variance"] != "0" {
 		t.Fatalf("invoice = %v", pi)
+	}
+	if docs, err := a.pur.PurchaseDocuments(context.Background(), uuid.MustParse(company), []uuid.UUID{uuid.MustParse(pi["entry_id"].(string))}); err != nil ||
+		len(docs) != 1 || docs[0].Type != "supplier_invoice" || len(docs[0].Items) != 1 || docs[0].Items[0].Amount.String() != "40" ||
+		docs[0].Items[0].AccountID.String() != varianceAcc {
+		t.Fatalf("invoice purchase documents = %+v, %v", docs, err)
 	}
 	a.expect(a.do("POST", base+"/supplier-invoices", owner, invoice("INV-1", qty(1, "1"))), 422, "nothing left to invoice")
 

@@ -598,6 +598,66 @@ async function payroll(code) {
   console.log(`✓ ${code} เงินเดือน (พนักงาน / ลงเวลา / ลา / เงินกู้ / งวดเงินเดือน)`)
 }
 
+// ---------- ทรัพย์สินถาวร (ทุกบริษัทตัวอย่าง — ข้ามถ้ามีทรัพย์สินแล้ว) ----------
+// ยอดยกมา: ที่ดิน + อาคารสำนักงาน (ค่าเสื่อมสะสมยกมา) → ซื้อโน้ตบุ๊ก 3 เครื่อง + เครื่องพิมพ์ (ใบสั่งซื้อ → รับ → แจ้งหนี้ → จ่าย)
+//   (บริษัทที่ไม่มีบัญชี GR/IR เช่น ธุรกิจบริการ = บันทึกรายการบัญชีซื้อเอง — รอขึ้นทะเบียนแสดงเป็นรายการบัญชีที่ไม่มีเอกสารซื้อ)
+// → ขึ้นทะเบียนโน้ตบุ๊ก 2 เครื่อง + เครื่องพิมพ์ (โน้ตบุ๊กเครื่องที่ 3 ค้างอยู่ใน "รอขึ้นทะเบียน") → ค่าเสื่อม ต.ค. 2569
+// รันซ้ำได้: ข้ามขั้นที่ทำไปแล้ว (ดูจากชื่อทรัพย์สิน / รหัสสินค้า)
+async function fixedAssets(code) {
+  const co = list(await req('GET', `/me/companies?q=${code}&page_size=50`)).find((c) => c.code === code)
+  if (!co) return
+  const C = `/companies/${co.id}`
+  const names = new Set(list(await req('GET', `${C}/fixed-assets?page_size=100`)).map((a) => a.name))
+  if (names.has('เครื่องพิมพ์มัลติฟังก์ชัน')) {
+    console.log(`- ${code} ทรัพย์สินมีอยู่แล้ว ข้าม`)
+    return
+  }
+  const cats = Object.fromEntries(list(await req('GET', `${C}/fixed-asset-categories?page_size=50`)).map((c) => [c.code, c]))
+  const find = async (path, code) => list(await req('GET', `${C}/${path}?q=${code}&page_size=5`)).find((x) => x.code === code)
+  const [supplier, wh, bank, uom] = [await find('suppliers', 'S001'), await find('warehouses', 'WH-MAIN'), await find('cash-accounts', 'KBANK'), await find('uoms', 'EA')]
+  const equipment = cats.EQUIPMENT
+  // ยอดยกมา ณ 31 ธ.ค. 2568
+  if (!names.has('ที่ดินสำนักงานใหญ่ 1 ไร่')) await req('POST', `${C}/fixed-assets`, { source: 'opening', opening_as_of: '2025-12-31', name: 'ที่ดินสำนักงานใหญ่ 1 ไร่', category_id: cats.LAND.id, acquired_on: '2020-01-15', cost: '3000000', salvage_value: '0', useful_life_months: 0, location: 'สำนักงานใหญ่' })
+  if (!names.has('อาคารสำนักงาน 3 ชั้น')) await req('POST', `${C}/fixed-assets`, {
+    source: 'opening', opening_as_of: '2025-12-31', opening_accumulated: '600000', name: 'อาคารสำนักงาน 3 ชั้น', category_id: cats.BUILDING.id,
+    acquired_on: '2021-01-01', cost: '2400000', salvage_value: '0', useful_life_months: 240, location: 'สำนักงานใหญ่',
+  })
+  // ซื้อ: สินค้าไม่นับสต็อกที่บัญชีซื้อ = บัญชีราคาทุนของหมวดอุปกรณ์
+  const grir = (await req('GET', `${C}/purchasing-settings`)).grir_account_id
+  if (grir) {
+    const item = async (c, name) => (await find('items', c)) ?? req('POST', `${C}/items`, { code: c, name, type: 'non_stock', uom_id: uom.id, purchase_account_id: equipment.cost_account.id, status: 'active' })
+    const [nb, prn] = [await item('FA-NB', 'โน้ตบุ๊กสำนักงาน'), await item('FA-PRN', 'เครื่องพิมพ์มัลติฟังก์ชัน')]
+    const lines = [{ item_id: nb.id, quantity: '3', unit_price: '28000' }, { item_id: prn.id, quantity: '1', unit_price: '15000' }]
+    const po = await req('POST', `${C}/purchase-orders`, { supplier_id: supplier.id, date: day(5), delivery_date: day(5), price_includes_vat: false, description: 'ซื้ออุปกรณ์สำนักงาน', lines })
+    await req('PATCH', `${C}/purchase-orders/${po.id}`, { status: 'approved' })
+    const ol = lines.map((l, i) => ({ order_line_no: i + 1, quantity: l.quantity }))
+    await req('POST', `${C}/goods-receipts`, { order_id: po.id, date: day(5), warehouse_id: wh.id, lines: ol })
+    const inv = await req('POST', `${C}/supplier-invoices`, { order_id: po.id, supplier_invoice_no: `IT-${code}-01`, date: day(5), lines: ol })
+    await req('POST', `${C}/payments`, {
+      kind: 'supplier', supplier_id: supplier.id, date: day(12), lines: [{ invoice_id: inv.id, amount: inv.totals.gross }],
+      methods: [{ cash_account_id: bank.id, amount: inv.totals.gross, reference: 'โอนผ่านธนาคาร' }],
+    })
+  } else {
+    const gl = async (c) => list(await req('GET', `${C}/accounts?q=${c}&page_size=5`)).find((a) => a.code === c)
+    const gen = list(await req('GET', `${C}/journals?page_size=50`)).find((j) => j.code === 'GEN')
+    await req('POST', `${C}/journal-entries`, {
+      journal_id: gen.id, date: day(5), description: 'ซื้ออุปกรณ์สำนักงาน (โอนเงิน)', reference: `IT-${code}-01`, status: 'posted', lines: [
+        { account_id: equipment.cost_account.id, debit: '99000', credit: null, description: 'โน้ตบุ๊กสำนักงาน 3 เครื่อง + เครื่องพิมพ์มัลติฟังก์ชัน' },
+        { account_id: (await gl('1101030100')).id, debit: null, credit: '99000' },
+      ],
+    })
+  }
+  const src = list(await req('GET', `${C}/fixed-asset-sources?category_id=${equipment.id}`)).find((s) => s.date === day(5) && Number(s.remaining) === 99000)
+  if (!src) throw new Error('ไม่พบรายการซื้ออุปกรณ์ที่รอขึ้นทะเบียน')
+  const register = (name, cost, location) =>
+    req('POST', `${C}/fixed-assets`, { source: 'ledger', entry_id: src.entry_id, line_no: src.line_no, name, category_id: equipment.id, cost, salvage_value: '0', useful_life_months: 36, location })
+  await register('โน้ตบุ๊กสำนักงาน #1', '28000', 'ฝ่ายบัญชี')
+  await register('โน้ตบุ๊กสำนักงาน #2', '28000', 'ฝ่ายขาย')
+  await register('เครื่องพิมพ์มัลติฟังก์ชัน', '15000', 'ห้องธุรการ')
+  await req('POST', `${C}/depreciation-runs`, { year: 2026, month: 10 })
+  console.log(`✓ ${code} ทรัพย์สินถาวร`)
+}
+
 for (const fn of [trading, service, manufacturing, construction]) {
   try {
     await fn()
@@ -618,6 +678,12 @@ for (const code of ['DEMO-TRD', 'DEMO-SVC', 'DEMO-MFG', 'DEMO-CON']) {
     await taxFilings(code)
   } catch (e) {
     console.error(`✗ taxFilings ${code}: ${e.message}`)
+    process.exitCode = 1
+  }
+  try {
+    await fixedAssets(code)
+  } catch (e) {
+    console.error(`✗ fixedAssets ${code}: ${e.message}`)
     process.exitCode = 1
   }
 }

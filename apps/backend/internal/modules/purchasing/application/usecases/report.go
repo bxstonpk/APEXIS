@@ -87,3 +87,19 @@ func (uc *ReportUseCases) Aging(ctx context.Context, in dto.List[dto.AgingFilter
 		return dto.Aging{AsOf: in.Filter.AsOf, Rows: rows, Totals: totals}, err
 	})
 }
+
+// EntryDocuments: เอกสารซื้อของรายการบัญชีที่ขอ + รหัส / ชื่อสินค้า (1 query + สินค้า 1 query)
+// ไม่ตรวจสิทธิ์ — module ที่เรียก (ทรัพย์สินถาวร) ตรวจสิทธิ์ของตัวเองแล้ว
+func (uc *ReportUseCases) EntryDocuments(ctx context.Context, companyID vo.CompanyID, entryIDs []vo.EntryID) ([]dto.EntryDocument, error) {
+	docs, err := uc.reports.EntryDocuments(ctx, companyID, entryIDs)
+	if err != nil || len(docs) == 0 {
+		return docs, err
+	}
+	var refs []*dto.Ref
+	for i := range docs {
+		for j := range docs[i].Items {
+			refs = append(refs, &docs[i].Items[j].Item)
+		}
+	}
+	return docs, uc.itemRefs(ctx, companyID, refs)
+}

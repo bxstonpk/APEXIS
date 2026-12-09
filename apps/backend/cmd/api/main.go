@@ -151,7 +151,7 @@ func run(logger *slog.Logger) error {
 	manufacturingModule := manufacturing.New(db, identityModule, organizationModule, ledgerModule, inventoryModule)
 	manufacturingModule.RegisterRoutes(mux)
 	// ทรัพย์สินถาวร: ขึ้นทะเบียนจากบรรทัดบัญชีราคาทุนที่ผ่านแล้ว / ยกมา, ค่าเสื่อมประจำเดือน, โอนย้าย, ขาย / ตัดจำหน่าย
-	assetsModule := assets.New(db, identityModule, organizationModule, ledgerModule)
+	assetsModule := assets.New(db, identityModule, organizationModule, ledgerModule, purchasingModule)
 	assetsModule.RegisterRoutes(mux)
 	// ตั้งค่าบริษัทใหม่ใน transaction เดียวกับการสร้างบริษัท: ผังบัญชีมาตรฐานตามประเภทธุรกิจก่อน แล้วค่าตั้งของแต่ละ module
 	organizationModule.OnCompanyCreated(ledgerModule.ProvisionCompany)
