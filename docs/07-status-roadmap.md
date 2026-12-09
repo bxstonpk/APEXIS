@@ -153,6 +153,9 @@
     - ledger: public API `BankLines` + `integration.LedgerAccountLine` (บรรทัดของบัญชีเดียว พร้อม reversal_of_id)
     - frontend: เมนู "กระทบยอดธนาคาร" ในแอปการเงิน — ประวัติ, หน้ากระทบยอด (สรุปสองฝั่ง, เลือกบรรทัดสองตาราง → จับคู่, จับคู่อัตโนมัติ, เพิ่มรายการ, ปิดกระทบยอด), นำเข้าไฟล์ (เลือกคอลัมน์ + ตัวอย่าง), เอกสารที่ปิด (พิมพ์ / เปิดใหม่)
     - ยังไม่ทำ: รูปแบบไฟล์สำเร็จรูปตามธนาคาร, OFX / MT940, สร้างรายการบัญชีจากรายการธนาคาร (ค่าธรรมเนียม / ดอกเบี้ย), ตั้งกฎจับคู่
+46. **บริษัท inactive = อ่านอย่างเดียว ครบทุก module (ค8)** (2026-12-09, branch `feat/inactive-readonly`) — ดู 02-architecture §2.7
+    - ตรวจทุก module: ทุกการเขียนผ่าน `write` / `writeWith` / `systemWrite` ที่อ่าน `organization.CompanySettings(ctx).Active` ใน transaction เดียวกัน — ไม่พบจุดรั่ว
+    - เพิ่ม integration test `TestInactiveCompanyReadOnly` ใน sales, purchasing, finance (รวมเงินสดย่อย), hr, manufacturing, assets: ปิดบริษัท → เขียนได้ 422 / อ่านได้ 200 → เปิดกลับ → เขียนได้
 45. **พิมพ์ใบสรุปค่าแรง / สลิปผ่านแม่แบบเอกสาร (ค3)** (2026-12-09, branch `feat/hr-print`)
     - organization: ชนิดแม่แบบ `hr.pay_run`, `hr.contractor_slip`, `hr.payslip`
     - frontend: แม่แบบมาตรฐานกลุ่มใหม่ "สลิป" (1 คนต่อหน้า: รายได้ | รายการหัก, รับสุทธิ + ตัวอักษร, ลงนามผู้รับ / ผู้จ่าย); ใบสรุปค่าแรงใช้แม่แบบเอกสารทั่วไป (1 แถวต่อผู้รับเหมา); สลิปเงินเดือนเปลี่ยนจากหน้าจอ React มาใช้แม่แบบ
@@ -194,7 +197,7 @@
 | ชื่อ package `domain/errors` | `domainerrors` (import เป็น `domain`) | กันชนกับ `errors` ของ standard library |
 | FK ข้าม module | `identity_roles` / `identity_memberships` เก็บ `company_id` โดยไม่มี FK ไป `organization_companies` | ให้ module แยก schema ได้; บริษัทกับ owner ถูกสร้างใน transaction เดียวกันเสมอ |
 | `GET /me/companies` ใช้ 2 คิวรี | identity คืน id → organization กรอง / แบ่งหน้า | JOIN ข้าม module ไม่ได้ (สเปก §13 อนุญาตเมื่อมีเหตุผล) |
-| บริษัท inactive | อ่านได้, เขียนข้อมูลของบริษัทไม่ได้ (422), แก้บริษัทเพื่อเปิดกลับได้; จัดการ role / สมาชิกยังได้ | **รอยืนยัน** — เดิมใน identity บริษัท inactive = ห้ามเข้าทุกอย่าง แต่ไม่มีทางเปิดกลับ |
+| บริษัท inactive | อ่านได้, เขียนข้อมูลของบริษัทไม่ได้ (422), แก้บริษัทเพื่อเปิดกลับได้; จัดการ role / สมาชิกยังได้ | ยืนยันแล้ว (2026-12-09) — บังคับครบทุก module และมี test ทุก module; เดิมใน identity บริษัท inactive = ห้ามเข้าทุกอย่าง แต่ไม่มีทางเปิดกลับ |
 | ปีบัญชีซ้อนกัน | ตรวจใน application + UNIQUE `(company_id, year)` | ถ้าต้องการกันที่ DB 100% เพิ่ม exclusion constraint (`btree_gist`) ได้ |
 | ลบบริษัท / ลบปีบัญชี | ไม่มี endpoint | ปิดบริษัทด้วย status แทน; ข้อมูลบัญชีไม่ควรหาย |
 | Audit | ยังไม่ทำ | สเปกระบุ "ถ้าจำเป็น" — ledger มี created_by / posted_by / posted_at แต่ยังไม่มีประวัติการแก้ draft |
@@ -233,7 +236,7 @@
 | ลำดับ | งาน |
 |---|---|
 | 1 | commit งานปัจจุบัน (แยก commit: refactor identity / platform / organization / ย้ายบริษัท / docs) |
-| 2 | ยืนยันกฎ "บริษัท inactive = อ่านอย่างเดียว" |
+| 2 | ~~ยืนยันกฎ "บริษัท inactive = อ่านอย่างเดียว"~~ (ทำแล้ว 2026-12-09) |
 | 3 | CI (vet + unit + integration กับ Postgres) และ Dockerfile |
 | 4 | Versioned migration แทน AutoMigrate |
 | 5 | ~~Audit log ร่วม (platform) — ใช้ transaction เดียวกับการเขียน~~ (ทำแล้ว 2026-12-09 — trigger ของฐานข้อมูล) |
