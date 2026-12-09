@@ -110,6 +110,7 @@ export const apps: readonly AppDefinition[] = [
     menu: [
       { path: 'dashboard', permission: 'inventory.report:read' },
       { path: 'documents', permission: 'inventory.document:read' },
+      { path: 'counts', permission: 'inventory.count:read' },
       { path: 'items', permission: 'inventory.item:read' },
       { path: 'categories', permission: 'inventory.category:read' },
       { path: 'uoms', permission: 'inventory.uom:read' },

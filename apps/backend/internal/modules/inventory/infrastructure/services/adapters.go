@@ -156,3 +156,37 @@ func (l *Ledger) Reverse(ctx context.Context, companyID vo.CompanyID, userID vo.
 func (o *Organization) DocumentFormat(ctx context.Context, companyID vo.CompanyID, docType string) (numbering.Format, error) {
 	return o.org.DocumentFormat(ctx, uuid.UUID(companyID), docType)
 }
+
+// PurchasingAccess คือ public API ของจัดซื้อที่ inventory ใช้ (ผูกหลังสร้าง module ด้วย inventory.Module.UsePurchasing
+// เพราะจัดซื้อพึ่งพา inventory อยู่แล้ว)
+type PurchasingAccess interface {
+	OnOrderQuantities(ctx context.Context, companyID uuid.UUID, itemIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
+}
+
+var _ ports.Purchasing = (*Purchasing)(nil)
+
+// Purchasing: ยังไม่ผูก = ไม่มีจำนวนค้างรับ
+type Purchasing struct{ src PurchasingAccess }
+
+func NewPurchasing() *Purchasing { return &Purchasing{} }
+
+func (p *Purchasing) Bind(src PurchasingAccess) { p.src = src }
+
+func (p *Purchasing) OnOrder(ctx context.Context, companyID vo.CompanyID, itemIDs []vo.ItemID) (map[vo.ItemID]vo.Quantity, error) {
+	out := make(map[vo.ItemID]vo.Quantity)
+	if p.src == nil || len(itemIDs) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, len(itemIDs))
+	for i, id := range itemIDs {
+		ids[i] = uuid.UUID(id)
+	}
+	q, err := p.src.OnOrderQuantities(ctx, uuid.UUID(companyID), ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, n := range q {
+		out[vo.ItemID(id)] = n
+	}
+	return out, nil
+}

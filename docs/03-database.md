@@ -101,6 +101,8 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `inventory_number_sequences` | company_id, doc_type, period_key, last_no | PK `(company_id, doc_type, period_key)` (แทน `inventory_sequences`) |
 | `inventory_settings` | company_id, default_purchase_account_id, default_inventory_account_id, cogs_account_id, journal_id | PK company_id — แถวนี้ใช้ lock การเปลี่ยนระบบบัญชี (FOR UPDATE) เทียบกับการลงบัญชีซื้อ (FOR SHARE) |
 | `inventory_accounting_systems` | company_id, from_year, system | PK `(company_id, from_year)`; CHECK system IN (perpetual, periodic) |
+| `inventory_counts` | id, company_id, count_no, count_date, warehouse_id, description, status, adjustment_id, created_by, confirmed_at/by, cancelled_at/by | UNIQUE `(company_id, count_no) WHERE count_no IS NOT NULL`; **CHECK ไม่ใช่ draft ต้องมีเลขที่ + ผู้ยืนยัน**; CHECK ยกเลิกต้องมีผู้ยกเลิก; CHECK status; FK adjustment → `inventory_documents` RESTRICT; index `(company_id, count_date)` |
+| `inventory_count_lines` | count_id, item_id, system_quantity, counted_quantity (null = ยังไม่นับ), unit_cost, note | PK `(count_id, item_id)`; FK CASCADE / item RESTRICT; CHECK counted ≥ 0, unit_cost ≥ 0 |
 | `inventory_period_closings` | id, company_id, fiscal_period_id, fiscal_year, period_end, entry_id, entry_no, adjustment, status, created_by, cancelled_at/by | **partial UNIQUE `(company_id, fiscal_period_id) WHERE status = 'posted'`** (งวดละครั้ง); index `(company_id, period_end)` |
 
 เพิ่มในตารางเดิม: `inventory_items` / `inventory_item_categories` มี `purchase_account_id`, `inventory_account_id`, `revenue_account_id` (บัญชีของ ledger, ไม่มี FK); `inventory_documents` มี `fiscal_year` (ใช้ตรวจการเปลี่ยนระบบบัญชี — เอกสารเก่าเติมจากเลขที่ตอน migrate)

@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"apexis/backend/internal/modules/inventory/application/dto"
+	"apexis/backend/internal/modules/inventory/application/ports"
 	"apexis/backend/internal/modules/inventory/application/ports/repositories"
 	vo "apexis/backend/internal/modules/inventory/domain/value_objects"
 )
@@ -15,6 +16,7 @@ type ReportUseCases struct {
 	stock      repositories.StockRepository
 	items      repositories.ItemRepository
 	warehouses repositories.WarehouseRepository
+	purchasing ports.Purchasing
 }
 
 // Dashboard: ภาพรวมคลังสินค้า — สิทธิ์เดียวกับรายงาน (inventory.report:read), อ่านอย่างเดียว ไม่ใช้ transaction
@@ -35,6 +37,39 @@ func (uc *ReportUseCases) StockOnHand(ctx context.Context, in dto.List[dto.Stock
 		return dto.StockOnHand{}, err
 	}
 	return dto.StockOnHand{AsOf: in.Filter.AsOf, Rows: rows, TotalValue: total}, nil
+}
+
+// Reorder รายงานจุดสั่งซื้อ: คงเหลือรวมทุกคลัง ณ วันที่ (แบ่งหน้าใน DB) + จำนวนค้างรับจากจัดซื้อเฉพาะสินค้าในหน้านี้
+// (2 query — ค้างรับเป็นข้อมูลของ module จัดซื้อ จึง JOIN ไม่ได้)
+func (uc *ReportUseCases) Reorder(ctx context.Context, in dto.List[dto.ReorderFilter]) (dto.Reorder, error) {
+	if err := uc.authorize(ctx, in.Actor, vo.PermReportRead); err != nil {
+		return dto.Reorder{}, err
+	}
+	rows, err := uc.stock.Reorder(ctx, in.CompanyID, in.Filter)
+	if err != nil {
+		return dto.Reorder{}, err
+	}
+	onOrder := map[vo.ItemID]vo.Quantity{}
+	if uc.purchasing != nil && len(rows.Items) > 0 {
+		ids := make([]vo.ItemID, len(rows.Items))
+		for i, r := range rows.Items {
+			if ids[i], err = vo.ParseID[vo.ItemID](r.Item.ID); err != nil {
+				return dto.Reorder{}, err
+			}
+		}
+		if onOrder, err = uc.purchasing.OnOrder(ctx, in.CompanyID, ids); err != nil {
+			return dto.Reorder{}, err
+		}
+	}
+	for i, r := range rows.Items {
+		id, _ := vo.ParseID[vo.ItemID](r.Item.ID)
+		r.OnOrder = onOrder[id]
+		if short := r.ReorderPoint.Sub(r.OnHand).Sub(r.OnOrder); short.IsPositive() {
+			r.Shortage = short
+		}
+		rows.Items[i] = r
+	}
+	return dto.Reorder{AsOf: in.Filter.AsOf, Rows: rows}, nil
 }
 
 // StockCard การเคลื่อนไหวของสินค้า: ยอดยกมา + รายการพร้อมยอดสะสม (แบ่งหน้าใน DB)

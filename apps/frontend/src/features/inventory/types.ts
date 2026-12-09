@@ -97,9 +97,45 @@ export type StockCard = {
   }[]
 }
 
+export type CountStatus = 'draft' | 'confirmed' | 'cancelled'
+
+export type CountSummary = {
+  id: string
+  count_no: string
+  date: string
+  warehouse: Ref
+  description: string
+  status: CountStatus
+  line_count: number
+  counted_count: number
+  difference_count: number
+  adjustment: { id: string; document_no: string } | null
+}
+
+export type CountLine = {
+  item: Ref
+  uom_code: string
+  system_quantity: string
+  counted_quantity: string | null
+  difference: string | null
+  unit_cost: string | null
+  note: string
+}
+
+export const COUNT_TONES: Record<string, 'success' | 'neutral' | 'warning' | 'info'> = { draft: 'info', confirmed: 'success', cancelled: 'warning' }
+
+export type StockCount = CountSummary & { created_by: string; confirmed_at: string | null; cancelled_at: string | null; lines: CountLine[] }
+
+export type ReorderReport = {
+  book: string
+  as_of: string
+  rows: { item: Ref; uom_code: string; reorder_point: string; on_hand: string; on_order: string; shortage: string }[]
+}
+
 export const MASTER_QUERY_KEYS = ['q', 'status', 'sort', 'page', 'page_size'] as const
 export const ITEM_QUERY_KEYS = ['q', 'status', 'type', 'category_id', 'sort', 'page', 'page_size'] as const
 export const DOC_QUERY_KEYS = ['q', 'type', 'status', 'warehouse_id', 'item_id', 'start_date', 'end_date', 'sort', 'page', 'page_size'] as const
+export const COUNT_QUERY_KEYS = ['q', 'status', 'warehouse_id', 'start_date', 'end_date', 'sort', 'page', 'page_size'] as const
 
 export const invPerms = {
   uomRead: 'inventory.uom:read',
@@ -118,6 +154,8 @@ export const invPerms = {
   settingsManage: 'inventory.settings:manage',
   closingRead: 'inventory.closing:read',
   closingPost: 'inventory.closing:post',
+  countRead: 'inventory.count:read',
+  countManage: 'inventory.count:manage',
 } as const
 
 export const invApi = {
@@ -126,6 +164,7 @@ export const invApi = {
   warehouses: (c: string) => `/companies/${c}/warehouses`,
   items: (c: string) => `/companies/${c}/items`,
   documents: (c: string) => `/companies/${c}/stock-documents`,
+  counts: (c: string) => `/companies/${c}/stock-counts`,
   settings: (c: string) => `/companies/${c}/inventory-settings`,
   accountingSystem: (c: string, year: number) => `/companies/${c}/inventory-settings/accounting-systems/${year}`,
   closings: (c: string) => `/companies/${c}/inventory-closings`,
