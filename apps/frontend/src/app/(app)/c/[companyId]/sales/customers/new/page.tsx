@@ -18,7 +18,7 @@ export default async function Page({ params }: { params: Promise<{ companyId: st
   const path = salesPage(companyId, 'customers')
   return (
     <FormPage crumb={{ app: texts.apps.sales.name, label: t.heading, href: path }} title={t.newTitle}>
-      <CustomerForm apiPath={salesApi.customers(companyId)} lookupApi={vatRegistrantsApi(companyId)} customersPath={salesPage(companyId, 'customers')} listHref={path} canManage />
+      <CustomerForm apiPath={salesApi.customers(companyId)} lookupApi={vatRegistrantsApi(companyId)} priceGroupsApi={can(ctx.permissions, perms.priceRead) ? salesApi.priceGroups(companyId) : undefined} customersPath={salesPage(companyId, 'customers')} listHref={path} canManage />
     </FormPage>
   )
 }

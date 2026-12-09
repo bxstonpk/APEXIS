@@ -22,6 +22,9 @@ var (
 	ErrInvalidLine       = errors.New("invalid line")   // detailed
 	ErrInvalidCreditKind = errors.New("kind must be return or allowance")
 	ErrReasonRequired    = errors.New("reason is required (at most 500 characters)")
+	ErrInvalidDiscount   = errors.New("invalid discount") // detailed
+	ErrInvalidPeriod     = errors.New("valid_to must not be before valid_from")
+	ErrPriceTarget       = errors.New("price must be for either a price group or a customer")
 )
 
 // ไม่พบ (404)
@@ -33,6 +36,8 @@ var (
 	ErrInvoiceNotFound     = errors.New("sales invoice not found") // detailed
 	ErrItemNotFound        = errors.New("item not found")          // detailed
 	ErrCreditNoteNotFound  = errors.New("credit note not found")
+	ErrPriceGroupNotFound  = errors.New("price group not found")
+	ErrPriceNotFound       = errors.New("price not found")
 )
 
 // ขัดแย้ง (409)
@@ -41,39 +46,42 @@ var (
 	ErrInUse          = errors.New("record is referenced by other records")
 	ErrDocumentNoUsed = errors.New("document number is already used (check the document number format)")
 	ErrQuotationUsed  = errors.New("quotation already has a sales order")
-	ErrTaxIDExists    = errors.New("tax id already belongs to another customer") // detailed: รหัสที่มีอยู่ — เพิ่มสาขาที่รหัสนั้นแทน
+	ErrTaxIDExists    = errors.New("tax id already belongs to another customer")           // detailed: รหัสที่มีอยู่ — เพิ่มสาขาที่รหัสนั้นแทน
+	ErrPriceOverlap   = errors.New("price period overlaps another price of the same item") // detailed
 )
 
 // ผิดกฎธุรกิจ (422)
 var (
-	ErrCompanyInactive   = errors.New("company is inactive (read-only)")
-	ErrCustomerInactive  = errors.New("customer is inactive")
-	ErrItemInactive      = errors.New("item is inactive") // detailed
-	ErrVatNotApplicable  = errors.New("company is not VAT registered (prices cannot include VAT)")
-	ErrNotDraft          = errors.New("only draft documents can be changed")
-	ErrQuotationState    = errors.New("quotation status does not allow this change") // detailed
-	ErrQuotationExpired  = errors.New("quotation has expired")
-	ErrOrderNotApproved  = errors.New("sales order is not approved")
-	ErrOrderNotOpen      = errors.New("sales order is not approved or closed")
-	ErrOrderHasActivity  = errors.New("sales order already has invoices")
-	ErrOverDelivery      = errors.New("quantity exceeds what is left to invoice")                          // detailed
-	ErrOverInvoice       = errors.New("quantity exceeds delivered but not invoiced quantity")              // detailed
-	ErrDeliveryInvoiced  = errors.New("delivered quantity is already invoiced (cancel the invoice first)") // detailed
-	ErrAlreadyCancelled  = errors.New("document is already cancelled")
-	ErrInvoicePaid       = errors.New("invoice has receipts (cancel the receipts first)")
-	ErrOverReceipt       = errors.New("amount exceeds the invoice outstanding balance")   // detailed
-	ErrInvoiceNotPayable = errors.New("invoice is not a posted invoice of this customer") // detailed
-	ErrCreditNotFound    = errors.New("customer credit not found")                                     // detailed
-	ErrCreditNotUsable   = errors.New("credit is not an open credit of this customer")                 // detailed
-	ErrOverCreditUse     = errors.New("amount exceeds the remaining credit")                            // detailed
-	ErrCreditUsed        = errors.New("credit has been used; cancel the documents that use it first") // detailed
-	ErrNoFiscalPeriod    = errors.New("no fiscal period covers the date")
-	ErrPeriodClosed      = errors.New("fiscal period is closed")
-	ErrSettingsMissing   = errors.New("sales settings are incomplete")                                      // detailed
-	ErrAccountInvalid    = errors.New("account cannot be used for posting (not found, header or inactive)") // detailed
-	ErrJournalInvalid    = errors.New("journal not found or inactive")
-	ErrWarehouseRequired = errors.New("warehouse_id is required to deliver stock items")
-	ErrBranchNotFound    = errors.New("customer branch not found") // detailed
+	ErrCompanyInactive    = errors.New("company is inactive (read-only)")
+	ErrCustomerInactive   = errors.New("customer is inactive")
+	ErrItemInactive       = errors.New("item is inactive") // detailed
+	ErrVatNotApplicable   = errors.New("company is not VAT registered (prices cannot include VAT)")
+	ErrNotDraft           = errors.New("only draft documents can be changed")
+	ErrQuotationState     = errors.New("quotation status does not allow this change") // detailed
+	ErrQuotationExpired   = errors.New("quotation has expired")
+	ErrOrderNotApproved   = errors.New("sales order is not approved")
+	ErrOrderNotOpen       = errors.New("sales order is not approved or closed")
+	ErrOrderHasActivity   = errors.New("sales order already has invoices")
+	ErrOverDelivery       = errors.New("quantity exceeds what is left to invoice")                          // detailed
+	ErrOverInvoice        = errors.New("quantity exceeds delivered but not invoiced quantity")              // detailed
+	ErrDeliveryInvoiced   = errors.New("delivered quantity is already invoiced (cancel the invoice first)") // detailed
+	ErrAlreadyCancelled   = errors.New("document is already cancelled")
+	ErrInvoicePaid        = errors.New("invoice has receipts (cancel the receipts first)")
+	ErrOverReceipt        = errors.New("amount exceeds the invoice outstanding balance")               // detailed
+	ErrInvoiceNotPayable  = errors.New("invoice is not a posted invoice of this customer")             // detailed
+	ErrCreditNotFound     = errors.New("customer credit not found")                                    // detailed
+	ErrCreditNotUsable    = errors.New("credit is not an open credit of this customer")                // detailed
+	ErrOverCreditUse      = errors.New("amount exceeds the remaining credit")                          // detailed
+	ErrCreditUsed         = errors.New("credit has been used; cancel the documents that use it first") // detailed
+	ErrNoFiscalPeriod     = errors.New("no fiscal period covers the date")
+	ErrPeriodClosed       = errors.New("fiscal period is closed")
+	ErrSettingsMissing    = errors.New("sales settings are incomplete")                                      // detailed
+	ErrAccountInvalid     = errors.New("account cannot be used for posting (not found, header or inactive)") // detailed
+	ErrJournalInvalid     = errors.New("journal not found or inactive")
+	ErrWarehouseRequired  = errors.New("warehouse_id is required to deliver stock items")
+	ErrBranchNotFound     = errors.New("customer branch not found") // detailed
+	ErrDiscountExceeds    = errors.New("discount exceeds the document amount")
+	ErrPriceGroupInactive = errors.New("price group is inactive")
 	// ใบลดหนี้
 	ErrOverCredit          = errors.New("credit exceeds what is left to credit on the invoice")                   // detailed
 	ErrOverReturn          = errors.New("returned quantity exceeds invoiced quantity not yet returned")           // detailed
@@ -101,7 +109,8 @@ var ErrForbidden = errors.New("permission denied")
 var all = []error{
 	ErrInvalidID, ErrInvalidCode, ErrInvalidName, ErrInvalidText, ErrInvalidStatus, ErrInvalidDate, ErrInvalidTaxID,
 	ErrInvalidBranchNo, ErrDuplicateBranch, ErrInvalidTerm, ErrInvalidTaxType, ErrInvalidVatRate, ErrInvalidAmount, ErrInvalidLine,
-	ErrInvalidCreditKind, ErrReasonRequired, ErrCreditNoteNotFound,
+	ErrInvalidCreditKind, ErrReasonRequired, ErrCreditNoteNotFound, ErrInvalidDiscount, ErrInvalidPeriod, ErrPriceTarget,
+	ErrPriceGroupNotFound, ErrPriceNotFound, ErrPriceOverlap, ErrDiscountExceeds, ErrPriceGroupInactive,
 	ErrOverCredit, ErrOverReturn, ErrCreditPrice, ErrCreditBeforeInvoice, ErrInvoiceHasCredits, ErrCostUnknown,
 	ErrCustomerNotFound, ErrQuotationNotFound, ErrOrderNotFound, ErrBillingNoteNotFound, ErrInvoiceNotFound,
 	ErrServiceInvoiceGoodsLine, ErrNotServiceInvoice, ErrTaxInvoiceIssued, ErrNoUndueVat, ErrDepositNotUsable, ErrDepositOverApplied,

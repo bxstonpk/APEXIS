@@ -134,6 +134,8 @@ func run(logger *slog.Logger) error {
 	inventoryModule.RegisterRoutes(mux)
 	purchasingModule := purchasing.New(db, identityModule, organizationModule, ledgerModule, inventoryModule)
 	purchasingModule.RegisterRoutes(mux)
+	// รายงานจุดสั่งซื้อของคลังใช้จำนวนค้างรับของใบสั่งซื้อ (จัดซื้อพึ่งพา inventory จึงผูกภายหลัง)
+	inventoryModule.UsePurchasing(purchasingModule)
 	salesModule := sales.New(db, identityModule, organizationModule, ledgerModule, inventoryModule)
 	salesModule.RegisterRoutes(mux)
 	// เงินสดย่อย: บันทึกเอกสาร (กองทุน / ใบสำคัญจ่าย / คำขอเบิกชดเชย) — การเงินเป็นคนจ่ายคำขอ

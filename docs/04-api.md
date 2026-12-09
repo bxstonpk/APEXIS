@@ -335,6 +335,21 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 | `stock-on-hand` | `end_date` (บังคับ = ณ วันที่), `warehouse_id, item_id, category_id, q, sort` (item_code, item_name, warehouse_code, quantity, value), `page, page_size` | แถวต่อสินค้า × คลัง: จำนวน + มูลค่า; `total_value` = มูลค่ารวมทุกแถวที่ตรงเงื่อนไข; `meta` แบ่งหน้า |
 | `stock-card` | `item_id, start_date, end_date` (บังคับ), `warehouse_id` (ไม่ส่ง = ทุกคลัง), `page, page_size` | ยอดยกมา + การเคลื่อนไหว (± จำนวน / มูลค่า) พร้อมยอดสะสม; `meta` แบ่งหน้า |
 
+| `reorder` | `end_date` (บังคับ = ณ วันที่), `category_id, q, all` (`true` = ทุกสินค้าที่ตั้งจุดสั่งซื้อ), `sort` (item_code, item_name, gap), `page, page_size` | แถวต่อสินค้า: `reorder_point, on_hand` (ทุกคลัง), `on_order` (ค้างรับตามใบสั่งซื้อที่อนุมัติ), `shortage` |
+
+### ใบตรวจนับสต็อก
+
+| Method | Path | Permission | หมายเหตุ |
+|---|---|---|---|
+| GET | `/stock-counts` | `inventory.count:read` | `?q=&status=draft,confirmed,cancelled&warehouse_id=&start_date=&end_date=&sort=date\|count_no\|created_at` — แถวมี `line_count, counted_count, difference_count, adjustment` |
+| POST | `/stock-counts` | `inventory.count:manage` | `{"warehouse_id", "date", "description", "category_id", "all_items"}` → 201 พร้อมรายการสินค้า + ยอดตามระบบ; เกิน 500 รายการ = 422 |
+| GET | `/stock-counts/{countID}` | `inventory.count:read` | พร้อมบรรทัด (`system_quantity, counted_quantity, difference, unit_cost, note`) |
+| PUT | `/stock-counts/{countID}` | `inventory.count:manage` | `{"description", "lines": [{"item_id", "counted_quantity", "unit_cost", "note"}]}` แทนที่ทั้งก้อน (เฉพาะ draft) |
+| PATCH | `/stock-counts/{countID}` | `inventory.count:manage` + `inventory.document:post` | `{"status": "confirmed"}` ออกเลขที่ + ใบปรับปรุง (ผ่านแล้ว) / `{"status": "cancelled"}` ยกเลิกใบปรับปรุงด้วย |
+| DELETE | `/stock-counts/{countID}` | `inventory.count:manage` | เฉพาะ draft — 204 |
+
+- 404 `stock_count_not_found`; 422 `only_draft_stock_counts_can_be_changed`, `only_confirmed_stock_counts_can_be_cancelled`, `no_counted_quantity_has_been_entered`, `unit_cost_is_required_for_a_counted_surplus_of_an_item_without_previous_cost` (`details` = รหัสสินค้า)
+
 ### ค่าตั้งบัญชีสินค้า / ปรับปรุงสิ้นงวด
 
 | Method | Path | สิทธิ์ | หมายเหตุ |
@@ -428,7 +443,9 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 | Resource | Path | Filter เพิ่ม | สิทธิ์ |
 |---|---|---|---|
 | ค่าตั้ง | `GET`, `PUT /sales-settings` | — | `sales.settings:read\|manage` |
-| ลูกค้า | `/customers[/{customerID}]` | `status` | `sales.customer:read\|manage` |
+| ลูกค้า | `/customers[/{customerID}]` | `status, price_group_id` | `sales.customer:read\|manage` |
+| กลุ่มราคา | `/price-groups[/{groupID}]` | `status`; sort `code, name` | `sales.price:read\|manage` |
+| ราคาขาย | `/prices[/{priceID}]`; `GET /prices/lookup?customer_id=&date=&item_ids=a,b&price_includes_vat=&vat_rate=` | `item_id, price_group_id, customer_id, date` (มีผล ณ วันที่); sort `valid_from` (default ใหม่ก่อน), `created_at` | `sales.price:read\|manage`; lookup = `sales.price:read` หรือสิทธิ์ทำใบเสนอราคา / ใบสั่งขาย / ขาย |
 | ใบเสนอราคา | `GET`, `POST /quotations`; `GET`, `PUT`, `PATCH`, `DELETE /quotations/{quotationID}` | `status, customer_id, item_id, start_date, end_date` | `sales.quotation:read\|manage` |
 | ใบสั่งขาย | `GET`, `POST /sales-orders`; `GET`, `PUT`, `PATCH`, `DELETE /sales-orders/{orderID}` | เหมือนใบเสนอราคา | `sales.order:read\|manage`; `PATCH {"status":"approved"}` ต้องมี `sales.order:approve` |
 | ขายสินค้า (IV: ใบส่งของ / ใบแจ้งหนี้ / ใบกำกับภาษี) | `GET`, `POST /sales-invoices`; `GET`, `PATCH /sales-invoices/{invoiceID}` | `status, customer_id, order_id, start_date, end_date` | `sales.invoice:read\|post` |
@@ -443,6 +460,8 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 - **สาขา**: `branch_no` / `address_detail` ของลูกค้า = สาขาหลัก; สาขาอื่น `branches: [{branch_no, name, address_detail}]` (PUT แทนที่ทั้งชุด — ไม่ส่ง = ไม่มีสาขาอื่น; response มี `address` และส่งเฉพาะ GET รายตัว); เลขสาขาซ้ำ (รวมสาขาหลัก) = 400 `duplicate_customer_branch_number`
 - ใบเสนอราคา / ใบสั่งขายรับ `customer_branch_no` (ว่าง = สาขาหลัก; ไม่มีในลูกค้า = 422 `customer_branch_not_found`) — ใบสั่งขายจากใบเสนอราคาใช้สาขาตามใบเสนอราคา
 - ใบแจ้งหนี้ / ใบกำกับภาษีมี `bill_to {name, tax_id, branch_no, address}` = ผู้ซื้อ ณ วันออก (สาขาตามใบสั่งขาย) — แก้ทะเบียนลูกค้าภายหลังไม่กระทบ; รายงานภาษีขายใช้ค่านี้
+- **ราคาขาย**: `POST {item_id, price_group_id | customer_id, unit_price, price_includes_vat, valid_from, valid_to?}`; `PUT` แก้ได้เฉพาะ `unit_price, price_includes_vat, valid_from, valid_to` (ส่ง item / ผู้ใช้ราคา = 400); ทั้งสองหรือไม่มีเลย = 400 `price_must_be_for_either_a_price_group_or_a_customer`; กลุ่มปิดใช้งาน = 422 `price_group_is_inactive`; lookup ตอบ `[{item_id, unit_price, source: customer|group}]` (แปลง VAT ตามเอกสารแล้ว; ไม่มีราคา = ไม่อยู่ในผล); ลูกค้ามี `price_group {id, code, name} | null`
+- **ส่วนลดท้ายบิล**: ใบเสนอราคา / ใบสั่งขาย / ขายสินค้า / ขายบริการรับ `discount_kind` + `discount_value` (ใบสั่งขายจากใบเสนอราคาไม่รับ — ใช้ของใบเสนอราคา); response มี `discount {kind, value, amount, subtotal}` และบรรทัดมี `discount`; ผิดรูปแบบ = 400 `invalid_discount`, เกินยอด = 422 `discount_exceeds_the_document_amount`
 - **ใบลดหนี้** (`sales.credit_note`, CN — ม.86/10): `POST {invoice_id, date, kind: return|allowance, reason, description?, warehouse_id?, lines:[{invoice_line_no, quantity?, unit_price?, amount?}]}`
   - ลงบัญชีทันที: Dr รับคืน / ส่วนลด (`sales_returns_account_id` หรือบัญชีรายได้ของบรรทัด) + Dr ภาษีขาย / Cr ลูกหนี้; รับคืนสินค้า stock เข้าคลังที่ต้นทุนเดิม (perpetual: Dr สินค้าคงเหลือ / Cr ต้นทุนขาย)
   - ตัดยอดค้างของใบแจ้งหนี้เหมือนรับเงิน (ไม่เกินยอดค้าง) — aging / ใบค้างรับ / วงเงินเครดิต / dashboard หักให้อัตโนมัติ; ใบแจ้งหนี้ที่มีใบลดหนี้ยกเลิกไม่ได้

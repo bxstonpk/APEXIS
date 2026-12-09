@@ -108,7 +108,7 @@ func setup(t *testing.T) api {
 		"purchasing_invoice_lines", "purchasing_invoices", "purchasing_receipt_lines", "purchasing_receipts",
 		"purchasing_order_lines", "purchasing_orders", "purchasing_supplier_branches", "purchasing_suppliers", "purchasing_settings", "purchasing_sequences", "purchasing_number_sequences",
 		"inventory_period_closings", "inventory_accounting_systems", "inventory_settings",
-		"inventory_allocations", "inventory_movements", "inventory_layers", "inventory_sequences", "inventory_number_sequences", "inventory_document_lines",
+		"inventory_count_lines", "inventory_counts", "inventory_allocations", "inventory_movements", "inventory_layers", "inventory_sequences", "inventory_number_sequences", "inventory_document_lines",
 		"inventory_documents", "inventory_items", "inventory_warehouses", "inventory_item_categories", "inventory_uoms",
 		"ledger_journal_lines", "ledger_journal_entries", "ledger_journal_sequences", "ledger_number_sequences", "ledger_journals", "ledger_accounts",
 		"organization_fiscal_periods", "organization_fiscal_years", "organization_project_sites", "organization_cost_centers",
@@ -145,6 +145,7 @@ func setup(t *testing.T) api {
 	inv.RegisterRoutes(mux)
 	pur := purchasing.New(db, idm, org, led, inv)
 	pur.RegisterRoutes(mux)
+	inv.UsePurchasing(pur)
 	reg := reports.NewRegistry()
 	led.RegisterReports(reg)
 	inv.RegisterReports(reg)
@@ -177,7 +178,7 @@ func TestPurchasingFlow(t *testing.T) {
 	// ---------- สินค้า (inventory) ----------
 	pcs := a.expect(a.do("POST", base+"/uoms", owner, obj{"code": "PCS", "name": "ชิ้น"}), 201, "uom").id()
 	raw := a.expect(a.do("POST", base+"/item-categories", owner, obj{"code": "RAW", "name": "วัตถุดิบ", "inventory_account_id": invAcc, "purchase_account_id": purchaseAcc}), 201, "category").id()
-	itemA := a.expect(a.do("POST", base+"/items", owner, obj{"code": "A", "name": "สินค้า A", "uom_id": pcs, "category_id": raw}), 201, "item A").id()
+	itemA := a.expect(a.do("POST", base+"/items", owner, obj{"code": "A", "name": "สินค้า A", "uom_id": pcs, "category_id": raw, "reorder_point": "20"}), 201, "item A").id()
 	// สินค้าไม่นับสต็อก (ใบสั่งซื้อรับเฉพาะสินค้า — บริการใช้ใบสั่งจ้าง)
 	svc := a.expect(a.do("POST", base+"/items", owner, obj{"code": "SVC", "name": "กล่องบรรจุ", "type": "non_stock", "uom_id": pcs, "purchase_account_id": purchaseAcc}), 201, "non-stock item").id()
 	realSvc := a.expect(a.do("POST", base+"/items", owner, obj{"code": "FRT", "name": "ค่าขนส่ง", "type": "service", "uom_id": pcs, "purchase_account_id": purchaseAcc}), 201, "service item").id()
@@ -270,6 +271,11 @@ func TestPurchasingFlow(t *testing.T) {
 	onHand := a.expect(a.do("GET", base+"/reports?book=stock-on-hand&end_date=2026-02-28", owner, nil), 200, "stock on hand").data()
 	if onHand["total_value"] != "400" {
 		t.Fatalf("stock value after receipt = %v", onHand["total_value"])
+	}
+	// จุดสั่งซื้อ 20: คงเหลือ 4 + ค้างรับจากใบสั่งซื้อ 6 -> ควรสั่งเพิ่ม 10
+	reorder := objs(a.expect(a.do("GET", base+"/reports?book=reorder&end_date=2026-02-28", owner, nil), 200, "reorder report").data()["rows"])
+	if len(reorder) != 1 || reorder[0]["on_hand"] != "4" || reorder[0]["on_order"] != "6" || reorder[0]["shortage"] != "10" {
+		t.Fatalf("reorder = %v", reorder)
 	}
 
 	// ---------- ใบแจ้งหนี้: ราคา A 110 (รับที่ 100) -> ผลต่าง 40; VAT 65.80; เจ้าหนี้ 1005.80 ----------

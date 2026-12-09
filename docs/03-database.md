@@ -101,6 +101,8 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `inventory_number_sequences` | company_id, doc_type, period_key, last_no | PK `(company_id, doc_type, period_key)` (แทน `inventory_sequences`) |
 | `inventory_settings` | company_id, default_purchase_account_id, default_inventory_account_id, cogs_account_id, journal_id | PK company_id — แถวนี้ใช้ lock การเปลี่ยนระบบบัญชี (FOR UPDATE) เทียบกับการลงบัญชีซื้อ (FOR SHARE) |
 | `inventory_accounting_systems` | company_id, from_year, system | PK `(company_id, from_year)`; CHECK system IN (perpetual, periodic) |
+| `inventory_counts` | id, company_id, count_no, count_date, warehouse_id, description, status, adjustment_id, created_by, confirmed_at/by, cancelled_at/by | UNIQUE `(company_id, count_no) WHERE count_no IS NOT NULL`; **CHECK ไม่ใช่ draft ต้องมีเลขที่ + ผู้ยืนยัน**; CHECK ยกเลิกต้องมีผู้ยกเลิก; CHECK status; FK adjustment → `inventory_documents` RESTRICT; index `(company_id, count_date)` |
+| `inventory_count_lines` | count_id, item_id, system_quantity, counted_quantity (null = ยังไม่นับ), unit_cost, note | PK `(count_id, item_id)`; FK CASCADE / item RESTRICT; CHECK counted ≥ 0, unit_cost ≥ 0 |
 | `inventory_period_closings` | id, company_id, fiscal_period_id, fiscal_year, period_end, entry_id, entry_no, adjustment, status, created_by, cancelled_at/by | **partial UNIQUE `(company_id, fiscal_period_id) WHERE status = 'posted'`** (งวดละครั้ง); index `(company_id, period_end)` |
 
 เพิ่มในตารางเดิม: `inventory_items` / `inventory_item_categories` มี `purchase_account_id`, `inventory_account_id`, `revenue_account_id` (บัญชีของ ledger, ไม่มี FK); `inventory_documents` มี `fiscal_year` (ใช้ตรวจการเปลี่ยนระบบบัญชี — เอกสารเก่าเติมจากเลขที่ตอน migrate)
@@ -151,13 +153,16 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | ตาราง | คอลัมน์หลัก | Constraint / Index |
 |---|---|---|
 | `sales_settings` | company_id, vat_registered, vat_rate, journal_id, ar / output_vat / revenue / cogs / wht account_id | PK company_id; CHECK vat_rate 0–100 |
-| `sales_customers` | id, code, name, tax_id, branch_no, address, payment_term_days, tax_type, credit_limit, status, deleted_at | partial UNIQUE code; CHECK credit_limit ≥ 0 |
+| `sales_customers` | id, code, name, tax_id, branch_no, address, payment_term_days, tax_type, credit_limit, price_group_id, status, deleted_at | partial UNIQUE code; CHECK credit_limit ≥ 0 |
 | `sales_quotations` (+ `_lines`) | id, quotation_no, doc_date, valid_until, customer_id, เงื่อนไข VAT / เครดิตเทอม, total_net/vat/gross, status, order_id | UNIQUE เลขที่ (เมื่อมี); CHECK valid_until ≥ doc_date; **CHECK ไม่จด VAT ⇒ อัตรา 0 + ราคาไม่รวม VAT** |
 | `sales_orders` (+ `_lines`) | id, order_no, quotation_id, doc_date, delivery_date, เงื่อนไข VAT / เครดิตเทอม, totals, status; บรรทัด: delivered_qty, invoiced_qty | UNIQUE เลขที่; **UNIQUE quotation_id (แปลงได้ครั้งเดียว)**; **CHECK 0 ≤ delivered ≤ quantity, 0 ≤ invoiced ≤ delivered** |
 | `sales_deliveries` (+ `_lines`) | id, document_no, order_id, customer_id, doc_date, warehouse_id, system, stock_document_id/no, total_cost, entry_id/no, status; บรรทัด: quantity, stock, cost, inventory_account_id | UNIQUE `(company_id, document_no)` |
 | `sales_invoices` (+ `_lines`) | id, document_no, order_id, with_delivery, doc_date, due_date, vat_rate, totals, **received_amount**, stock_*, entry_id/no, status; บรรทัด: quantity, unit_price, net/vat/gross, revenue_account_id, cost | UNIQUE เลขที่; CHECK gross = net + vat; **CHECK 0 ≤ received ≤ gross** |
 | `sales_invoice_settlements` | id, company_id, document_id / document_no (เอกสารรับเงินของ finance), settled_on, invoice_id, amount, status | FK invoice RESTRICT; index (company_id, document_id), invoice_id; CHECK amount > 0 — อายุลูกหนี้รวมยอดตาม settled_on |
 | `sales_customer_credits` / `sales_credit_uses` | เหมือนฝั่งจัดซื้อ (customer_id, source `credit_note` / `receipt`) | เครดิตของลูกค้า + การใช้ (หักกลบในใบรับ / จ่ายคืนที่การเงิน) |
+| `sales_price_groups` | id, company_id, code, name, status | UNIQUE `(company_id, code)`; ลูกค้า `price_group_id` FK RESTRICT |
+| `sales_prices` | id, company_id, item_id, group_id / customer_id, unit_price, price_includes_vat, valid_from, valid_to | FK กลุ่ม / ลูกค้า CASCADE; **CHECK มีผู้ใช้ราคาอย่างเดียว**; CHECK valid_to ≥ valid_from; UNIQUE `uq_sal_prices_start (item_id, COALESCE(group_id, customer_id), valid_from)`; index ค้นราคา; ช่วงซ้อน = ล็อกแถวลูกค้า / กลุ่ม (FOR UPDATE) แล้วตรวจ |
+| ส่วนลดท้ายบิล | ใบเสนอราคา / ใบสั่งขาย / ขาย (`sales_invoices`): `discount_kind` (CHECK none / percent / amount), `discount_value`, `discount_amount`; บรรทัด: `discount` (ส่วนที่กระจาย — ยอด net / vat / gross เป็นหลังหักแล้ว) | default none / 0 |
 | `sales_number_sequences` | company_id, doc_type, period_key, last_no | PK `(company_id, doc_type, period_key)` |
 
 ## 3.3.6 ตาราง — hr (เงินเดือนพนักงานประจำ)

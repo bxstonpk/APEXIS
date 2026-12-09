@@ -3,6 +3,7 @@ package usecases
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"apexis/backend/internal/modules/inventory/application/dto"
 	"apexis/backend/internal/modules/inventory/application/ports"
@@ -210,7 +211,12 @@ func (uc *DocumentUseCases) post(ctx context.Context, a dto.Actor, s ports.Compa
 }
 
 func (uc *DocumentUseCases) openPeriod(ctx context.Context, companyID vo.CompanyID, d *entities.Document) (ports.Period, error) {
-	p, err := uc.org.PeriodAt(ctx, companyID, d.Data().Date)
+	return uc.openPeriodAt(ctx, companyID, d.Data().Date)
+}
+
+// openPeriodAt: งวดของวันที่ต้องเปิด และยังไม่ปรับปรุงสินค้าคงเหลือสิ้นงวดตั้งแต่วันที่นั้น
+func (uc *DocumentUseCases) openPeriodAt(ctx context.Context, companyID vo.CompanyID, date time.Time) (ports.Period, error) {
+	p, err := uc.org.PeriodAt(ctx, companyID, date)
 	if err != nil {
 		return ports.Period{}, err
 	}
@@ -218,7 +224,7 @@ func (uc *DocumentUseCases) openPeriod(ctx context.Context, companyID vo.Company
 		return ports.Period{}, domain.ErrPeriodClosed
 	}
 	// ปรับปรุงสินค้าคงเหลือสิ้นงวด (periodic) ใช้มูลค่าสะสมถึงวันสิ้นงวด — เอกสารย้อนหลังจะทำให้ยอดนั้นผิด
-	closed, err := uc.closings.PostedOnOrAfter(ctx, companyID, d.Data().Date)
+	closed, err := uc.closings.PostedOnOrAfter(ctx, companyID, date)
 	if err != nil {
 		return ports.Period{}, err
 	}

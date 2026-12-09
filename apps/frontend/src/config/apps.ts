@@ -71,6 +71,8 @@ export const apps: readonly AppDefinition[] = [
       { path: 'billing-notes', permission: 'sales.billing_note:read' },
       { path: 'credit-notes', permission: 'sales.invoice:read' },
       { path: 'customers', permission: 'sales.customer:read' },
+      { path: 'price-groups', permission: 'sales.price:read' },
+      { path: 'prices', permission: 'sales.price:read' },
       { path: 'reports', permission: 'sales.report:read' },
       { path: 'settings', permission: 'sales.settings:read' },
     ],
@@ -108,6 +110,7 @@ export const apps: readonly AppDefinition[] = [
     menu: [
       { path: 'dashboard', permission: 'inventory.report:read' },
       { path: 'documents', permission: 'inventory.document:read' },
+      { path: 'counts', permission: 'inventory.count:read' },
       { path: 'items', permission: 'inventory.item:read' },
       { path: 'categories', permission: 'inventory.category:read' },
       { path: 'uoms', permission: 'inventory.uom:read' },

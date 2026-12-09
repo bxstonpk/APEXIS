@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"apexis/backend/internal/modules/purchasing/application/dto"
 	"apexis/backend/internal/modules/purchasing/domain/entities"
@@ -145,4 +146,6 @@ type ReportRepository interface {
 	UndueInputVat(ctx context.Context, companyID vo.CompanyID, f dto.UndueInputVatFilter) (listing.Result[dto.UndueInputVatRow], dto.UndueInputVatRow, error)
 	// EntryDocuments: เอกสารซื้อที่ลงรายการบัญชีที่ขอ พร้อมบรรทัดที่ลงเดบิตบัญชีของสินค้า — query เดียว
 	EntryDocuments(ctx context.Context, companyID vo.CompanyID, entryIDs []vo.EntryID) ([]dto.EntryDocument, error)
+	// OnOrder: จำนวนที่สั่งซื้อแล้วยังไม่รับ (ใบสั่งซื้อที่อนุมัติ) ต่อสินค้า — query เดียว (สินค้าที่ไม่มีค้างรับไม่อยู่ใน map)
+	OnOrder(ctx context.Context, companyID vo.CompanyID, itemIDs []vo.ItemID) (map[vo.ItemID]decimal.Decimal, error)
 }
