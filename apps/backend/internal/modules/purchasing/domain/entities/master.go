@@ -35,6 +35,8 @@ type Settings struct {
 	UndueInputVatAccountID *vo.AccountID
 	// ServiceExpenseAccountID: บัญชีค่าใช้จ่ายเริ่มต้นของซื้อบริการ (บรรทัดไม่ระบุบัญชีเอง)
 	ServiceExpenseAccountID *vo.AccountID
+	// DepositAccountID: เงินมัดจำจ่ายล่วงหน้า (มัดจำผู้ขาย — หักในเอกสารซื้อภายหลัง)
+	DepositAccountID *vo.AccountID
 }
 
 func DefaultSettings() Settings { return Settings{VatRate: DefaultVatRate} }
@@ -49,7 +51,7 @@ func NewSettings(s Settings) (Settings, error) {
 // AccountIDs คือบัญชีทั้งหมดที่ตั้งไว้ (ใช้ตรวจกับ ledger)
 func (s Settings) AccountIDs() []vo.AccountID {
 	var out []vo.AccountID
-	for _, p := range []*vo.AccountID{s.GRIRAccountID, s.APAccountID, s.InputVatAccountID, s.PriceVarianceAccountID, s.PurchaseReturnsAccountID, s.UndueInputVatAccountID, s.ServiceExpenseAccountID} {
+	for _, p := range []*vo.AccountID{s.GRIRAccountID, s.APAccountID, s.InputVatAccountID, s.PriceVarianceAccountID, s.PurchaseReturnsAccountID, s.UndueInputVatAccountID, s.ServiceExpenseAccountID, s.DepositAccountID} {
 		if p != nil {
 			out = append(out, *p)
 		}
@@ -65,6 +67,7 @@ func (s Settings) Require(fields ...string) error {
 		"purchase_returns_account_id": s.PurchaseReturnsAccountID != nil,
 		"undue_input_vat_account_id":  s.UndueInputVatAccountID != nil,
 		"service_expense_account_id":  s.ServiceExpenseAccountID != nil,
+		"deposit_account_id":          s.DepositAccountID != nil,
 	}
 	var missing []string
 	for _, f := range fields {

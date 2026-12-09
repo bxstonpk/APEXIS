@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"apexis/backend/internal/modules/purchasing/application/dto"
 	"apexis/backend/internal/modules/purchasing/application/ports"
@@ -32,6 +33,7 @@ type InvoiceUseCases struct {
 	suppliers   repositories.SupplierRepository
 	credits     repositories.CreditNoteRepository
 	taxInvoices repositories.TaxInvoiceRepository
+	settlements repositories.SettlementRepository
 	orderUC     *OrderUseCases
 	receiptUC   *ReceiptUseCases
 }
@@ -111,7 +113,7 @@ func (uc *InvoiceUseCases) CreateDirect(ctx context.Context, in dto.Create[dto.D
 		}
 		inv, err := uc.create(ctx, in.Actor, s, dto.InvoiceInput{
 			Kind: kind, OrderID: o.ID(), SupplierInvoiceNo: d.SupplierInvoiceNo, InvoiceDate: d.InvoiceDate, Date: d.Date,
-			Description: d.Description, Lines: qty, TaxInvoiceNo: d.TaxInvoiceNo, TaxInvoiceDate: d.TaxInvoiceDate,
+			Description: d.Description, Lines: qty, TaxInvoiceNo: d.TaxInvoiceNo, TaxInvoiceDate: d.TaxInvoiceDate, Deposits: d.Deposits,
 		})
 		if err != nil {
 			return err
@@ -140,8 +142,14 @@ func (uc *InvoiceUseCases) create(ctx context.Context, a dto.Actor, s ports.Comp
 	if kind == vo.KindGoods {
 		required = append(required, "grir_account_id")
 	}
+	if len(in.Deposits) > 0 {
+		required = append(required, "deposit_account_id")
+	}
 	if err := settings.Require(required...); err != nil {
 		return nil, err
+	}
+	if kind == vo.KindDeposit {
+		return nil, domain.ErrInvalidKind
 	}
 	o, err := uc.orders.FindForUpdate(ctx, a.CompanyID, in.OrderID)
 	if err != nil {
@@ -264,9 +272,13 @@ func (uc *InvoiceUseCases) create(ctx context.Context, a dto.Actor, s ports.Comp
 			taxDate = &d
 		}
 	}
+	deposits, err := uc.applyDeposits(ctx, a.CompanyID, o.Data().SupplierID, in.Deposits, s.AmountDecimals)
+	if err != nil {
+		return nil, err
+	}
 	inv, err := entities.NewInvoice(entities.InvoiceState{
 		CompanyID: a.CompanyID, Kind: kind, OrderID: o.ID(), SupplierID: o.Data().SupplierID, BillFrom: billFrom,
-		SupplierInvoiceNo: in.SupplierInvoiceNo, InvoiceDate: in.InvoiceDate, Date: in.Date,
+		SupplierInvoiceNo: in.SupplierInvoiceNo, InvoiceDate: in.InvoiceDate, Date: in.Date, Deposits: deposits,
 		Description: in.Description, Vat: terms.Vat, Lines: lines, TaxInvoiceNo: taxNo, TaxInvoiceDate: taxDate,
 		Posting: entities.Posting{DocumentNo: no, FiscalYear: period.FiscalYear, PeriodID: period.ID, By: a.UserID, At: uc.now()},
 	}, terms.PaymentTermDays)
@@ -280,40 +292,176 @@ func (uc *InvoiceUseCases) create(ctx context.Context, a dto.Actor, s ports.Comp
 			return nil, domain.ErrTaxInvoiceNoExists
 		}
 	}
+	what := "Supplier invoice "
+	if kind == vo.KindService {
+		what = "Supplier service invoice "
+	}
+	if err := uc.post(ctx, a, settings, inv, what+inv.State().SupplierInvoiceNo+" / "+o.State().Approval.OrderNo); err != nil {
+		return nil, err
+	}
+	if err := uc.invoices.Create(ctx, inv); err != nil {
+		return nil, err
+	}
+	// มัดจำที่หัก = ตัดยอดเจ้าหนี้ของใบนี้ (ประวัติการตัดยอด: document_id = ใบนี้ ใช้คำนวณอายุเจ้าหนี้)
+	if b, v := inv.DepositTotals(); b.Add(v).IsPositive() {
+		if err := uc.settlements.Create(ctx, a.CompanyID, dto.SettlementDoc{ID: uuid.UUID(inv.ID()), No: no, Date: in.Date},
+			[]dto.SettlementLine{{InvoiceID: inv.ID(), Amount: b.Add(v)}}); err != nil {
+			return nil, err
+		}
+	}
+	return inv, uc.orders.SaveProgress(ctx, o)
+}
+
+// post: ลงบัญชีของใบ (ซื้อสินค้า / บริการ / มัดจำ) — บัญชี VAT ตามการได้รับใบกำกับ, บัญชีเงินมัดจำจ่ายเมื่อเป็นมัดจำ / มีมัดจำที่หัก
+func (uc *InvoiceUseCases) post(ctx context.Context, a dto.Actor, settings entities.Settings, inv *entities.Invoice, desc string) error {
 	vatAccount := vo.AccountID{}
 	if key := inv.VatAccountKey(); key != "" {
 		if err := settings.Require(key); err != nil {
-			return nil, err
+			return err
 		}
 		vatAccount = *settings.InputVatAccountID
 		if key == "undue_input_vat_account_id" {
 			vatAccount = *settings.UndueInputVatAccountID
 		}
 	}
-	grir := vo.AccountID{}
+	grir, deposit := vo.AccountID{}, vo.AccountID{}
 	if settings.GRIRAccountID != nil {
 		grir = *settings.GRIRAccountID
 	}
-	if journal := inv.Journal(grir, vatAccount, *settings.APAccountID); len(journal) > 0 {
-		st := inv.State()
-		what := "Supplier invoice "
-		if kind == vo.KindService {
-			what = "Supplier service invoice "
+	if settings.DepositAccountID != nil {
+		deposit = *settings.DepositAccountID
+	}
+	journal := inv.Journal(grir, vatAccount, *settings.APAccountID, deposit)
+	if len(journal) == 0 {
+		return nil
+	}
+	st := inv.State()
+	entryID, entryNo, err := uc.ledger.Post(ctx, ports.LedgerEntry{
+		CompanyID: a.CompanyID, UserID: a.UserID, JournalID: *settings.JournalID, Date: st.Date,
+		Description: desc, Reference: st.Posting.DocumentNo, Lines: journal,
+	})
+	if err != nil {
+		return err
+	}
+	inv.SetEntry(entryID, entryNo)
+	return nil
+}
+
+// applyDeposits: lock มัดจำ (ต้องจ่ายครบแล้ว) แล้วหักตามที่ขอ — คืนรายการมัดจำที่หัก
+func (uc *InvoiceUseCases) applyDeposits(ctx context.Context, companyID vo.CompanyID, supplierID vo.SupplierID, in []dto.DepositInput, amountDecimals int) ([]entities.DepositUse, error) {
+	out := make([]entities.DepositUse, 0, len(in))
+	for _, d := range in {
+		if !numeric.FitsScale(d.Amount, amountDecimals) {
+			return nil, fmt.Errorf("%w: deposit amount must have at most %d decimal places", domain.ErrInvalidAmount, amountDecimals)
 		}
-		entryID, entryNo, err := uc.ledger.Post(ctx, ports.LedgerEntry{
-			CompanyID: a.CompanyID, UserID: a.UserID, JournalID: *settings.JournalID, Date: st.Date,
-			Description: what + st.SupplierInvoiceNo + " / " + o.State().Approval.OrderNo,
-			Reference:   no, Lines: journal,
-		})
+		dep, err := uc.invoices.FindForUpdate(ctx, companyID, d.DepositID)
 		if err != nil {
 			return nil, err
 		}
-		inv.SetEntry(entryID, entryNo)
+		vat, err := dep.ApplyDeposit(supplierID, d.Amount, amountDecimals)
+		if err != nil {
+			return nil, err
+		}
+		if err := uc.invoices.SaveApplied(ctx, dep); err != nil {
+			return nil, err
+		}
+		out = append(out, entities.DepositUse{DepositID: dep.ID(), DepositNo: dep.State().Posting.DocumentNo, Amount: d.Amount, Vat: vat})
 	}
-	if err := uc.invoices.Create(ctx, inv); err != nil {
-		return nil, err
+	return out, nil
+}
+
+// OpenDeposits: มัดจำที่จ่ายครบแล้วและยังหักได้ของผู้ขาย (หน้าบันทึกซื้อสินค้า / ซื้อบริการ)
+func (uc *InvoiceUseCases) OpenDeposits(ctx context.Context, a dto.Actor, supplierID vo.SupplierID) ([]dto.OpenDeposit, error) {
+	return read(ctx, uc.base, a, vo.PermDepositRead, func() ([]dto.OpenDeposit, error) {
+		return uc.invoices.OpenDeposits(ctx, a.CompanyID, supplierID)
+	})
+}
+
+// CreateDeposit: มัดจำจ่ายผู้ขายตามใบสั่งซื้อ / ใบสั่งจ้างที่อนุมัติแล้ว — Dr เงินมัดจำจ่าย + Dr ภาษีซื้อ (หรือยังไม่ถึงกำหนด) / Cr เจ้าหนี้
+// จ่ายเงินจริงที่ finance (ตัดยอดเหมือนใบแจ้งหนี้); หักในซื้อสินค้า / ซื้อบริการภายหลังเมื่อจ่ายครบแล้ว
+func (uc *InvoiceUseCases) CreateDeposit(ctx context.Context, in dto.Create[dto.DepositDocInput]) (dto.Invoice, error) {
+	d := in.Data
+	var id vo.InvoiceID
+	err := uc.writeWith(ctx, in.Actor, vo.PermDepositPost, func(ctx context.Context, s ports.CompanySettings) error {
+		settings, err := uc.settings.Get(ctx, in.CompanyID)
+		if err != nil {
+			return err
+		}
+		if err := settings.Require("journal_id", "ap_account_id", "deposit_account_id"); err != nil {
+			return err
+		}
+		o, err := uc.orders.FindForUpdate(ctx, in.CompanyID, d.OrderID)
+		if err != nil {
+			return err
+		}
+		st := o.State()
+		if st.Status != vo.OrderApproved {
+			return domain.ErrOrderNotApproved
+		}
+		if !vo.IsDateOnly(d.Date) || !vo.IsDateOnly(d.InvoiceDate) {
+			return domain.ErrInvalidDate
+		}
+		if !d.Amount.IsPositive() || !numeric.InRange(d.Amount) || !numeric.FitsScale(d.Amount, s.AmountDecimals) {
+			return fmt.Errorf("%w: amount must be greater than 0 with at most %d decimal places", domain.ErrInvalidAmount, s.AmountDecimals)
+		}
+		period, err := uc.openPeriod(ctx, in.CompanyID, d.Date)
+		if err != nil {
+			return err
+		}
+		vat := o.Terms().Vat
+		vat.Inclusive = d.PriceIncludesVat && vat.Registered
+		no, err := uc.number(ctx, in.CompanyID, vo.DocDeposit, d.Date, period.FiscalYear)
+		if err != nil {
+			return err
+		}
+		supplierID := o.Data().SupplierID
+		used, err := uc.invoices.SupplierInvoiceNoUsed(ctx, in.CompanyID, supplierID, strings.TrimSpace(d.SupplierInvoiceNo))
+		if err != nil {
+			return err
+		}
+		if used {
+			return domain.ErrInvoiceNoExists
+		}
+		billFrom, err := uc.billFrom(ctx, in.CompanyID, supplierID, o.Data().SupplierBranchNo)
+		if err != nil {
+			return err
+		}
+		taxNo, taxDate := strings.TrimSpace(d.TaxInvoiceNo), d.TaxInvoiceDate
+		if taxNo != "" && taxDate == nil {
+			t := d.InvoiceDate
+			taxDate = &t
+		}
+		dep, err := entities.NewInvoice(entities.InvoiceState{
+			CompanyID: in.CompanyID, Kind: vo.KindDeposit, OrderID: o.ID(), SupplierID: supplierID, BillFrom: billFrom,
+			SupplierInvoiceNo: d.SupplierInvoiceNo, InvoiceDate: d.InvoiceDate, Date: d.Date, Description: d.Description,
+			Vat: vat, Totals: services.LineAmounts(decimal.NewFromInt(1), d.Amount, vat, s.AmountDecimals),
+			TaxInvoiceNo: taxNo, TaxInvoiceDate: taxDate,
+			Posting: entities.Posting{DocumentNo: no, FiscalYear: period.FiscalYear, PeriodID: period.ID, By: in.UserID, At: uc.now()},
+		}, 0)
+		if err != nil {
+			return err
+		}
+		if taxNo != "" {
+			if used, err := uc.taxInvoices.NoUsed(ctx, in.CompanyID, supplierID, taxNo); err != nil {
+				return err
+			} else if used {
+				return domain.ErrTaxInvoiceNoExists
+			}
+		}
+		orderNo := ""
+		if st.Approval != nil {
+			orderNo = st.Approval.OrderNo
+		}
+		if err := uc.post(ctx, in.Actor, settings, dep, "Supplier deposit "+dep.State().SupplierInvoiceNo+" / "+orderNo); err != nil {
+			return err
+		}
+		id = dep.ID()
+		return uc.invoices.Create(ctx, dep)
+	})
+	if err != nil {
+		return dto.Invoice{}, err
 	}
-	return inv, uc.orders.SaveProgress(ctx, o)
+	return uc.get(ctx, in.CompanyID, id)
 }
 
 // Cancel ยกเลิกใบแจ้งหนี้: กลับจำนวนที่แจ้งหนี้ในใบสั่ง -> กลับรายการบัญชี ณ วันที่เดิม (งวดต้องยังเปิด)
@@ -348,6 +496,21 @@ func (uc *InvoiceUseCases) Cancel(ctx context.Context, in dto.ByID[vo.InvoiceID]
 		if err := o.Uninvoice(inv.Deliveries()); err != nil {
 			return err
 		}
+		for _, d := range s.Deposits {
+			dep, err := uc.invoices.FindForUpdate(ctx, in.CompanyID, d.DepositID)
+			if err != nil {
+				return err
+			}
+			dep.UnapplyDeposit(d.Amount, d.Vat)
+			if err := uc.invoices.SaveApplied(ctx, dep); err != nil {
+				return err
+			}
+		}
+		if len(s.Deposits) > 0 {
+			if err := uc.settlements.Cancel(ctx, in.CompanyID, uuid.UUID(inv.ID())); err != nil {
+				return err
+			}
+		}
 		if s.Posting.EntryID != nil {
 			if err := uc.ledger.Reverse(ctx, in.CompanyID, in.UserID, *s.Posting.EntryID, s.Date, "Cancel supplier invoice "+s.Posting.DocumentNo); err != nil {
 				return err
@@ -370,7 +533,11 @@ func (uc *InvoiceUseCases) Cancel(ctx context.Context, in dto.ByID[vo.InvoiceID]
 //	-> งวดของวันที่ลงบัญชีต้องเปิด -> Dr ภาษีซื้อ / Cr ภาษีซื้อยังไม่ถึงกำหนด -> บันทึก
 func (uc *InvoiceUseCases) RecordTaxInvoice(ctx context.Context, in dto.Create[dto.TaxInvoiceInput]) (dto.Invoice, error) {
 	d := in.Data
-	err := uc.writeWith(ctx, in.Actor, vo.PermServiceInvoicePost, func(ctx context.Context, cs ports.CompanySettings) error {
+	kind := kindOf(d.Kind)
+	if kind == vo.KindGoods {
+		return dto.Invoice{}, domain.ErrNoTaxInvoiceToRecord
+	}
+	err := uc.writeWith(ctx, in.Actor, kind.Perms().InvoicePost, func(ctx context.Context, cs ports.CompanySettings) error {
 		settings, err := uc.settings.Get(ctx, in.CompanyID)
 		if err != nil {
 			return err
@@ -382,8 +549,8 @@ func (uc *InvoiceUseCases) RecordTaxInvoice(ctx context.Context, in dto.Create[d
 		if err != nil {
 			return err
 		}
-		if inv.Kind() != vo.KindService {
-			return domain.ErrNoTaxInvoiceToRecord
+		if inv.Kind() != kind {
+			return domain.ErrInvoiceNotFound
 		}
 		no := strings.TrimSpace(d.TaxInvoiceNo)
 		if no == "" || len([]rune(no)) > 50 {
@@ -446,12 +613,16 @@ func (uc *InvoiceUseCases) RecordTaxInvoice(ctx context.Context, in dto.Create[d
 
 // CancelTaxInvoice: ยกเลิกใบกำกับที่บันทึกไว้ — กลับรายการ ณ วันที่เดิม (งวดต้องยังเปิด), ภาษีกลับเป็นยังไม่ถึงกำหนด
 func (uc *InvoiceUseCases) CancelTaxInvoice(ctx context.Context, in dto.Create[dto.TaxInvoiceRef]) (dto.Invoice, error) {
-	err := uc.write(ctx, in.Actor, vo.PermServiceInvoicePost, func(ctx context.Context) error {
+	kind := kindOf(in.Data.Kind)
+	if kind == vo.KindGoods {
+		return dto.Invoice{}, domain.ErrInvoiceNotFound
+	}
+	err := uc.write(ctx, in.Actor, kind.Perms().InvoicePost, func(ctx context.Context) error {
 		inv, err := uc.invoices.FindForUpdate(ctx, in.CompanyID, in.Data.InvoiceID)
 		if err != nil {
 			return err
 		}
-		if inv.Kind() != vo.KindService {
+		if inv.Kind() != kind {
 			return domain.ErrInvoiceNotFound
 		}
 		rec, err := uc.taxInvoices.FindForUpdate(ctx, in.CompanyID, in.Data.InvoiceID, in.Data.ID)
@@ -497,7 +668,7 @@ func (uc *InvoiceUseCases) get(ctx context.Context, companyID vo.CompanyID, id v
 	}
 	// ภาษีซื้อตั้งต้นของใบกำกับถัดไป (ซื้อบริการที่ยังรอใบกำกับ)
 	out.DefaultVat = zero
-	if out.Kind == string(vo.KindService) && out.Status == string(vo.DocPosted) && out.VatUndue.IsPositive() {
+	if out.Kind != string(vo.KindGoods) && out.Status == string(vo.DocPosted) && out.VatUndue.IsPositive() {
 		if cs, err := uc.org.CompanySettings(ctx, companyID); err == nil {
 			out.DefaultVat = entities.SuggestRecognition(services.Amounts{Net: out.Totals.Net, Vat: out.Totals.Vat, Gross: out.Totals.Gross},
 				out.VatRecognized, out.VatUndue, out.Paid, cs.AmountDecimals)

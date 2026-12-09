@@ -10,8 +10,10 @@ import { can } from '@/lib/permissions'
 import { getCompanyContext } from '@/lib/server/company'
 import { param, type SearchParams } from '@/lib/url'
 import { flowTexts, loadPurchaseVat, PurchaseStatus, VatBadge } from './pages'
+import { DepositUsesTable } from './depositPages'
 import { TaxInvoicesPanel } from './TaxInvoicesPanel'
 import {
+  depositFlow,
   documentsHref,
   purchasingApi,
   purchasingDocsApi,
@@ -90,6 +92,13 @@ export async function OrderViewPage({ companyId, docId, sp, flow }: DocProps) {
         label: service ? a.serviceInvoice : a.invoice,
         icon: 'invoice',
         primary: !toReceive,
+      })
+    if ((toReceive || toInvoice) && has(depositFlow.perms.post))
+      actions.push({
+        kind: 'link',
+        href: `${purchasingPage(companyId, depositFlow.menu)}/new?order_id=${o.id}${service ? '&kind=service' : ''}`,
+        label: t.deposits.create,
+        icon: 'invoice',
       })
     if (toReceive && has(flow.perms.receiptPost))
       actions.push({
@@ -265,6 +274,9 @@ export async function InvoiceViewPage({ companyId, docId, sp, flow }: DocProps) 
             [ft.orders.heading, <EntryLink key="o" href={`${purchasingPage(companyId, flow.menu.orders)}/${inv.order.id}`} no={inv.order.order_no} />],
             [t.facts.entry, <EntryLink key="e" href={entryHref} no={inv.entry_no} />],
             [t.facts.paid, formatAmount(inv.paid_amount)],
+            ...(toUnits(inv.deposit_base ?? '0') > 0n
+              ? ([[t.deposits.fields.deducted, formatAmount((toUnits(inv.deposit_base ?? '0') + toUnits(inv.deposit_vat ?? '0')))]] as [string, React.ReactNode][])
+              : []),
             [
               texts.creditNotes.columns.total,
               toUnits(inv.credited_amount) > 0n ? <EntryLink key="cn" href={`${purchasingPage(companyId, 'credit-notes')}?invoice_id=${inv.id}`} no={formatAmount(inv.credited_amount)} /> : '',
@@ -298,6 +310,7 @@ export async function InvoiceViewPage({ companyId, docId, sp, flow }: DocProps) 
           vatRate={inv.vat_rate}
           inclusive={inv.price_includes_vat}
         />
+        {(inv.deposits ?? []).length > 0 && <DepositUsesTable title={t.deposits.fields.deducted} uses={inv.deposits ?? []} />}
         {service && vat && (
           <TaxInvoicesPanel
             apiPath={`${flow.api.invoices(companyId)}/${inv.id}/tax-invoices`}

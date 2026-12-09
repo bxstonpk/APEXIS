@@ -27,7 +27,8 @@ type SettingsModel struct {
 	PurchaseReturnsAccountID *uuid.UUID      `gorm:"type:uuid"`
 	UndueInputVatAccountID   *uuid.UUID      `gorm:"type:uuid"`
 	ServiceExpenseAccountID  *uuid.UUID      `gorm:"type:uuid"`
-	UpdatedAt               time.Time       `gorm:"not null"`
+	DepositAccountID         *uuid.UUID      `gorm:"type:uuid"`
+	UpdatedAt                time.Time       `gorm:"not null"`
 }
 
 func (SettingsModel) TableName() string { return "purchasing_settings" }
@@ -70,11 +71,11 @@ type OrderModel struct {
 	CompanyID        uuid.UUID `gorm:"type:uuid;not null;index:idx_pur_orders_date,priority:1;uniqueIndex:uq_pur_orders_no,priority:1,where:order_no IS NOT NULL"`
 	OrderNo          *string   `gorm:"size:30;uniqueIndex:uq_pur_orders_no,priority:2,where:order_no IS NOT NULL;check:chk_pur_orders_approved,status IN ('draft','cancelled') OR (order_no IS NOT NULL AND approved_at IS NOT NULL AND approved_by IS NOT NULL)"`
 	FiscalYear       *int
-	SupplierID       uuid.UUID       `gorm:"type:uuid;not null;index"`
-	Supplier         *SupplierModel  `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
-	SupplierBranchNo string          `gorm:"size:5;not null;default:''"` // ว่าง = สาขาหลักของผู้ขาย
+	SupplierID       uuid.UUID      `gorm:"type:uuid;not null;index"`
+	Supplier         *SupplierModel `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
+	SupplierBranchNo string         `gorm:"size:5;not null;default:''"` // ว่าง = สาขาหลักของผู้ขาย
 	// Kind: goods = ใบสั่งซื้อ, service = ใบสั่งจ้าง (ข้อมูลเดิม = goods)
-	Kind string `gorm:"size:10;not null;default:'goods';check:chk_pur_orders_kind,kind IN ('goods','service')"`
+	Kind             string          `gorm:"size:10;not null;default:'goods';check:chk_pur_orders_kind,kind IN ('goods','service')"`
 	OrderDate        time.Time       `gorm:"type:date;not null;index:idx_pur_orders_date,priority:2"`
 	DeliveryDate     *time.Time      `gorm:"type:date"`
 	Reference        string          `gorm:"size:100;not null;default:''"`
@@ -120,18 +121,18 @@ type OrderLineModel struct {
 func (OrderLineModel) TableName() string { return "purchasing_order_lines" }
 
 type ReceiptModel struct {
-	ID              uuid.UUID          `gorm:"type:uuid;primaryKey"`
-	CompanyID       uuid.UUID          `gorm:"type:uuid;not null;index:idx_pur_receipts_date,priority:1;uniqueIndex:uq_pur_receipts_no,priority:1"`
-	DocumentNo      string             `gorm:"size:30;not null;uniqueIndex:uq_pur_receipts_no,priority:2"`
-	FiscalYear      int                `gorm:"not null"`
-	FiscalPeriodID  uuid.UUID          `gorm:"type:uuid;not null"`
-	OrderID         uuid.UUID          `gorm:"type:uuid;not null;index"`
-	Order           *OrderModel        `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
-	SupplierID      uuid.UUID          `gorm:"type:uuid;not null;index"`
-	Supplier        *SupplierModel     `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
-	ReceiptDate     time.Time          `gorm:"type:date;not null;index:idx_pur_receipts_date,priority:2"`
+	ID             uuid.UUID      `gorm:"type:uuid;primaryKey"`
+	CompanyID      uuid.UUID      `gorm:"type:uuid;not null;index:idx_pur_receipts_date,priority:1;uniqueIndex:uq_pur_receipts_no,priority:1"`
+	DocumentNo     string         `gorm:"size:30;not null;uniqueIndex:uq_pur_receipts_no,priority:2"`
+	FiscalYear     int            `gorm:"not null"`
+	FiscalPeriodID uuid.UUID      `gorm:"type:uuid;not null"`
+	OrderID        uuid.UUID      `gorm:"type:uuid;not null;index"`
+	Order          *OrderModel    `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
+	SupplierID     uuid.UUID      `gorm:"type:uuid;not null;index"`
+	Supplier       *SupplierModel `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
+	ReceiptDate    time.Time      `gorm:"type:date;not null;index:idx_pur_receipts_date,priority:2"`
 	// Kind: goods = ใบรับสินค้า, service = ใบตรวจรับงาน (ไม่มีบัญชี / สต็อก)
-	Kind string `gorm:"size:10;not null;default:'goods';check:chk_pur_receipts_kind,kind IN ('goods','service')"`
+	Kind            string             `gorm:"size:10;not null;default:'goods';check:chk_pur_receipts_kind,kind IN ('goods','service')"`
 	WarehouseID     *uuid.UUID         `gorm:"type:uuid"`
 	Reference       string             `gorm:"size:100;not null;default:''"`
 	Description     string             `gorm:"size:500;not null;default:''"`
@@ -169,32 +170,32 @@ func (ReceiptLineModel) TableName() string { return "purchasing_receipt_lines" }
 
 // InvoiceModel: เลขที่ใบแจ้งหนี้ของผู้ขายห้ามซ้ำต่อผู้ขาย (เฉพาะที่ยังไม่ยกเลิก)
 type InvoiceModel struct {
-	ID                uuid.UUID          `gorm:"type:uuid;primaryKey"`
-	CompanyID         uuid.UUID          `gorm:"type:uuid;not null;index:idx_pur_invoices_date,priority:1;uniqueIndex:uq_pur_invoices_no,priority:1;uniqueIndex:uq_pur_invoices_supplier_no,priority:1,where:status = 'posted'"`
-	DocumentNo        string             `gorm:"size:30;not null;uniqueIndex:uq_pur_invoices_no,priority:2"`
-	FiscalYear        int                `gorm:"not null"`
-	FiscalPeriodID    uuid.UUID          `gorm:"type:uuid;not null"`
-	OrderID           uuid.UUID          `gorm:"type:uuid;not null;index"`
-	Order             *OrderModel        `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
-	SupplierID        uuid.UUID          `gorm:"type:uuid;not null;index;uniqueIndex:uq_pur_invoices_supplier_no,priority:2,where:status = 'posted'"`
-	Supplier          *SupplierModel     `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
-	SupplierInvoiceNo string             `gorm:"size:50;not null;uniqueIndex:uq_pur_invoices_supplier_no,priority:3,where:status = 'posted'"`
-	BillFromName      string             `gorm:"size:200;not null;default:''"`
-	BillFromTaxID     string             `gorm:"size:13;not null;default:''"`
-	BillFromBranchNo  string             `gorm:"size:5;not null;default:''"`
-	BillFromAddress   string             `gorm:"size:500;not null;default:''"`
-	InvoiceDate       time.Time          `gorm:"type:date;not null"`
-	PostingDate       time.Time          `gorm:"type:date;not null;index:idx_pur_invoices_date,priority:2"`
-	DueDate           time.Time          `gorm:"type:date;not null;check:chk_pur_invoices_due,due_date >= posting_date"`
-	Description       string             `gorm:"size:500;not null;default:''"`
-	VatRate           decimal.Decimal    `gorm:"type:numeric(5,2);not null"`
-	PriceIncludesVat  bool               `gorm:"not null"`
-	TotalNet          decimal.Decimal    `gorm:"type:numeric(24,6);not null"`
-	TotalVat          decimal.Decimal    `gorm:"type:numeric(24,6);not null"`
-	TotalGross        decimal.Decimal    `gorm:"type:numeric(24,6);not null;check:chk_pur_invoices_total,total_gross = total_net + total_vat"`
-	PaidAmount        decimal.Decimal    `gorm:"type:numeric(24,6);not null;default:0;check:chk_pur_invoices_paid,paid_amount >= 0 AND paid_amount <= total_gross"`
-	// Kind: goods = ซื้อสินค้า, service = ซื้อบริการ; TaxInvoiceNo / Date = ใบกำกับที่มาพร้อมใบแจ้งหนี้ค่าบริการ
-	Kind           string     `gorm:"size:10;not null;default:'goods';check:chk_pur_invoices_kind,kind IN ('goods','service')"`
+	ID                uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	CompanyID         uuid.UUID       `gorm:"type:uuid;not null;index:idx_pur_invoices_date,priority:1;uniqueIndex:uq_pur_invoices_no,priority:1;uniqueIndex:uq_pur_invoices_supplier_no,priority:1,where:status = 'posted'"`
+	DocumentNo        string          `gorm:"size:30;not null;uniqueIndex:uq_pur_invoices_no,priority:2"`
+	FiscalYear        int             `gorm:"not null"`
+	FiscalPeriodID    uuid.UUID       `gorm:"type:uuid;not null"`
+	OrderID           uuid.UUID       `gorm:"type:uuid;not null;index"`
+	Order             *OrderModel     `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
+	SupplierID        uuid.UUID       `gorm:"type:uuid;not null;index;uniqueIndex:uq_pur_invoices_supplier_no,priority:2,where:status = 'posted'"`
+	Supplier          *SupplierModel  `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
+	SupplierInvoiceNo string          `gorm:"size:50;not null;uniqueIndex:uq_pur_invoices_supplier_no,priority:3,where:status = 'posted'"`
+	BillFromName      string          `gorm:"size:200;not null;default:''"`
+	BillFromTaxID     string          `gorm:"size:13;not null;default:''"`
+	BillFromBranchNo  string          `gorm:"size:5;not null;default:''"`
+	BillFromAddress   string          `gorm:"size:500;not null;default:''"`
+	InvoiceDate       time.Time       `gorm:"type:date;not null"`
+	PostingDate       time.Time       `gorm:"type:date;not null;index:idx_pur_invoices_date,priority:2"`
+	DueDate           time.Time       `gorm:"type:date;not null;check:chk_pur_invoices_due,due_date >= posting_date"`
+	Description       string          `gorm:"size:500;not null;default:''"`
+	VatRate           decimal.Decimal `gorm:"type:numeric(5,2);not null"`
+	PriceIncludesVat  bool            `gorm:"not null"`
+	TotalNet          decimal.Decimal `gorm:"type:numeric(24,6);not null"`
+	TotalVat          decimal.Decimal `gorm:"type:numeric(24,6);not null"`
+	TotalGross        decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_pur_invoices_total,total_gross = total_net + total_vat"`
+	PaidAmount        decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:chk_pur_invoices_paid,paid_amount >= 0 AND paid_amount <= total_gross"`
+	// Kind: goods = ซื้อสินค้า, service = ซื้อบริการ, deposit = มัดจำจ่ายผู้ขาย; TaxInvoiceNo / Date = ใบกำกับที่มาพร้อมใบแจ้งหนี้ค่าบริการ / มัดจำ
+	Kind           string     `gorm:"size:10;not null;default:'goods';check:chk_pur_invoices_kind2,kind IN ('goods','service','deposit')"`
 	TaxInvoiceNo   string     `gorm:"size:50;not null;default:''"`
 	TaxInvoiceDate *time.Time `gorm:"type:date"`
 	// ภาษีซื้อยังไม่ถึงกำหนด: false = ยังไม่ได้รับใบกำกับภาษี (ซื้อบริการ) — ใบเดิมทั้งหมด = ได้รับแล้ว
@@ -203,6 +204,11 @@ type InvoiceModel struct {
 	BaseRecognized     decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
 	VatCredited        decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:chk_pur_invoices_vat_credited,vat_credited >= 0"`
 	BaseCredited       decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
+	// deposit_base / deposit_vat: มัดจำที่หักในใบนี้ (paid_amount รวมยอดนี้); deposit_applied*: มัดจำ — ฐาน / ภาษีที่ถูกหักไปแล้ว
+	DepositBase       decimal.Decimal    `gorm:"type:numeric(24,6);not null;default:0;check:chk_pur_invoices_deposit,deposit_base >= 0 AND deposit_vat >= 0 AND deposit_base + deposit_vat <= paid_amount"`
+	DepositVat        decimal.Decimal    `gorm:"type:numeric(24,6);not null;default:0"`
+	DepositApplied    decimal.Decimal    `gorm:"type:numeric(24,6);not null;default:0;check:chk_pur_invoices_deposit_applied,deposit_applied >= 0 AND deposit_applied <= total_net AND deposit_applied_vat >= 0 AND deposit_applied_vat <= total_vat"`
+	DepositAppliedVat decimal.Decimal    `gorm:"type:numeric(24,6);not null;default:0"`
 	EntryID           *uuid.UUID         `gorm:"type:uuid"`
 	EntryNo           string             `gorm:"size:30;not null;default:''"`
 	Status            string             `gorm:"size:20;not null;check:chk_pur_invoices_status,status IN ('posted','cancelled')"`
@@ -216,6 +222,19 @@ type InvoiceModel struct {
 }
 
 func (InvoiceModel) TableName() string { return "purchasing_invoices" }
+
+// DepositUseModel: มัดจำที่หักในซื้อสินค้า / ซื้อบริการ (deposit_id = ใบ kind deposit ในตารางเดียวกัน)
+type DepositUseModel struct {
+	InvoiceID uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	Position  int             `gorm:"primaryKey"`
+	DepositID uuid.UUID       `gorm:"type:uuid;not null;index"`
+	Deposit   *InvoiceModel   `gorm:"foreignKey:DepositID;constraint:OnDelete:RESTRICT"`
+	Invoice   *InvoiceModel   `gorm:"foreignKey:InvoiceID;constraint:OnDelete:CASCADE"`
+	Amount    decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_pur_deposit_uses_amount,amount > 0"`
+	Vat       decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_pur_deposit_uses_vat,vat >= 0"`
+}
+
+func (DepositUseModel) TableName() string { return "purchasing_deposit_uses" }
 
 type InvoiceLineModel struct {
 	InvoiceID         uuid.UUID       `gorm:"type:uuid;primaryKey"`
@@ -236,48 +255,48 @@ func (InvoiceLineModel) TableName() string { return "purchasing_invoice_lines" }
 // CreditNoteModel: ใบลดหนี้ผู้ขาย — เลขที่ใบลดหนี้ของผู้ขายห้ามซ้ำต่อผู้ขาย (เฉพาะที่ยังไม่ยกเลิก)
 // ยอดลดหนี้ตัดยอดค้างของใบแจ้งหนี้เดิมผ่าน purchasing_invoice_settlements (document_id = id ใบลดหนี้)
 type CreditNoteModel struct {
-	ID                   uuid.UUID             `gorm:"type:uuid;primaryKey"`
-	CompanyID            uuid.UUID             `gorm:"type:uuid;not null;index:idx_pur_credit_notes_date,priority:1;uniqueIndex:uq_pur_credit_notes_no,priority:1;uniqueIndex:uq_pur_credit_notes_supplier_no,priority:1,where:status = 'posted'"`
-	DocumentNo           string                `gorm:"size:30;not null;uniqueIndex:uq_pur_credit_notes_no,priority:2"`
-	FiscalYear           int                   `gorm:"not null"`
-	FiscalPeriodID       uuid.UUID             `gorm:"type:uuid;not null"`
-	InvoiceID            uuid.UUID             `gorm:"type:uuid;not null;index"`
-	Invoice              *InvoiceModel         `gorm:"foreignKey:InvoiceID;constraint:OnDelete:RESTRICT"`
-	OrderID              uuid.UUID             `gorm:"type:uuid;not null;index"`
-	Order                *OrderModel           `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
-	SupplierID           uuid.UUID             `gorm:"type:uuid;not null;index;uniqueIndex:uq_pur_credit_notes_supplier_no,priority:2,where:status = 'posted'"`
-	Supplier             *SupplierModel        `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
-	SupplierCreditNoteNo string                `gorm:"size:50;not null;uniqueIndex:uq_pur_credit_notes_supplier_no,priority:3,where:status = 'posted';check:chk_pur_credit_notes_supplier_no,supplier_credit_note_no <> ''"`
-	BillFromName         string                `gorm:"size:200;not null;default:''"`
-	BillFromTaxID        string                `gorm:"size:13;not null;default:''"`
-	BillFromBranchNo     string                `gorm:"size:5;not null;default:''"`
-	BillFromAddress      string                `gorm:"size:500;not null;default:''"`
-	CreditNoteDate       time.Time             `gorm:"type:date;not null"`
-	PostingDate          time.Time             `gorm:"type:date;not null;index:idx_pur_credit_notes_date,priority:2"`
-	Kind                 string                `gorm:"size:20;not null;check:chk_pur_credit_notes_kind,kind IN ('return','allowance')"`
+	ID                   uuid.UUID      `gorm:"type:uuid;primaryKey"`
+	CompanyID            uuid.UUID      `gorm:"type:uuid;not null;index:idx_pur_credit_notes_date,priority:1;uniqueIndex:uq_pur_credit_notes_no,priority:1;uniqueIndex:uq_pur_credit_notes_supplier_no,priority:1,where:status = 'posted'"`
+	DocumentNo           string         `gorm:"size:30;not null;uniqueIndex:uq_pur_credit_notes_no,priority:2"`
+	FiscalYear           int            `gorm:"not null"`
+	FiscalPeriodID       uuid.UUID      `gorm:"type:uuid;not null"`
+	InvoiceID            uuid.UUID      `gorm:"type:uuid;not null;index"`
+	Invoice              *InvoiceModel  `gorm:"foreignKey:InvoiceID;constraint:OnDelete:RESTRICT"`
+	OrderID              uuid.UUID      `gorm:"type:uuid;not null;index"`
+	Order                *OrderModel    `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
+	SupplierID           uuid.UUID      `gorm:"type:uuid;not null;index;uniqueIndex:uq_pur_credit_notes_supplier_no,priority:2,where:status = 'posted'"`
+	Supplier             *SupplierModel `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
+	SupplierCreditNoteNo string         `gorm:"size:50;not null;uniqueIndex:uq_pur_credit_notes_supplier_no,priority:3,where:status = 'posted';check:chk_pur_credit_notes_supplier_no,supplier_credit_note_no <> ''"`
+	BillFromName         string         `gorm:"size:200;not null;default:''"`
+	BillFromTaxID        string         `gorm:"size:13;not null;default:''"`
+	BillFromBranchNo     string         `gorm:"size:5;not null;default:''"`
+	BillFromAddress      string         `gorm:"size:500;not null;default:''"`
+	CreditNoteDate       time.Time      `gorm:"type:date;not null"`
+	PostingDate          time.Time      `gorm:"type:date;not null;index:idx_pur_credit_notes_date,priority:2"`
+	Kind                 string         `gorm:"size:20;not null;check:chk_pur_credit_notes_kind,kind IN ('return','allowance')"`
 	// VatKind: output = ลดภาษีซื้อ (ใบเดิมได้รับใบกำกับแล้ว), undue = ลดภาษีซื้อยังไม่ถึงกำหนด (ไม่เข้ารายงานภาษีซื้อ)
-	VatKind string `gorm:"size:10;not null;default:'output';check:chk_pur_credit_notes_vat_kind,vat_kind IN ('output','undue')"`
-	Reason               string                `gorm:"size:500;not null;check:chk_pur_credit_notes_reason,reason <> ''"`
-	Description          string                `gorm:"size:500;not null;default:''"`
-	VatRate              decimal.Decimal       `gorm:"type:numeric(5,2);not null"`
-	PriceIncludesVat     bool                  `gorm:"not null"`
-	TotalNet             decimal.Decimal       `gorm:"type:numeric(24,6);not null;check:chk_pur_credit_notes_net,total_net >= 0"`
-	TotalVat             decimal.Decimal       `gorm:"type:numeric(24,6);not null"`
-	TotalGross           decimal.Decimal       `gorm:"type:numeric(24,6);not null;check:chk_pur_credit_notes_total,total_gross = total_net + total_vat"`
-	WarehouseID          *uuid.UUID            `gorm:"type:uuid"`
-	System               string                `gorm:"size:20;not null;check:chk_pur_credit_notes_system,system IN ('perpetual','periodic')"`
-	StockDocumentID      *uuid.UUID            `gorm:"type:uuid"`
-	StockDocumentNo      string                `gorm:"size:30;not null;default:''"`
-	EntryID              *uuid.UUID            `gorm:"type:uuid"`
-	EntryNo              string                `gorm:"size:30;not null;default:''"`
-	Status               string                `gorm:"size:20;not null;check:chk_pur_credit_notes_status,status IN ('posted','cancelled')"`
-	CreatedBy            uuid.UUID             `gorm:"type:uuid;not null"`
-	PostedAt             time.Time             `gorm:"not null"`
-	CancelledBy          *uuid.UUID            `gorm:"type:uuid"`
-	CancelledAt          *time.Time            `gorm:"check:chk_pur_credit_notes_cancelled,(status = 'cancelled') = (cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL)"`
-	Lines                []CreditNoteLineModel `gorm:"foreignKey:CreditNoteID;constraint:OnDelete:CASCADE"`
-	CreatedAt            time.Time             `gorm:"not null"`
-	UpdatedAt            time.Time             `gorm:"not null"`
+	VatKind          string                `gorm:"size:10;not null;default:'output';check:chk_pur_credit_notes_vat_kind,vat_kind IN ('output','undue')"`
+	Reason           string                `gorm:"size:500;not null;check:chk_pur_credit_notes_reason,reason <> ''"`
+	Description      string                `gorm:"size:500;not null;default:''"`
+	VatRate          decimal.Decimal       `gorm:"type:numeric(5,2);not null"`
+	PriceIncludesVat bool                  `gorm:"not null"`
+	TotalNet         decimal.Decimal       `gorm:"type:numeric(24,6);not null;check:chk_pur_credit_notes_net,total_net >= 0"`
+	TotalVat         decimal.Decimal       `gorm:"type:numeric(24,6);not null"`
+	TotalGross       decimal.Decimal       `gorm:"type:numeric(24,6);not null;check:chk_pur_credit_notes_total,total_gross = total_net + total_vat"`
+	WarehouseID      *uuid.UUID            `gorm:"type:uuid"`
+	System           string                `gorm:"size:20;not null;check:chk_pur_credit_notes_system,system IN ('perpetual','periodic')"`
+	StockDocumentID  *uuid.UUID            `gorm:"type:uuid"`
+	StockDocumentNo  string                `gorm:"size:30;not null;default:''"`
+	EntryID          *uuid.UUID            `gorm:"type:uuid"`
+	EntryNo          string                `gorm:"size:30;not null;default:''"`
+	Status           string                `gorm:"size:20;not null;check:chk_pur_credit_notes_status,status IN ('posted','cancelled')"`
+	CreatedBy        uuid.UUID             `gorm:"type:uuid;not null"`
+	PostedAt         time.Time             `gorm:"not null"`
+	CancelledBy      *uuid.UUID            `gorm:"type:uuid"`
+	CancelledAt      *time.Time            `gorm:"check:chk_pur_credit_notes_cancelled,(status = 'cancelled') = (cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL)"`
+	Lines            []CreditNoteLineModel `gorm:"foreignKey:CreditNoteID;constraint:OnDelete:CASCADE"`
+	CreatedAt        time.Time             `gorm:"not null"`
+	UpdatedAt        time.Time             `gorm:"not null"`
 }
 
 func (CreditNoteModel) TableName() string { return "purchasing_credit_notes" }
@@ -349,24 +368,24 @@ func (SequenceModel) TableName() string { return "purchasing_number_sequences" }
 // TaxInvoiceModel คือใบกำกับภาษีที่ได้รับจากผู้ขายภายหลังใบแจ้งหนี้ (ซื้อบริการ — ผู้ขายออกเมื่อได้รับเงิน)
 // ทำให้ภาษีซื้อยังไม่ถึงกำหนดของใบแจ้งหนี้ถึงกำหนด: Dr ภาษีซื้อ / Cr ภาษีซื้อยังไม่ถึงกำหนด
 type TaxInvoiceModel struct {
-	ID             uuid.UUID     `gorm:"type:uuid;primaryKey"`
-	CompanyID      uuid.UUID     `gorm:"type:uuid;not null;index:idx_pur_tax_invoices_date,priority:1;uniqueIndex:uq_pur_tax_invoices_no,priority:1,where:status = 'posted'"`
-	InvoiceID      uuid.UUID     `gorm:"type:uuid;not null;index"`
-	Invoice        *InvoiceModel `gorm:"foreignKey:InvoiceID;constraint:OnDelete:RESTRICT"`
-	SupplierID     uuid.UUID     `gorm:"type:uuid;not null;uniqueIndex:uq_pur_tax_invoices_no,priority:2,where:status = 'posted'"`
-	TaxInvoiceNo   string        `gorm:"size:50;not null;uniqueIndex:uq_pur_tax_invoices_no,priority:3,where:status = 'posted';check:chk_pur_tax_invoices_no,tax_invoice_no <> ''"`
-	TaxInvoiceDate time.Time     `gorm:"type:date;not null"`
-	PostingDate    time.Time     `gorm:"type:date;not null;index:idx_pur_tax_invoices_date,priority:2"`
+	ID             uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	CompanyID      uuid.UUID       `gorm:"type:uuid;not null;index:idx_pur_tax_invoices_date,priority:1;uniqueIndex:uq_pur_tax_invoices_no,priority:1,where:status = 'posted'"`
+	InvoiceID      uuid.UUID       `gorm:"type:uuid;not null;index"`
+	Invoice        *InvoiceModel   `gorm:"foreignKey:InvoiceID;constraint:OnDelete:RESTRICT"`
+	SupplierID     uuid.UUID       `gorm:"type:uuid;not null;uniqueIndex:uq_pur_tax_invoices_no,priority:2,where:status = 'posted'"`
+	TaxInvoiceNo   string          `gorm:"size:50;not null;uniqueIndex:uq_pur_tax_invoices_no,priority:3,where:status = 'posted';check:chk_pur_tax_invoices_no,tax_invoice_no <> ''"`
+	TaxInvoiceDate time.Time       `gorm:"type:date;not null"`
+	PostingDate    time.Time       `gorm:"type:date;not null;index:idx_pur_tax_invoices_date,priority:2"`
 	Base           decimal.Decimal `gorm:"type:numeric(24,6);not null"`
 	Vat            decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_pur_tax_invoices_vat,vat > 0"`
-	EntryID        *uuid.UUID    `gorm:"type:uuid"`
-	EntryNo        string        `gorm:"size:30;not null;default:''"`
-	Status         string        `gorm:"size:20;not null;check:chk_pur_tax_invoices_status,status IN ('posted','cancelled')"`
-	CreatedBy      uuid.UUID     `gorm:"type:uuid;not null"`
-	CancelledBy    *uuid.UUID    `gorm:"type:uuid"`
-	CancelledAt    *time.Time    `gorm:"check:chk_pur_tax_invoices_cancelled,(status = 'cancelled') = (cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL)"`
-	CreatedAt      time.Time     `gorm:"not null"`
-	UpdatedAt      time.Time     `gorm:"not null"`
+	EntryID        *uuid.UUID      `gorm:"type:uuid"`
+	EntryNo        string          `gorm:"size:30;not null;default:''"`
+	Status         string          `gorm:"size:20;not null;check:chk_pur_tax_invoices_status,status IN ('posted','cancelled')"`
+	CreatedBy      uuid.UUID       `gorm:"type:uuid;not null"`
+	CancelledBy    *uuid.UUID      `gorm:"type:uuid"`
+	CancelledAt    *time.Time      `gorm:"check:chk_pur_tax_invoices_cancelled,(status = 'cancelled') = (cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL)"`
+	CreatedAt      time.Time       `gorm:"not null"`
+	UpdatedAt      time.Time       `gorm:"not null"`
 }
 
 func (TaxInvoiceModel) TableName() string { return "purchasing_tax_invoices" }
@@ -376,7 +395,12 @@ func AutoMigrate(db *gorm.DB) error {
 		&SettingsModel{}, &SupplierModel{}, &SupplierBranchModel{}, &OrderModel{}, &OrderLineModel{},
 		&ReceiptModel{}, &ReceiptLineModel{}, &InvoiceModel{}, &InvoiceLineModel{}, &SequenceModel{},
 		&SettlementModel{}, &CreditNoteModel{}, &CreditNoteLineModel{}, &TaxInvoiceModel{}, &CreditModel{}, &CreditUseModel{},
+		&DepositUseModel{},
 	); err != nil {
+		return err
+	}
+	// kind เพิ่ม deposit: constraint ชื่อใหม่ (AutoMigrate สร้างให้) — ลบตัวเดิมที่ไม่รับ deposit
+	if err := db.Exec(`ALTER TABLE purchasing_invoices DROP CONSTRAINT IF EXISTS chk_pur_invoices_kind`).Error; err != nil {
 		return err
 	}
 	// ใบจ่ายชำระ / ประเภทภาษีหัก ณ ที่จ่ายย้ายไป finance (ตัดสินใจ 2026-11-23: ข้อมูลทดสอบเดิมไม่ย้าย)

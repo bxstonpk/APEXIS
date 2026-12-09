@@ -94,6 +94,7 @@ export const apps: readonly AppDefinition[] = [
         ],
         also: ['orders', 'receipts', 'invoices', 'work-orders', 'service-acceptances', 'service-invoices'],
       },
+      { path: 'deposits', permission: 'purchasing.deposit:read' },
       { path: 'credit-notes', permission: 'purchasing.invoice:read' },
       { path: 'suppliers', permission: 'purchasing.supplier:read' },
       { path: 'reports', permission: 'purchasing.report:read' },

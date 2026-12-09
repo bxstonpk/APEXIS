@@ -63,6 +63,7 @@ func settingsDTO(s entities.Settings) dto.Settings {
 		APAccountID: optString(s.APAccountID), InputVatAccountID: optString(s.InputVatAccountID),
 		PriceVarianceAccountID: optString(s.PriceVarianceAccountID), PurchaseReturnsAccountID: optString(s.PurchaseReturnsAccountID),
 		UndueInputVatAccountID: optString(s.UndueInputVatAccountID), ServiceExpenseAccountID: optString(s.ServiceExpenseAccountID),
+		DepositAccountID: optString(s.DepositAccountID),
 	}
 }
 

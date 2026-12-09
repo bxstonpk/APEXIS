@@ -20,6 +20,8 @@ import (
 //
 //	invoice                 = ซื้อสินค้า (ใบแจ้งหนี้ของผู้ขาย = ใบกำกับภาษี)
 //	service_invoice_with_tx = ซื้อบริการที่ได้รับใบกำกับพร้อมใบแจ้งหนี้
+//	deposit                 = มัดจำจ่ายที่ได้รับใบกำกับพร้อมใบมัดจำ
+//	(ซื้อสินค้า / บริการที่หักมัดจำ: ฐาน / ภาษี = หลังหักมัดจำ — ภาษีของมัดจำใช้สิทธิไปแล้วกับใบกำกับของมัดจำ)
 //	tax_invoice             = ใบกำกับที่ได้รับภายหลังของซื้อบริการ (เดือนภาษี = วันที่ลงบัญชีของการบันทึกใบกำกับ; อ้างอิง = เลขที่ซื้อบริการ)
 //	credit_note             = ใบลดหนี้ที่ลดภาษีซื้อ (ติดลบ) — ใบลดหนี้ของภาษีที่ยังไม่ถึงกำหนดไม่นับ
 //
@@ -35,16 +37,16 @@ func inputVatRows(companyID uuid.UUID, start, end time.Time, supplierID *uuid.UU
 	}
 	q := `WITH x AS (
 		SELECT d.posting_date AS doc_date, d.id AS document_id, d.document_no,
-		       CASE WHEN d.kind = 'service' THEN 'service_invoice_with_tx' ELSE 'invoice' END AS kind,
-		       CASE WHEN d.kind = 'service' THEN d.tax_invoice_no ELSE d.supplier_invoice_no END AS tax_invoice_no,
-		       CASE WHEN d.kind = 'service' THEN COALESCE(d.tax_invoice_date, d.invoice_date) ELSE d.invoice_date END AS tax_invoice_date,
+		       CASE d.kind WHEN 'service' THEN 'service_invoice_with_tx' WHEN 'deposit' THEN 'deposit' ELSE 'invoice' END AS kind,
+		       CASE WHEN d.kind IN ('service', 'deposit') THEN d.tax_invoice_no ELSE d.supplier_invoice_no END AS tax_invoice_no,
+		       CASE WHEN d.kind IN ('service', 'deposit') THEN COALESCE(d.tax_invoice_date, d.invoice_date) ELSE d.invoice_date END AS tax_invoice_date,
 		       '' AS reference_no,
 		       d.supplier_id, s.code AS supplier_code, d.bill_from_name AS supplier_name, d.bill_from_tax_id AS tax_id,
-		       d.bill_from_branch_no AS branch_no, d.total_net AS base, d.total_vat AS tax
-		  FROM (SELECT * FROM purchasing_invoices WHERE ` + cond + ` AND total_vat <> 0 AND tax_invoice_received) AS d
+		       d.bill_from_branch_no AS branch_no, d.total_net - d.deposit_base AS base, d.total_vat - d.deposit_vat AS tax
+		  FROM (SELECT * FROM purchasing_invoices WHERE ` + cond + ` AND total_vat - deposit_vat <> 0 AND tax_invoice_received) AS d
 		  JOIN purchasing_suppliers AS s ON s.id = d.supplier_id
 		UNION ALL
-		SELECT t.posting_date, t.invoice_id, i.document_no, 'tax_invoice',
+		SELECT t.posting_date, t.invoice_id, i.document_no, CASE WHEN i.kind = 'deposit' THEN 'deposit' ELSE 'tax_invoice' END,
 		       t.tax_invoice_no, t.tax_invoice_date, i.document_no,
 		       t.supplier_id, s.code, i.bill_from_name, i.bill_from_tax_id,
 		       i.bill_from_branch_no, t.base, t.vat
@@ -73,13 +75,13 @@ func (r *ReportRepository) UndueInputVat(ctx context.Context, companyID vo.Compa
 	}
 	cte := `WITH x AS (
 		SELECT d.id, d.document_no, d.supplier_invoice_no, d.posting_date, d.supplier_id, s.code AS supplier_code, d.bill_from_name AS supplier_name,
-		       d.total_gross AS gross, d.total_vat AS vat_total,
+		       d.total_gross AS gross, d.total_vat - d.deposit_vat AS vat_total,
 		       COALESCE((SELECT SUM(t.vat) FROM purchasing_tax_invoices AS t WHERE t.invoice_id = d.id AND t.status = 'posted' AND t.posting_date <= ?), 0) AS vat_recognized,
 		       COALESCE((SELECT SUM(c.total_vat) FROM purchasing_credit_notes AS c WHERE c.invoice_id = d.id AND c.status = 'posted' AND c.vat_kind = 'undue' AND c.posting_date <= ?), 0) AS vat_credited
 		  FROM purchasing_invoices AS d
 		  JOIN purchasing_suppliers AS s ON s.id = d.supplier_id
-		 WHERE d.company_id = ? AND d.status = 'posted' AND d.kind = 'service' AND NOT d.tax_invoice_received
-		   AND d.total_vat <> 0 AND d.posting_date <= ?` + cond + `)
+		 WHERE d.company_id = ? AND d.status = 'posted' AND d.kind IN ('service', 'deposit') AND NOT d.tax_invoice_received
+		   AND d.total_vat - d.deposit_vat <> 0 AND d.posting_date <= ?` + cond + `)
 		, y AS (SELECT x.*, x.vat_total - x.vat_recognized - x.vat_credited AS vat_undue FROM x)`
 	var rows []struct {
 		ID                uuid.UUID
@@ -113,7 +115,7 @@ func (r *ReportRepository) UndueInputVat(ctx context.Context, companyID vo.Compa
 		res.Items[i] = dto.UndueInputVatRow{
 			Invoice: dto.Ref{ID: x.ID.String(), Code: x.DocumentNo, Name: x.SupplierInvoiceNo}, Date: gp.DateUTC(x.PostingDate),
 			Supplier: dto.Ref{ID: x.SupplierID.String(), Code: x.SupplierCode, Name: x.SupplierName},
-			Gross: x.Gross, VatTotal: x.VatTotal, VatRecognized: x.VatRecognized, VatCredited: x.VatCredited, VatUndue: x.VatUndue,
+			Gross:    x.Gross, VatTotal: x.VatTotal, VatRecognized: x.VatRecognized, VatCredited: x.VatCredited, VatUndue: x.VatUndue,
 		}
 	}
 	if len(rows) > 0 {
