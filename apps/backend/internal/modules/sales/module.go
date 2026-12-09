@@ -250,6 +250,8 @@ func AuditTables() []integration.AuditTable {
 		c("sales", "sales_credit_note_lines", "sales_credit_notes", "credit_note_id", "document_no", "line_no"),
 		r("sales", "sales_billing_notes", "document_no"),
 		c("sales", "sales_billing_note_invoices", "sales_billing_notes", "billing_note_id", "document_no", "invoice_id"),
+		r("sales", "sales_price_groups", "code"),
+		r("sales", "sales_prices", ""),
 		k("sales", "sales_settings", ""),
 	}
 }

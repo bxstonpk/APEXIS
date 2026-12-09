@@ -259,5 +259,7 @@ func AuditTables() []integration.AuditTable {
 		k("inventory", "inventory_settings", ""),
 		k("inventory", "inventory_accounting_systems", "from_year"),
 		r("inventory", "inventory_period_closings", "entry_no"),
+		r("inventory", "inventory_counts", "count_no"),
+		c("inventory", "inventory_count_lines", "inventory_counts", "count_id", "count_no", "item_id"),
 	}
 }
