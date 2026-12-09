@@ -8,7 +8,7 @@ import { DocActions, type DocAction } from '@/features/sales/Actions'
 import { SalesStatus } from '@/features/sales/pages'
 import { SalesDocForm } from '@/features/sales/SalesDocForm'
 import { DOC_QUERY_KEYS, perms, salesApi, salesPage, type Order } from '@/features/sales/types'
-import { dateText, EntryLink, Facts, LinesTable } from '@/features/sales/Views'
+import { dateText, EntryLink, Facts, lineBase, LinesTable } from '@/features/sales/Views'
 import { can } from '@/lib/permissions'
 import { getCompanyContext } from '@/lib/server/company'
 import { listHrefFromBack } from '@/lib/server/list'
@@ -103,7 +103,7 @@ export default async function Page({ params, searchParams }: Props) {
                 description: l.description,
                 quantity: l.quantity,
                 unitPrice: l.unit_price,
-                amount: o.price_includes_vat ? l.amounts.gross : l.amounts.net,
+                amount: lineBase(l, o.price_includes_vat),
                 extra:
                   o.status === 'draft' ? undefined : (
                     <span className="mt-1 block text-[12px] text-ink-muted">
@@ -112,6 +112,7 @@ export default async function Page({ params, searchParams }: Props) {
                   ),
               }))}
               totals={o.totals}
+              discount={o.discount}
               vatRate={o.vat_rate}
               inclusive={o.price_includes_vat}
             />

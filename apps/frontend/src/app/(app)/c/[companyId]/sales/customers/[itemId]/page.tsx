@@ -24,7 +24,7 @@ export default async function Page({ params, searchParams }: Props) {
   const c = res.item
   return (
     <FormPage crumb={{ app: texts.apps.sales.name, label: t.heading, href: listHref }} title={format(t.editTitle, { code: c.code })} description={c.name}>
-      <CustomerForm apiPath={salesApi.customers(companyId)} lookupApi={vatRegistrantsApi(companyId)} customersPath={salesPage(companyId, 'customers')} listHref={listHref} item={c} canManage={can(ctx.permissions, perms.customerManage)} />
+      <CustomerForm apiPath={salesApi.customers(companyId)} lookupApi={vatRegistrantsApi(companyId)} priceGroupsApi={can(ctx.permissions, perms.priceRead) ? salesApi.priceGroups(companyId) : undefined} customersPath={salesPage(companyId, 'customers')} listHref={listHref} item={c} canManage={can(ctx.permissions, perms.customerManage)} />
     </FormPage>
   )
 }
