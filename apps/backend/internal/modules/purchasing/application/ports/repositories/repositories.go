@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"apexis/backend/internal/modules/purchasing/application/dto"
 	"apexis/backend/internal/modules/purchasing/domain/entities"
@@ -78,6 +79,10 @@ type InvoiceRepository interface {
 	SavePaid(ctx context.Context, invoices []*entities.Invoice) error
 	// SaveVat เขียนภาษีซื้อยังไม่ถึงกำหนดที่ได้รับใบกำกับ / ลดหนี้แล้วของใบ — statement เดียว
 	SaveVat(ctx context.Context, i *entities.Invoice) error
+	// SaveApplied: ยอดที่ถูกหักของใบมัดจำ
+	SaveApplied(ctx context.Context, i *entities.Invoice) error
+	// OpenDeposits: มัดจำของผู้ขายที่จ่ายครบแล้วและยังหักได้
+	OpenDeposits(ctx context.Context, companyID vo.CompanyID, supplierID vo.SupplierID) ([]dto.OpenDeposit, error)
 	Get(ctx context.Context, companyID vo.CompanyID, id vo.InvoiceID) (dto.Invoice, error)
 	List(ctx context.Context, companyID vo.CompanyID, f dto.DocumentFilter) (listing.Result[dto.InvoiceSummary], error)
 	// Open: ใบแจ้งหนี้ที่ยังค้างจ่ายของผู้ขาย เรียงวันครบกำหนด — query เดียว
@@ -143,4 +148,8 @@ type ReportRepository interface {
 	VatTotals(ctx context.Context, companyID vo.CompanyID, start, end time.Time) (dto.VatTotals, error)
 	// UndueInputVat: ซื้อบริการที่ภาษีซื้อยังรอใบกำกับ ณ วันที่ — แบ่งหน้าใน DB พร้อมยอดรวม
 	UndueInputVat(ctx context.Context, companyID vo.CompanyID, f dto.UndueInputVatFilter) (listing.Result[dto.UndueInputVatRow], dto.UndueInputVatRow, error)
+	// EntryDocuments: เอกสารซื้อที่ลงรายการบัญชีที่ขอ พร้อมบรรทัดที่ลงเดบิตบัญชีของสินค้า — query เดียว
+	EntryDocuments(ctx context.Context, companyID vo.CompanyID, entryIDs []vo.EntryID) ([]dto.EntryDocument, error)
+	// OnOrder: จำนวนที่สั่งซื้อแล้วยังไม่รับ (ใบสั่งซื้อที่อนุมัติ) ต่อสินค้า — query เดียว (สินค้าที่ไม่มีค้างรับไม่อยู่ใน map)
+	OnOrder(ctx context.Context, companyID vo.CompanyID, itemIDs []vo.ItemID) (map[vo.ItemID]decimal.Decimal, error)
 }

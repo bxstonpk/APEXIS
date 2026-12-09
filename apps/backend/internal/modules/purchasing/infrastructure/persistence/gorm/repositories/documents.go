@@ -49,7 +49,7 @@ type DocRow struct {
 func (r DocRow) summary() dto.DocumentSummary {
 	out := dto.DocumentSummary{
 		Kind: string(vo.KindOrDefault(r.DocKind)),
-		ID: r.ID.String(), DocumentNo: r.DocumentNo, Date: gp.DateUTC(r.DocDate), Order: dto.Ref{ID: r.OrderID.String()},
+		ID:   r.ID.String(), DocumentNo: r.DocumentNo, Date: gp.DateUTC(r.DocDate), Order: dto.Ref{ID: r.OrderID.String()},
 		Supplier: dto.Ref{ID: r.SupplierID.String(), Code: r.SupplierCode, Name: r.SupplierName},
 		Status:   r.Status, EntryID: optString(r.EntryID), EntryNo: r.EntryNo, CancelledAt: r.CancelledAt,
 	}
@@ -235,7 +235,15 @@ func (r *InvoiceRepository) Create(ctx context.Context, inv *entities.Invoice) e
 			return err
 		}
 	}
-	return tx.Create(&m.Lines).Error
+	if len(m.Lines) > 0 {
+		if err := tx.Create(&m.Lines).Error; err != nil {
+			return err
+		}
+	}
+	if deps := gp.DepositUsesToModel(inv); len(deps) > 0 {
+		return tx.Omit(clause.Associations).Create(&deps).Error
+	}
+	return nil
 }
 
 // LockForSettlement — 1 query: หัวใบแจ้งหนี้ FOR UPDATE เรียงตาม id (ลำดับ lock คงที่ กัน deadlock)
@@ -252,7 +260,7 @@ func (r *InvoiceRepository) LockForSettlement(ctx context.Context, companyID vo.
 		Where("company_id = ? AND id IN ?", uuidOf(companyID), u).Order("id").Find(&ms).Error
 	out := make([]*entities.Invoice, len(ms))
 	for i, m := range ms {
-		out[i] = gp.InvoiceToEntity(m)
+		out[i] = gp.InvoiceToEntity(m, nil)
 	}
 	return out, err
 }
@@ -283,6 +291,52 @@ func (r *InvoiceRepository) SaveVat(ctx context.Context, inv *entities.Invoice) 
 			"vat_credited": d.VatCredited, "base_credited": d.BaseCredited, "updated_at": time.Now().UTC()}).Error
 }
 
+// SaveApplied — statement เดียว: ยอดที่ถูกหักของใบมัดจำ
+func (r *InvoiceRepository) SaveApplied(ctx context.Context, inv *entities.Invoice) error {
+	s := inv.State()
+	return database.Conn(ctx, r.db).Model(&models.InvoiceModel{}).Where("company_id = ? AND id = ?", uuidOf(s.CompanyID), uuidOf(s.ID)).
+		Updates(map[string]any{"deposit_applied": s.Applied, "deposit_applied_vat": s.AppliedVat, "updated_at": time.Now().UTC()}).Error
+}
+
+// OpenDeposits — 1 query: มัดจำที่จ่ายครบ (paid = gross) และยังหักได้ (applied < net) + เลขที่ใบสั่ง
+func (r *InvoiceRepository) OpenDeposits(ctx context.Context, companyID vo.CompanyID, supplierID vo.SupplierID) ([]dto.OpenDeposit, error) {
+	var rows []struct {
+		ID             uuid.UUID
+		DocumentNo     string
+		OrderID        uuid.UUID
+		OrderNo        *string
+		PostingDate    time.Time
+		VatRate        decimal.Decimal
+		TotalNet       decimal.Decimal
+		TotalVat       decimal.Decimal
+		DepositApplied decimal.Decimal
+	}
+	err := database.Conn(ctx, r.db).Table("purchasing_invoices AS d").
+		Select("d.id, d.document_no, d.order_id, o.order_no, d.posting_date, d.vat_rate, d.total_net, d.total_vat, d.deposit_applied").
+		Joins("JOIN purchasing_orders AS o ON o.id = d.order_id").
+		Where(`d.company_id = ? AND d.supplier_id = ? AND d.kind = 'deposit' AND d.status = 'posted' AND d.paid_amount = d.total_gross
+			AND d.deposit_applied < d.total_net`, uuidOf(companyID), uuidOf(supplierID)).
+		Order("d.posting_date, d.document_no").Limit(200).Scan(&rows).Error
+	out := make([]dto.OpenDeposit, len(rows))
+	for i, x := range rows {
+		order := dto.Ref{ID: x.OrderID.String()}
+		if x.OrderNo != nil {
+			order.Code = *x.OrderNo
+		}
+		out[i] = dto.OpenDeposit{ID: x.ID.String(), DocumentNo: x.DocumentNo, Order: order, Date: gp.DateUTC(x.PostingDate), VatRate: x.VatRate,
+			Base: x.TotalNet, Vat: x.TotalVat, Remaining: x.TotalNet.Sub(x.DepositApplied)}
+	}
+	return out, err
+}
+
+// depositUses — 1 query: มัดจำที่หักของใบ (JOIN เลขที่มัดจำ)
+func (r *InvoiceRepository) depositUses(ctx context.Context, invoiceID uuid.UUID) ([]gp.DepositUseRow, error) {
+	rows := []gp.DepositUseRow{}
+	err := database.Conn(ctx, r.db).Table("purchasing_deposit_uses AS u").Select("u.*, d.document_no AS deposit_no").
+		Joins("JOIN purchasing_invoices AS d ON d.id = u.deposit_id").Where("u.invoice_id = ?", invoiceID).Order("u.position").Scan(&rows).Error
+	return rows, err
+}
+
 func (r *InvoiceRepository) SupplierInvoiceNoUsed(ctx context.Context, companyID vo.CompanyID, supplierID vo.SupplierID, no string) (bool, error) {
 	return exists(ctx, r.db, []string{`SELECT 1 FROM purchasing_invoices
 		WHERE company_id = ? AND supplier_id = ? AND supplier_invoice_no = ? AND status = 'posted'`},
@@ -308,17 +362,21 @@ func (r *InvoiceRepository) FindForUpdate(ctx context.Context, companyID vo.Comp
 	if err := db.Where("invoice_id = ?", m.ID).Order("line_no").Find(&m.Lines).Error; err != nil {
 		return nil, err
 	}
-	return gp.InvoiceToEntity(m), nil
+	deps, err := r.depositUses(ctx, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	return gp.InvoiceToEntity(m, deps), nil
 }
 
 type invoiceRow struct {
 	DocRow
-	SupplierInvoiceNo string
-	InvoiceDate       time.Time
-	DueDate           time.Time
-	TotalNet          decimal.Decimal
-	TotalVat          decimal.Decimal
-	TotalGross        decimal.Decimal
+	SupplierInvoiceNo  string
+	InvoiceDate        time.Time
+	DueDate            time.Time
+	TotalNet           decimal.Decimal
+	TotalVat           decimal.Decimal
+	TotalGross         decimal.Decimal
 	PaidAmount         decimal.Decimal
 	CreditedAmount     decimal.Decimal
 	CreditSettled      decimal.Decimal // ส่วนของใบลดหนี้ที่ตัดยอดใบนี้ (ส่วนเกินยอดค้างเป็นเครดิตของผู้ขาย)
@@ -329,35 +387,45 @@ type invoiceRow struct {
 	BaseCredited       decimal.Decimal
 	TaxInvoiceNo       string
 	TaxInvoiceDate     *time.Time
+	DepositBase        decimal.Decimal
+	DepositVat         decimal.Decimal
+	DepositApplied     decimal.Decimal
 	Description        string
-	VatRate           decimal.Decimal
-	PriceIncludesVat  bool
-	CreatedBy         uuid.UUID
-	BillFromName      string
-	BillFromTaxID     string
-	BillFromBranchNo  string
-	BillFromAddress   string
-	Total             int64
+	VatRate            decimal.Decimal
+	PriceIncludesVat   bool
+	CreatedBy          uuid.UUID
+	BillFromName       string
+	BillFromTaxID      string
+	BillFromBranchNo   string
+	BillFromAddress    string
+	Total              int64
 }
 
 func (r invoiceRow) entity() *entities.Invoice {
 	return entities.RehydrateInvoice(entities.InvoiceState{
 		Totals:             services.Amounts{Net: r.TotalNet, Vat: r.TotalVat, Gross: r.TotalGross},
 		TaxInvoiceReceived: r.TaxInvoiceReceived, Status: vo.DocStatus(r.Status),
+		Deposits: []entities.DepositUse{{Amount: r.DepositBase, Vat: r.DepositVat}},
 		Deferral: entities.VatDeferral{VatRecognized: r.VatRecognized, BaseRecognized: r.BaseRecognized, VatCredited: r.VatCredited, BaseCredited: r.BaseCredited},
 	})
 }
 
 func (r invoiceRow) summary() dto.InvoiceSummary {
 	inv := r.entity()
-	return dto.InvoiceSummary{
+	deducted := r.DepositBase.Add(r.DepositVat)
+	out := dto.InvoiceSummary{
 		DocumentSummary: r.DocRow.summary(), SupplierInvoiceNo: r.SupplierInvoiceNo, InvoiceDate: gp.DateUTC(r.InvoiceDate),
 		DueDate: gp.DateUTC(r.DueDate), Totals: dto.Totals{Net: r.TotalNet, Vat: r.TotalVat, Gross: r.TotalGross},
-		// paid_amount รวมยอดตัดจากใบลดหนี้ (ตัดยอดผ่าน purchasing_invoice_settlements เหมือนใบจ่าย) — แยกให้เห็นเป็นยอดจ่าย / ลดหนี้
-		Paid: r.PaidAmount.Sub(r.CreditSettled), Credited: r.CreditedAmount, Outstanding: r.TotalGross.Sub(r.PaidAmount),
+		// paid_amount รวมยอดตัดจากใบลดหนี้ / มัดจำที่หัก (ตัดยอดผ่าน purchasing_invoice_settlements เหมือนใบจ่าย) — แยกให้เห็นเป็นยอดจ่าย / ลดหนี้ / มัดจำ
+		Paid: r.PaidAmount.Sub(r.CreditSettled).Sub(deducted), Credited: r.CreditedAmount, Outstanding: r.TotalGross.Sub(r.PaidAmount),
 		TaxInvoiceReceived: r.TaxInvoiceReceived, VatStatus: inv.VatStatus(), VatRecognized: r.VatRecognized, VatUndue: inv.RemainingUndueVat(),
-		TaxInvoiceNo: r.TaxInvoiceNo, TaxInvoiceDate: optDateUTC(r.TaxInvoiceDate),
+		TaxInvoiceNo: r.TaxInvoiceNo, TaxInvoiceDate: optDateUTC(r.TaxInvoiceDate), DepositBase: r.DepositBase, DepositVat: r.DepositVat,
 	}
+	if r.DocKind == string(vo.KindDeposit) {
+		rem, applied := r.TotalNet.Sub(r.DepositApplied), r.DepositApplied
+		out.DepositRemaining, out.DepositApplied = &rem, &applied
+	}
+	return out
 }
 
 func optDateUTC(t *time.Time) *time.Time {
@@ -371,6 +439,7 @@ func optDateUTC(t *time.Time) *time.Time {
 var (
 	invoiceSummaryColumns = invoiceTable.columns(`d.kind AS doc_kind, d.supplier_invoice_no, d.invoice_date, d.due_date, d.total_net, d.total_vat, d.total_gross, d.paid_amount,
 		d.tax_invoice_received, d.vat_recognized, d.base_recognized, d.vat_credited, d.base_credited, d.tax_invoice_no, d.tax_invoice_date,
+		d.deposit_base, d.deposit_vat, d.deposit_applied,
 		COALESCE((SELECT SUM(c.total_gross) FROM purchasing_credit_notes AS c WHERE c.invoice_id = d.id AND c.status = 'posted'), 0) AS credited_amount,
 		COALESCE((SELECT SUM(st.amount) FROM purchasing_invoice_settlements AS st JOIN purchasing_credit_notes AS c ON c.id = st.document_id
 		  WHERE st.invoice_id = d.id AND st.status = 'posted'), 0) AS credit_settled`)
@@ -420,6 +489,28 @@ func (r *InvoiceRepository) Get(ctx context.Context, companyID vo.CompanyID, id 
 	out.TaxInvoices = make([]dto.TaxInvoiceRecord, len(taxInvoices))
 	for i, t := range taxInvoices {
 		out.TaxInvoices[i] = taxInvoiceDTO(t)
+	}
+	// มัดจำที่หักในใบนี้ / เอกสารที่หักมัดจำนี้ — 1 query
+	var uses []struct {
+		ID         uuid.UUID
+		DocumentNo string
+		Amount     decimal.Decimal
+		Vat        decimal.Decimal
+	}
+	q := database.Conn(ctx, r.db).Table("purchasing_deposit_uses AS u")
+	if h.DocKind == string(vo.KindDeposit) {
+		q = q.Select("x.id, x.document_no, u.amount, u.vat").Joins("JOIN purchasing_invoices AS x ON x.id = u.invoice_id").
+			Where("u.deposit_id = ? AND x.status = 'posted'", h.ID).Order("x.posting_date, x.document_no")
+	} else {
+		q = q.Select("x.id, x.document_no, u.amount, u.vat").Joins("JOIN purchasing_invoices AS x ON x.id = u.deposit_id").
+			Where("u.invoice_id = ?", h.ID).Order("u.position")
+	}
+	if err := q.Scan(&uses).Error; err != nil {
+		return dto.Invoice{}, err
+	}
+	out.Deposits = make([]dto.DepositApplied, len(uses))
+	for i, u := range uses {
+		out.Deposits[i] = dto.DepositApplied{Document: dto.Ref{ID: u.ID.String(), Code: u.DocumentNo}, Amount: u.Amount, Vat: u.Vat}
 	}
 	return out, nil
 }

@@ -5,6 +5,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"apexis/backend/internal/modules/purchasing/application/dto"
 	"apexis/backend/internal/modules/purchasing/application/ports/repositories"
 	vo "apexis/backend/internal/modules/purchasing/domain/value_objects"
@@ -61,6 +63,14 @@ func (uc *ReportUseCases) VatTotals(ctx context.Context, companyID vo.CompanyID,
 	return uc.reports.VatTotals(ctx, companyID, start, end)
 }
 
+// OnOrder: จำนวนค้างรับของใบสั่งซื้อที่อนุมัติแล้ว ต่อสินค้า — ไม่ตรวจสิทธิ์ (inventory ตรวจ inventory.report:read แล้ว)
+func (uc *ReportUseCases) OnOrder(ctx context.Context, companyID vo.CompanyID, itemIDs []vo.ItemID) (map[vo.ItemID]decimal.Decimal, error) {
+	if len(itemIDs) == 0 {
+		return map[vo.ItemID]decimal.Decimal{}, nil
+	}
+	return uc.reports.OnOrder(ctx, companyID, itemIDs)
+}
+
 // VatRowsLimit: จำนวนแถวสูงสุดของรายงานภาษีซื้อ 1 เดือนที่ finance พิมพ์ประกอบ ภ.พ.30 (ไม่แบ่งหน้า)
 const VatRowsLimit = 20000
 
@@ -76,4 +86,20 @@ func (uc *ReportUseCases) Aging(ctx context.Context, in dto.List[dto.AgingFilter
 		rows, totals, err := uc.reports.Aging(ctx, in.CompanyID, in.Filter)
 		return dto.Aging{AsOf: in.Filter.AsOf, Rows: rows, Totals: totals}, err
 	})
+}
+
+// EntryDocuments: เอกสารซื้อของรายการบัญชีที่ขอ + รหัส / ชื่อสินค้า (1 query + สินค้า 1 query)
+// ไม่ตรวจสิทธิ์ — module ที่เรียก (ทรัพย์สินถาวร) ตรวจสิทธิ์ของตัวเองแล้ว
+func (uc *ReportUseCases) EntryDocuments(ctx context.Context, companyID vo.CompanyID, entryIDs []vo.EntryID) ([]dto.EntryDocument, error) {
+	docs, err := uc.reports.EntryDocuments(ctx, companyID, entryIDs)
+	if err != nil || len(docs) == 0 {
+		return docs, err
+	}
+	var refs []*dto.Ref
+	for i := range docs {
+		for j := range docs[i].Items {
+			refs = append(refs, &docs[i].Items[j].Item)
+		}
+	}
+	return docs, uc.itemRefs(ctx, companyID, refs)
 }

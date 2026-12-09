@@ -151,3 +151,22 @@ func settlementsOrNil(s *services.Settlements) ports.Settlements {
 	}
 	return s
 }
+
+// AuditTables: ตารางของ finance ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("finance", "finance_cash_accounts", "code"),
+		r("finance", "finance_wht_types", "code"),
+		r("finance", "finance_receipts", "document_no"),
+		c("finance", "finance_receipt_lines", "finance_receipts", "receipt_id", "document_no", "line_no"),
+		c("finance", "finance_receipt_methods", "finance_receipts", "receipt_id", "document_no", "line_no"),
+		r("finance", "finance_payments", "document_no"),
+		c("finance", "finance_payment_lines", "finance_payments", "payment_id", "document_no", "line_no"),
+		c("finance", "finance_payment_methods", "finance_payments", "payment_id", "document_no", "line_no"),
+		r("finance", "finance_transfers", "document_no"),
+		r("finance", "finance_tax_filings", ""),
+		r("finance", "finance_bank_reconciliations", ""),
+		k("finance", "finance_settings", ""),
+	}
+}

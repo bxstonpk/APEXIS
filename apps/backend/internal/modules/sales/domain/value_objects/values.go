@@ -23,6 +23,8 @@ type (
 	UserID          uuid.UUID
 	FiscalPeriodID  uuid.UUID
 	CustomerID      uuid.UUID
+	PriceGroupID    uuid.UUID
+	PriceID         uuid.UUID
 	QuotationID     uuid.UUID
 	OrderID         uuid.UUID
 	InvoiceID       uuid.UUID
@@ -52,6 +54,8 @@ func ParseID[T anyID](s string) (T, error) {
 func IDString[T anyID](id T) string { return uuid.UUID(id).String() }
 
 func (id CustomerID) String() string    { return IDString(id) }
+func (id PriceGroupID) String() string  { return IDString(id) }
+func (id PriceID) String() string       { return IDString(id) }
 func (id QuotationID) String() string   { return IDString(id) }
 func (id OrderID) String() string       { return IDString(id) }
 func (id BillingNoteID) String() string { return IDString(id) }
@@ -301,6 +305,8 @@ const (
 	PermSettingsManage  Permission = "sales.settings:manage"
 	PermCustomerRead    Permission = "sales.customer:read"
 	PermCustomerManage  Permission = "sales.customer:manage"
+	PermPriceRead       Permission = "sales.price:read"
+	PermPriceManage     Permission = "sales.price:manage"
 	PermQuotationRead   Permission = "sales.quotation:read"
 	PermQuotationManage Permission = "sales.quotation:manage"
 	PermOrderRead       Permission = "sales.order:read"
@@ -321,6 +327,8 @@ var AllPermissions = []Permission{
 	PermSettingsManage,
 	PermCustomerRead,
 	PermCustomerManage,
+	PermPriceRead,
+	PermPriceManage,
 	PermQuotationRead,
 	PermQuotationManage,
 	PermOrderRead,

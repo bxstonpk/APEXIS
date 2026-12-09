@@ -62,7 +62,7 @@ func (uc *AssetUseCases) List(ctx context.Context, a dto.Actor, f dto.AssetFilte
 }
 
 // Sources: บรรทัดเดบิตบัญชีราคาทุนของหมวดที่ใช้งาน ที่ยังขึ้นทะเบียนไม่ครบ
-// query: หมวด 1 + บรรทัดของ ledger 1 + ยอดที่ขึ้นทะเบียนแล้ว 1 + ชื่อบัญชี 1 + ชื่อแผนก 1
+// query: หมวด 1 + บรรทัดของ ledger 1 + ยอดที่ขึ้นทะเบียนแล้ว 1 + ชื่อบัญชี 1 + ชื่อแผนก 1 + เอกสารซื้อ 2 (จัดซื้อ: เอกสาร + ชื่อสินค้า)
 func (uc *AssetUseCases) Sources(ctx context.Context, a dto.Actor, f dto.SourceFilter) ([]dto.SourceLine, error) {
 	return read(ctx, uc.base, a, vo.PermAssetManage, func() ([]dto.SourceLine, error) {
 		cats, err := uc.categories.Active(ctx, a.CompanyID)
@@ -118,8 +118,48 @@ func (uc *AssetUseCases) Sources(ctx context.Context, a dto.Actor, f dto.SourceF
 		if err := uc.accountRefs(ctx, a.CompanyID, accRefs); err != nil {
 			return nil, err
 		}
-		return out, uc.departmentRefs(ctx, a.CompanyID, deptRefs)
+		if err := uc.departmentRefs(ctx, a.CompanyID, deptRefs); err != nil {
+			return nil, err
+		}
+		return out, uc.purchaseDocs(ctx, a.CompanyID, out)
 	})
+}
+
+// purchaseDocs เติมเอกสารซื้อของบรรทัดที่มา (ผู้ขาย / เลขที่ / บรรทัดสินค้าที่ลงบัญชีราคาทุนเดียวกัน)
+func (uc *AssetUseCases) purchaseDocs(ctx context.Context, companyID vo.CompanyID, lines []dto.SourceLine) error {
+	if uc.purchasing == nil || len(lines) == 0 {
+		return nil
+	}
+	seen := map[vo.EntryID]bool{}
+	var ids []vo.EntryID
+	for _, l := range lines {
+		id, err := vo.ParseID[vo.EntryID](l.EntryID)
+		if err == nil && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	docs, err := uc.purchasing.Documents(ctx, companyID, ids)
+	if err != nil {
+		return err
+	}
+	for i := range lines {
+		id, _ := vo.ParseID[vo.EntryID](lines[i].EntryID)
+		d, ok := docs[id]
+		if !ok {
+			continue
+		}
+		sd := &dto.SourceDocument{Type: d.Type, ID: d.ID, DocumentNo: d.DocumentNo, Supplier: dto.Ref{Code: d.Supplier.Code, Name: d.Supplier.Name},
+			Items: []dto.SourceItem{}}
+		for _, x := range d.Items {
+			if x.AccountID.String() == lines[i].Account.ID {
+				sd.Items = append(sd.Items, dto.SourceItem{Item: dto.Ref{Code: x.Item.Code, Name: x.Item.Name}, Description: x.Description,
+					Quantity: x.Quantity, Amount: x.Amount})
+			}
+		}
+		lines[i].Document = sd
+	}
+	return nil
 }
 
 // checkSource: บรรทัดที่มาต้องเป็นเดบิตบัญชีราคาทุนของหมวด และราคาทุนไม่เกินยอดที่ยังไม่ขึ้นทะเบียน

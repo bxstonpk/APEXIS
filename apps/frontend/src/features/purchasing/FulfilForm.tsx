@@ -10,6 +10,7 @@ import { today } from '@/lib/format'
 import { apiRequest, errorMessage } from '@/lib/http'
 import { showToast } from '@/lib/toast'
 import { focusFirstInvalid, requiredMessage } from '@/lib/validation'
+import { DepositsApply, depositsBody, useOpenDeposits, validateDeposits, type DepositInput } from '@/features/sales/DepositsApply'
 import type { PurchaseOrder, Ref } from './types'
 
 /**
@@ -35,7 +36,10 @@ export function PurchaseFulfilForm({
   docsPath,
   orderHref,
   service = false,
+  openDepositsApi,
 }: {
+  /** ใบแจ้งหนี้: GET มัดจำคงเหลือของผู้ขาย (ไม่มีสิทธิ์อ่านมัดจำ = ไม่แสดงส่วนหักมัดจำ) */
+  openDepositsApi?: string
   mode: 'receipt' | 'invoice'
   /** สายจ้างบริการ: ตรวจรับงาน (ไม่มีคลัง) / ซื้อบริการ (เลขที่ใบกำกับภาษีที่มาพร้อมใบแจ้งหนี้) */
   service?: boolean
@@ -58,6 +62,9 @@ export function PurchaseFulfilForm({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const invoice = mode === 'invoice'
+  const withDeposits = invoice && !!openDepositsApi
+  const { deposits, loading: loadingDeposits } = useOpenDeposits(openDepositsApi ?? '', withDeposits ? order.supplier.id : null, 'supplier_id')
+  const [depositInput, setDepositInput] = useState<DepositInput>({})
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -80,6 +87,7 @@ export function PurchaseFulfilForm({
         lines.push(line)
       }
     }
+    if (withDeposits) Object.assign(errs, validateDeposits(deposits, depositInput))
     if (!Object.keys(errs).length && lines.length === 0) errs.lines = f.nothingToDo
     setErrors(errs)
     if (Object.keys(errs).length) return focusFirstInvalid(formRef.current)
@@ -87,6 +95,7 @@ export function PurchaseFulfilForm({
       ? { order_id: order.id, supplier_invoice_no: head.supplierInvoiceNo.trim(), invoice_date: head.invoiceDate, date: head.date, description: head.description.trim(), lines }
       : { order_id: order.id, date: head.date, reference: head.reference.trim(), description: head.description.trim(), lines }
     if (!invoice && !service) body.warehouse_id = warehouse?.id ?? null
+    if (withDeposits) body.deposits = depositsBody(deposits, depositInput)
     if (invoice && service && head.taxInvoiceNo.trim()) {
       body.tax_invoice_no = head.taxInvoiceNo.trim()
       body.tax_invoice_date = head.taxInvoiceDate || head.invoiceDate
@@ -245,6 +254,18 @@ export function PurchaseFulfilForm({
           </p>
         )}
       </section>
+
+      {withDeposits && (
+        <DepositsApply
+          labels={t.depositsBlock}
+          deposits={deposits}
+          loading={loadingDeposits}
+          hasCustomer
+          input={depositInput}
+          onChange={setDepositInput}
+          errors={errors}
+        />
+      )}
 
       <FormBar>
         <div className="ml-auto flex gap-2">

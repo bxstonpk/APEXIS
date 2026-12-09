@@ -5,6 +5,7 @@ import { format, texts } from '@/config'
 import { findApp, visibleApps } from '@/config/apps'
 import { SalesDocForm } from '@/features/sales/SalesDocForm'
 import { CreateMenu } from './CreateMenu'
+import { depositPayload, SupplierDepositForm } from './DepositForm'
 import { PurchaseFulfilForm } from './FulfilForm'
 import { taxInvoicePayload, TaxInvoicesPanel } from './TaxInvoicesPanel'
 import { docTypeMenu, documentsHref, flows, PURCHASE_DOC_TYPES, type PurchaseOrder } from './types'
@@ -57,7 +58,7 @@ describe('สายเอกสาร', () => {
 
   it('เมนูจัดซื้อ: เอกสารซื้อเมนูเดียวรวม 6 ชนิด — แท็บเน้นในหน้าเอกสารทุกชนิด', () => {
     const menu = findApp('purchasing')!.menu
-    expect(menu.map((m) => m.path)).toEqual(['dashboard', 'documents', 'credit-notes', 'suppliers', 'reports', 'settings'])
+    expect(menu.map((m) => m.path)).toEqual(['dashboard', 'documents', 'deposits', 'credit-notes', 'suppliers', 'reports', 'settings'])
     expect(texts.apps.purchasing.menu.documents).toBe('เอกสารซื้อ')
     const docs = menu.find((m) => m.path === 'documents')!
     expect(docs.also).toEqual(['orders', 'receipts', 'invoices', 'work-orders', 'service-acceptances', 'service-invoices'])
@@ -123,6 +124,52 @@ describe('ตรวจรับงาน', () => {
     const body = bodyOf(posts(fetch)[0]!)
     expect(body).toMatchObject({ order_id: 'wo1', lines: [{ order_line_no: 1, quantity: '2' }] })
     expect(body).not.toHaveProperty('warehouse_id')
+  })
+})
+
+describe('มัดจำจ่ายผู้ขาย', () => {
+  it('ข้อมูลที่ส่ง: ใบกำกับว่าง = ไม่ส่ง (ภาษีซื้อรอใบกำกับ); มีเลขที่ = วันที่ตั้งต้นตามเอกสารผู้ขาย', () => {
+    const h = { supplierDocNo: ' DP-1 ', supplierDocDate: '2026-11-02', date: '2026-11-03', amount: '3,000', inclusive: false, description: '', taxInvoiceNo: '', taxInvoiceDate: '' }
+    expect(depositPayload('wo1', h)).toEqual({
+      order_id: 'wo1', supplier_invoice_no: 'DP-1', invoice_date: '2026-11-02', date: '2026-11-03', amount: '3000', price_includes_vat: false, description: '',
+    })
+    expect(depositPayload('wo1', { ...h, taxInvoiceNo: 'TX-1' })).toMatchObject({ tax_invoice_no: 'TX-1', tax_invoice_date: '2026-11-02' })
+  })
+
+  it('จำนวนเงินต้องมากกว่า 0; ยอด VAT ตามอัตราของใบสั่ง', async () => {
+    const fetch = vi.fn(async () => json(201, { data: { id: 'd1', document_no: 'PD2026-000001' } }))
+    vi.stubGlobal('fetch', fetch)
+    render(<SupplierDepositForm order={workOrder} apiPath="/dep" docsPath="/d" orderHref="/o" />)
+    await userEvent.type(screen.getByLabelText(new RegExp(t.deposits.fields.supplierDocNo)), 'DP-1')
+    await userEvent.click(screen.getByRole('button', { name: t.deposits.create }))
+    expect(screen.getByText(t.deposits.amountInvalid)).toBeInTheDocument()
+    expect(posts(fetch)).toHaveLength(0)
+    await userEvent.type(screen.getByLabelText(new RegExp(t.deposits.fields.amount)), '3000')
+    expect(screen.getByText('3,210.00')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t.deposits.create }))
+    await vi.waitFor(() => expect(posts(fetch)).toHaveLength(1))
+    expect(bodyOf(posts(fetch)[0]!)).toMatchObject({ order_id: 'wo1', amount: '3000', supplier_invoice_no: 'DP-1' })
+    expect(push).toHaveBeenCalledWith('/d/d1')
+  })
+
+  it('ซื้อบริการหักมัดจำ: แสดงมัดจำคงเหลือของผู้ขาย, หักเกินคงเหลือ = ไม่ส่ง, ส่ง deposits', async () => {
+    const open = [{ id: 'dep1', document_no: 'PD2026-000001', date: '2026-11-02', vat_rate: '7', base: '3000', vat: '210', remaining_amount: '3000' }]
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? json(201, { data: { id: 'si1', document_no: 'SI2026-000001' } }) : json(200, { data: open }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    render(<PurchaseFulfilForm mode="invoice" service order={workOrder} apiPath="/si" warehousesApi="/w" docsPath="/d" orderHref="/o" openDepositsApi="/dep/open" />)
+    await userEvent.type(screen.getByLabelText(new RegExp(t.fulfil.serviceInvoiceNo)), 'S-1')
+    const apply = await screen.findByLabelText(`${texts.sales.depositsBlock.apply} PD2026-000001`)
+    expect(calls(fetch)[0]![0]).toContain('/dep/open?supplier_id=s1')
+    await userEvent.type(apply, '3001')
+    await userEvent.click(screen.getByRole('button', { name: t.actions.serviceInvoice }))
+    expect(posts(fetch)).toHaveLength(0)
+    await userEvent.clear(apply)
+    await userEvent.type(apply, '1000')
+    await userEvent.click(screen.getByRole('button', { name: t.actions.serviceInvoice }))
+    await vi.waitFor(() => expect(posts(fetch)).toHaveLength(1))
+    expect(bodyOf(posts(fetch)[0]!).deposits).toEqual([{ deposit_id: 'dep1', amount: '1000' }])
   })
 })
 

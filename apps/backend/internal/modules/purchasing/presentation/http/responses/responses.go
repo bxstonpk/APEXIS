@@ -26,6 +26,14 @@ func optDate(t *time.Time) *string {
 
 func str(d decimal.Decimal) string { return d.String() }
 
+func optStr(d *decimal.Decimal) *string {
+	if d == nil {
+		return nil
+	}
+	s := d.String()
+	return &s
+}
+
 type Ref struct {
 	ID   string `json:"id"`
 	Code string `json:"code"`
@@ -56,6 +64,7 @@ type Settings struct {
 	PurchaseReturnsAccountID *string `json:"purchase_returns_account_id"`
 	UndueInputVatAccountID   *string `json:"undue_input_vat_account_id"`
 	ServiceExpenseAccountID  *string `json:"service_expense_account_id"`
+	DepositAccountID         *string `json:"deposit_account_id"`
 }
 
 func FromSettings(s dto.Settings) Settings {
@@ -63,7 +72,7 @@ func FromSettings(s dto.Settings) Settings {
 		VatRate: str(s.VatRate), JournalID: s.JournalID, GRIRAccountID: s.GRIRAccountID, APAccountID: s.APAccountID,
 		InputVatAccountID: s.InputVatAccountID, PriceVarianceAccountID: s.PriceVarianceAccountID,
 		PurchaseReturnsAccountID: s.PurchaseReturnsAccountID, UndueInputVatAccountID: s.UndueInputVatAccountID,
-		ServiceExpenseAccountID: s.ServiceExpenseAccountID,
+		ServiceExpenseAccountID: s.ServiceExpenseAccountID, DepositAccountID: s.DepositAccountID,
 	}
 }
 
@@ -265,6 +274,11 @@ type InvoiceSummary struct {
 	VatUndue           string  `json:"vat_undue"`
 	TaxInvoiceNo       string  `json:"tax_invoice_no"`   // ซื้อบริการ: ใบกำกับที่มาพร้อมใบแจ้งหนี้
 	TaxInvoiceDate     *string `json:"tax_invoice_date"` // ซื้อบริการ: วันที่ในใบกำกับที่มาพร้อมใบแจ้งหนี้
+	// มัดจำที่หักในใบนี้ (ฐาน / ภาษี); deposit_applied / deposit_remaining: เฉพาะใบมัดจำ (ฐานที่ถูกหักแล้ว / ยังหักได้)
+	DepositBase      string  `json:"deposit_base"`
+	DepositVat       string  `json:"deposit_vat"`
+	DepositApplied   *string `json:"deposit_applied"`
+	DepositRemaining *string `json:"deposit_remaining"`
 }
 
 // PurchaseDocument คือแถวของ GET /purchase-documents
@@ -307,7 +321,7 @@ func FromPurchaseDocument(d dto.PurchaseDocument) PurchaseDocument {
 func FromInvoiceSummary(i dto.InvoiceSummary) InvoiceSummary {
 	claimed := i.VatRecognized
 	if i.TaxInvoiceReceived {
-		claimed = i.Totals.Vat
+		claimed = i.Totals.Vat.Sub(i.DepositVat)
 	}
 	return InvoiceSummary{
 		DocumentSummary: docSummary(i.DocumentSummary), SupplierInvoiceNo: i.SupplierInvoiceNo,
@@ -315,7 +329,33 @@ func FromInvoiceSummary(i dto.InvoiceSummary) InvoiceSummary {
 		Paid: str(i.Paid), Credited: str(i.Credited), Outstanding: str(i.Outstanding),
 		TaxInvoiceReceived: i.TaxInvoiceReceived, VatStatus: i.VatStatus, VatClaimed: str(claimed), VatUndue: str(i.VatUndue),
 		TaxInvoiceNo: i.TaxInvoiceNo, TaxInvoiceDate: optDate(i.TaxInvoiceDate),
+		DepositBase: str(i.DepositBase), DepositVat: str(i.DepositVat),
+		DepositApplied: optStr(i.DepositApplied), DepositRemaining: optStr(i.DepositRemaining),
 	}
+}
+
+// DepositUse คือมัดจำที่หักในใบ / เอกสารที่หักมัดจำนี้ (document.code = เลขที่)
+type DepositUse struct {
+	Document Ref    `json:"document"`
+	Amount   string `json:"amount"`
+	Vat      string `json:"vat"`
+}
+
+// OpenDeposit คือมัดจำที่จ่ายครบแล้วและยังหักได้ (GET /supplier-deposits/open)
+type OpenDeposit struct {
+	ID         string `json:"id"`
+	DocumentNo string `json:"document_no"`
+	Order      Ref    `json:"order"`
+	Date       string `json:"date"`
+	VatRate    string `json:"vat_rate"`
+	Base       string `json:"base"`
+	Vat        string `json:"vat"`
+	Remaining  string `json:"remaining_amount"`
+}
+
+func FromOpenDeposit(d dto.OpenDeposit) OpenDeposit {
+	return OpenDeposit{ID: d.ID, DocumentNo: d.DocumentNo, Order: ref(d.Order), Date: date(d.Date), VatRate: str(d.VatRate),
+		Base: str(d.Base), Vat: str(d.Vat), Remaining: str(d.Remaining)}
 }
 
 // TaxInvoice คือใบกำกับภาษีที่ได้รับจากผู้ขายภายหลัง (ซื้อบริการ)
@@ -363,6 +403,7 @@ type Invoice struct {
 	CreatedBy        string        `json:"created_by"`
 	Lines            []InvoiceLine `json:"lines"`
 	TaxInvoices      []TaxInvoice  `json:"tax_invoices"`  // ใบกำกับที่ได้รับภายหลัง (รวมที่ยกเลิก)
+	Deposits         []DepositUse  `json:"deposits"`      // มัดจำที่หัก / มัดจำ: เอกสารที่หักมัดจำนี้
 	VatSuggested     string        `json:"vat_suggested"` // ภาษีตั้งต้นของใบกำกับถัดไป (ตามสัดส่วนที่จ่ายแล้ว / ที่เหลือทั้งหมด; 0 = ไม่มีที่รอ)
 }
 
@@ -371,7 +412,10 @@ func FromInvoice(i dto.Invoice) Invoice {
 		InvoiceSummary: FromInvoiceSummary(i.InvoiceSummary), Description: i.Description, VatRate: str(i.VatRate),
 		PriceIncludesVat: i.PriceIncludesVat, CreatedBy: i.CreatedBy, Lines: make([]InvoiceLine, len(i.Lines)),
 		BillFrom:    BillFrom{Name: i.BillFrom.Name, TaxID: i.BillFrom.TaxID, BranchNo: i.BillFrom.BranchNo, Address: i.BillFrom.Address},
-		TaxInvoices: make([]TaxInvoice, len(i.TaxInvoices)), VatSuggested: str(i.DefaultVat),
+		TaxInvoices: make([]TaxInvoice, len(i.TaxInvoices)), VatSuggested: str(i.DefaultVat), Deposits: make([]DepositUse, len(i.Deposits)),
+	}
+	for n, d := range i.Deposits {
+		out.Deposits[n] = DepositUse{Document: ref(d.Document), Amount: str(d.Amount), Vat: str(d.Vat)}
 	}
 	for n, t := range i.TaxInvoices {
 		var entryID *string
@@ -557,14 +601,14 @@ func FromAging(book string, a dto.Aging) AgingBody {
 // ---------- ภาษีซื้อยังไม่ถึงกำหนด ----------
 
 type UndueInputVatRow struct {
-	Invoice       InvoiceRef `json:"invoice"`
-	Date          string     `json:"date"`
-	Supplier      Ref        `json:"supplier"`
-	Gross         string     `json:"gross"`
-	VatTotal      string     `json:"vat_total"`
-	VatClaimed    string     `json:"vat_claimed"`  // ได้รับใบกำกับแล้ว
-	VatCredited   string     `json:"vat_credited"` // ลดด้วยใบลดหนี้ (ส่วนที่ยังไม่ถึงกำหนด)
-	VatUndue      string     `json:"vat_undue"`
+	Invoice     InvoiceRef `json:"invoice"`
+	Date        string     `json:"date"`
+	Supplier    Ref        `json:"supplier"`
+	Gross       string     `json:"gross"`
+	VatTotal    string     `json:"vat_total"`
+	VatClaimed  string     `json:"vat_claimed"`  // ได้รับใบกำกับแล้ว
+	VatCredited string     `json:"vat_credited"` // ลดด้วยใบลดหนี้ (ส่วนที่ยังไม่ถึงกำหนด)
+	VatUndue    string     `json:"vat_undue"`
 }
 
 type UndueInputVatTotals struct {

@@ -6,6 +6,7 @@ package assets_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 
@@ -30,6 +32,22 @@ type obj = map[string]any
 type api struct {
 	t   *testing.T
 	srv *httptest.Server
+	pur *fakePurchasing
+}
+
+// fakePurchasing แทน module จัดซื้อ: เอกสารซื้อของรายการบัญชีตามที่ test ตั้ง
+type fakePurchasing struct {
+	docs map[uuid.UUID]integration.PurchaseEntryDoc
+}
+
+func (f *fakePurchasing) PurchaseDocuments(_ context.Context, _ uuid.UUID, ids []uuid.UUID) ([]integration.PurchaseEntryDoc, error) {
+	var out []integration.PurchaseEntryDoc
+	for _, id := range ids {
+		if d, ok := f.docs[id]; ok {
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
 
 type resp struct {
@@ -118,7 +136,8 @@ func setup(t *testing.T) api {
 	org.RegisterRoutes(mux)
 	led := ledger.New(db, idm, org)
 	led.RegisterRoutes(mux)
-	am := assets.New(db, idm, org, led)
+	pur := &fakePurchasing{docs: map[uuid.UUID]integration.PurchaseEntryDoc{}}
+	am := assets.New(db, idm, org, led, pur)
 	am.RegisterRoutes(mux)
 	for _, h := range []integration.CompanyCreatedHook{led.ProvisionCompany, am.ProvisionCompany} {
 		org.OnCompanyCreated(h)
@@ -128,7 +147,7 @@ func setup(t *testing.T) api {
 	mux.Handle("GET /api/v1/companies/{companyID}/reports", idm.Authenticate(reg))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return api{t: t, srv: srv}
+	return api{t: t, srv: srv, pur: pur}
 }
 
 // TestFixedAssets: ค่าตั้ง / หมวดเริ่มต้น -> ขึ้นทะเบียนจากบรรทัดบัญชี (แบ่งบรรทัด, เกินยอด) / ยกมา
@@ -186,9 +205,26 @@ func TestFixedAssets(t *testing.T) {
 			{"account_id": acc["1101010100"], "debit": nil, "credit": "620000"},
 		}}), 201, "purchase entry").data()
 	entryID := purchase["id"].(string)
+	// เอกสารซื้อของรายการ: บรรทัดสินค้าแสดงเฉพาะที่ลงบัญชีราคาทุนเดียวกับบรรทัดที่มา
+	a.pur.docs[uuid.MustParse(entryID)] = integration.PurchaseEntryDoc{EntryID: uuid.MustParse(entryID), Type: "goods_receipt", ID: uuid.New(), DocumentNo: "RC2026-000001",
+		Supplier: integration.Ref{Code: "S001", Name: "ผู้ขาย"}, Items: []integration.PurchaseEntryItem{
+			{AccountID: uuid.MustParse(acc["1206030000"]), Item: integration.Ref{Code: "NB", Name: "โน้ตบุ๊ก"}, Quantity: decimal.NewFromInt(2), Amount: decimal.NewFromInt(120000)},
+			{AccountID: uuid.MustParse(acc["5309050000"]), Item: integration.Ref{Code: "PAPER", Name: "กระดาษ"}, Quantity: decimal.NewFromInt(1), Amount: decimal.NewFromInt(500)},
+		}}
 	sources := objs(a.expect(a.do("GET", base+"/fixed-asset-sources", owner, nil), 200, "sources").body["data"])
 	if len(sources) != 2 {
 		t.Fatalf("sources = %v", sources)
+	}
+	for _, s := range sources {
+		d, _ := s["document"].(obj)
+		if d == nil || d["document_no"] != "RC2026-000001" || d["supplier"].(obj)["name"] != "ผู้ขาย" {
+			t.Fatalf("source document = %v", s)
+		}
+		items := objs(d["items"])
+		if s["account"].(obj)["code"] == "1206030000" && (len(items) != 1 || items[0]["item"].(obj)["code"] != "NB" || !eq(items[0]["quantity"], "2")) ||
+			s["account"].(obj)["code"] == "1206010000" && len(items) != 0 {
+			t.Fatalf("source items = %v", s)
+		}
 	}
 	if only := objs(a.expect(a.do("GET", base+"/fixed-asset-sources?category_id="+cats["LAND"], owner, nil), 200, "land sources").body["data"]); len(only) != 1 || !eq(only[0]["remaining"], "500000") {
 		t.Fatalf("land sources = %v", only)

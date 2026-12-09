@@ -61,6 +61,8 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, invent
 		Inventory:    services.NewInventory(inventory),
 		Settings:     gormrepo.NewSettingsRepository(db),
 		Customers:    gormrepo.NewCustomerRepository(db),
+		PriceGroups:  gormrepo.NewPriceGroupRepository(db),
+		Prices:       gormrepo.NewPriceRepository(db),
 		Sequence:     gormrepo.NewSequenceRepository(),
 		Quotations:   gormrepo.NewQuotationRepository(db),
 		Orders:       gormrepo.NewOrderRepository(db),
@@ -230,4 +232,24 @@ func (m *Module) OutputVatRows(ctx context.Context, companyID uuid.UUID, start, 
 			Base: r.Base, Tax: r.Tax}
 	}
 	return out, nil
+}
+
+// AuditTables: ตารางของ sales ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("sales", "sales_customers", "code"),
+		c("sales", "sales_customer_branches", "sales_customers", "customer_id", "code", "branch_no"),
+		r("sales", "sales_quotations", "quotation_no"),
+		c("sales", "sales_quotation_lines", "sales_quotations", "quotation_id", "quotation_no", "line_no"),
+		r("sales", "sales_orders", "order_no"),
+		c("sales", "sales_order_lines", "sales_orders", "order_id", "order_no", "line_no"),
+		r("sales", "sales_invoices", "document_no"),
+		c("sales", "sales_invoice_lines", "sales_invoices", "invoice_id", "document_no", "line_no"),
+		r("sales", "sales_credit_notes", "document_no"),
+		c("sales", "sales_credit_note_lines", "sales_credit_notes", "credit_note_id", "document_no", "line_no"),
+		r("sales", "sales_billing_notes", "document_no"),
+		c("sales", "sales_billing_note_invoices", "sales_billing_notes", "billing_note_id", "document_no", "invoice_id"),
+		k("sales", "sales_settings", ""),
+	}
 }

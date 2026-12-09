@@ -50,10 +50,11 @@ var errorMapper = func() *httpx.ErrorMapper {
 		bad: {domain.ErrInvalidID, domain.ErrInvalidCode, domain.ErrInvalidName, domain.ErrInvalidText, domain.ErrInvalidStatus,
 			domain.ErrInvalidDate, domain.ErrInvalidTaxID, domain.ErrInvalidBranchNo, domain.ErrDuplicateBranch, domain.ErrInvalidTerm, domain.ErrInvalidTaxType,
 			domain.ErrInvalidVatRate, domain.ErrInvalidAmount, domain.ErrInvalidLine, thaiaddress.ErrInvalidAddress,
-			domain.ErrInvalidCreditKind, domain.ErrReasonRequired},
+			domain.ErrInvalidCreditKind, domain.ErrReasonRequired, domain.ErrInvalidDiscount, domain.ErrInvalidPeriod, domain.ErrPriceTarget},
 		notFound: {domain.ErrCustomerNotFound, domain.ErrQuotationNotFound, domain.ErrOrderNotFound, domain.ErrBillingNoteNotFound,
-			domain.ErrInvoiceNotFound, domain.ErrItemNotFound, domain.ErrCreditNoteNotFound, domain.ErrCreditNotFound},
-		conflict: {domain.ErrCodeExists, domain.ErrTaxIDExists, domain.ErrInUse, domain.ErrDocumentNoUsed, domain.ErrQuotationUsed},
+			domain.ErrInvoiceNotFound, domain.ErrItemNotFound, domain.ErrCreditNoteNotFound, domain.ErrCreditNotFound,
+			domain.ErrPriceGroupNotFound, domain.ErrPriceNotFound},
+		conflict: {domain.ErrCodeExists, domain.ErrTaxIDExists, domain.ErrInUse, domain.ErrDocumentNoUsed, domain.ErrQuotationUsed, domain.ErrPriceOverlap},
 		rejected: {domain.ErrCompanyInactive, domain.ErrCustomerInactive, domain.ErrItemInactive, domain.ErrVatNotApplicable,
 			domain.ErrNotDraft, domain.ErrQuotationState, domain.ErrQuotationExpired, domain.ErrOrderNotApproved, domain.ErrOrderNotOpen,
 			domain.ErrOrderHasActivity, domain.ErrOverDelivery, domain.ErrOverInvoice, domain.ErrDeliveryInvoiced, domain.ErrAlreadyCancelled,
@@ -62,7 +63,8 @@ var errorMapper = func() *httpx.ErrorMapper {
 			domain.ErrOverCredit, domain.ErrOverReturn, domain.ErrCreditPrice, domain.ErrCreditBeforeInvoice, domain.ErrInvoiceHasCredits, domain.ErrCostUnknown,
 			domain.ErrServiceInvoiceGoodsLine, domain.ErrNotServiceInvoice, domain.ErrTaxInvoiceIssued, domain.ErrNoUndueVat, domain.ErrDepositNotUsable,
 			domain.ErrDepositOverApplied, domain.ErrDepositApplied, domain.ErrDepositExceedsSale, domain.ErrDepositNotPaid, domain.ErrDocumentNotAvailable,
-			domain.ErrBillingInvoice, domain.ErrBillingNoteCancelled, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed},
+			domain.ErrBillingInvoice, domain.ErrBillingNoteCancelled, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed,
+			domain.ErrDiscountExceeds, domain.ErrPriceGroupInactive},
 	} {
 		for _, e := range errs {
 			rules = append(rules, httpx.ErrorRule{Err: e, Status: status})
@@ -75,7 +77,8 @@ var errorMapper = func() *httpx.ErrorMapper {
 		domain.ErrInvoiceNotPayable, domain.ErrSettingsMissing, domain.ErrAccountInvalid,
 		domain.ErrOverCredit, domain.ErrOverReturn, domain.ErrCreditPrice, domain.ErrCostUnknown,
 		domain.ErrServiceInvoiceGoodsLine, domain.ErrDepositNotUsable, domain.ErrDepositOverApplied, domain.ErrDepositNotPaid,
-		domain.ErrDocumentNotAvailable, domain.ErrBillingInvoice, domain.ErrCreditNotFound, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed)
+		domain.ErrDocumentNotAvailable, domain.ErrBillingInvoice, domain.ErrCreditNotFound, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed,
+		domain.ErrInvalidDiscount, domain.ErrPriceOverlap)
 }()
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, status int, fn func(a dto.Actor) (any, error)) {
@@ -543,6 +546,7 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler, authenticate func(http.Handl
 	handle("GET "+base+"/customers/{customerID}", getOne(h, "customerID", uc.Customers.Get, responses.FromCustomer))
 	handle("PUT "+base+"/customers/{customerID}", h.UpdateCustomer)
 	handle("DELETE "+base+"/customers/{customerID}", h.DeleteCustomer)
+	registerPriceRoutes(handle, base, h)
 
 	// ใบเสนอราคา: draft -> sent (เลขที่) -> accepted / rejected; แปลงเป็นใบสั่งขายด้วย POST /sales-orders {"quotation_id"}
 	handle("GET "+base+"/quotations", list(h, docFilter(requests.KindQuotation), uc.Quotations.List, responses.FromSalesDocSummary))

@@ -15,6 +15,7 @@ const (
 	codeInputVat       = "1107090000" // ภาษีซื้อ
 	codeUndueInputVat  = "1107020000" // ภาษีซื้อยังไม่ถึงกำหนด (ซื้อบริการ — รอใบกำกับภาษีจากผู้ขาย)
 	codeGRIR           = "2102030000" // สินค้ารับแล้วรอใบแจ้งหนี้ (ไม่มีในผังธุรกิจบริการ)
+	codeDeposit        = "1103020500" // เงินมัดจำจ่ายล่วงหน้า
 )
 
 // purchasingDefaultCodes: ผลต่างราคา / ส่งคืน / ค่าใช้จ่ายของซื้อบริการ ตามประเภทธุรกิจ ("" = ไม่ตั้ง)
@@ -40,7 +41,7 @@ var purchasingDefaults = map[integration.BusinessType]purchasingDefaultCodes{
 func (uc *SettingsUseCases) Provision(ctx context.Context, companyID vo.CompanyID, bt integration.BusinessType) error {
 	codes := purchasingDefaults[bt]
 	return uc.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		accounts, err := uc.ledger.AccountsByCode(ctx, companyID, nonEmpty(codeTradeAP, codeInputVat, codeUndueInputVat, codeGRIR, codes.PriceVariance, codes.Returns, codes.ServiceExpense))
+		accounts, err := uc.ledger.AccountsByCode(ctx, companyID, nonEmpty(codeTradeAP, codeInputVat, codeUndueInputVat, codeGRIR, codeDeposit, codes.PriceVariance, codes.Returns, codes.ServiceExpense))
 		if err != nil {
 			return err
 		}
@@ -57,6 +58,7 @@ func (uc *SettingsUseCases) Provision(ctx context.Context, companyID vo.CompanyI
 		s.PriceVarianceAccountID = pick(accounts, codes.PriceVariance)
 		s.PurchaseReturnsAccountID = pick(accounts, codes.Returns)
 		s.ServiceExpenseAccountID = pick(accounts, codes.ServiceExpense)
+		s.DepositAccountID = pick(accounts, codeDeposit)
 		if s, err = entities.NewSettings(s); err != nil {
 			return err
 		}

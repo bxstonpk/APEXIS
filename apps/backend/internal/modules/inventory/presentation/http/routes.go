@@ -33,6 +33,14 @@ func RegisterRoutes(mux *nethttp.ServeMux, h *handlers.Handler, authenticate fun
 	handle("PATCH "+base+"/stock-documents/{documentID}", h.UpdateDocumentStatus)
 	handle("DELETE "+base+"/stock-documents/{documentID}", h.DeleteDocument)
 
+	// ใบตรวจนับ: draft (PUT บันทึกยอดนับ) -> (PATCH status=confirmed ออกใบปรับปรุง) -> confirmed -> (PATCH status=cancelled) -> cancelled
+	handle("GET "+base+"/stock-counts", h.ListCounts)
+	handle("POST "+base+"/stock-counts", h.CreateCount)
+	handle("GET "+base+"/stock-counts/{countID}", h.GetCount)
+	handle("PUT "+base+"/stock-counts/{countID}", h.UpdateCount)
+	handle("PATCH "+base+"/stock-counts/{countID}", h.UpdateCountStatus)
+	handle("DELETE "+base+"/stock-counts/{countID}", h.DeleteCount)
+
 	// ค่าตั้งบัญชีสินค้า + ระบบบัญชี (perpetual / periodic) ตั้งแต่ปีบัญชี
 	handle("GET "+base+"/dashboards/inventory", h.Dashboard)
 	handle("GET "+base+"/inventory-settings", h.GetSettings)
@@ -50,4 +58,5 @@ func RegisterRoutes(mux *nethttp.ServeMux, h *handlers.Handler, authenticate fun
 func RegisterReports(reg *reports.Registry, h *handlers.Handler) {
 	reg.Register(handlers.BookStockOnHand, nethttp.HandlerFunc(h.StockOnHand))
 	reg.Register(handlers.BookStockCard, nethttp.HandlerFunc(h.StockCard))
+	reg.Register(handlers.BookReorder, nethttp.HandlerFunc(h.Reorder))
 }

@@ -5,11 +5,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"apexis/backend/internal/modules/identity/application/ports"
 	"apexis/backend/internal/modules/identity/application/usecases"
 	domain "apexis/backend/internal/modules/identity/domain/errors"
 	"apexis/backend/internal/modules/identity/domain/services"
 	vo "apexis/backend/internal/modules/identity/domain/value_objects"
+	platformactor "apexis/backend/internal/platform/actor"
 )
 
 type ctxKey int
@@ -54,7 +57,8 @@ func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 			writeError(w, r, err)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userIDKey, userID)))
+		ctx := platformactor.With(context.WithValue(r.Context(), userIDKey, userID), uuid.UUID(userID))
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

@@ -92,6 +92,12 @@ var (
 	ErrCreditExceedsUndueVat    = errors.New("credit note VAT exceeds the input VAT still waiting for a tax invoice") // detailed
 	ErrTaxInvoiceNotFound       = errors.New("supplier tax invoice not found")
 	ErrTaxInvoiceNoExists       = errors.New("supplier tax invoice number already recorded for this supplier")
+	// มัดจำจ่ายผู้ขาย
+	ErrDepositNotUsable     = errors.New("deposit is not a posted deposit of this supplier") // detailed
+	ErrDepositNotPaid       = errors.New("deposit not paid")                                 // detailed: จ่ายมัดจำที่ finance ให้ครบก่อนหัก
+	ErrDepositOverApplied   = errors.New("deposit amount exceeds the remaining deposit")     // detailed
+	ErrDepositExceedsAmount = errors.New("applied deposits exceed the document amount")
+	ErrDepositApplied       = errors.New("deposit is already applied to purchase documents (cancel those documents first)")
 )
 
 // ภาษีซื้อของใบกำกับที่ได้รับไม่ถูกต้อง (400)
@@ -114,6 +120,7 @@ var all = []error{
 	ErrNoUndueInputVat, ErrOverRecognition, ErrInvoiceHasTaxInvoices, ErrCreditExceedsUndueVat, ErrTaxInvoiceNotFound,
 	ErrTaxInvoiceNoExists, ErrInvalidTaxInvoiceVat,
 	ErrGoodsDocumentServiceLine, ErrServiceDocumentGoodsLine, ErrReturnOnServiceInvoice, ErrNoTaxInvoiceToRecord,
+	ErrDepositNotUsable, ErrDepositNotPaid, ErrDepositOverApplied, ErrDepositExceedsAmount, ErrDepositApplied,
 	ErrForbidden,
 }
 
