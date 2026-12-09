@@ -6,7 +6,7 @@ import { DocActions, type DocAction } from '@/features/sales/Actions'
 import { SalesStatus } from '@/features/sales/pages'
 import { SalesDocForm } from '@/features/sales/SalesDocForm'
 import { DOC_QUERY_KEYS, perms, salesApi, salesPage, type Quotation } from '@/features/sales/types'
-import { dateText, Facts, LinesTable } from '@/features/sales/Views'
+import { dateText, Facts, lineBase, LinesTable } from '@/features/sales/Views'
 import { can } from '@/lib/permissions'
 import { getCompanyContext } from '@/lib/server/company'
 import { listHrefFromBack } from '@/lib/server/list'
@@ -85,8 +85,9 @@ export default async function Page({ params, searchParams }: Props) {
               ]}
             />
             <LinesTable
-              rows={q.lines.map((l) => ({ key: l.line_no, item: l.item, description: l.description, quantity: l.quantity, unitPrice: l.unit_price, amount: q.price_includes_vat ? l.amounts.gross : l.amounts.net }))}
+              rows={q.lines.map((l) => ({ key: l.line_no, item: l.item, description: l.description, quantity: l.quantity, unitPrice: l.unit_price, amount: lineBase(l, q.price_includes_vat) }))}
               totals={q.totals}
+              discount={q.discount}
               vatRate={q.vat_rate}
               inclusive={q.price_includes_vat}
             />

@@ -136,8 +136,8 @@ type BankRepository interface {
 
 	// CreateMatch: บรรทัดที่จับคู่แล้ว = domain.ErrLineMatched
 	CreateMatch(ctx context.Context, m *entities.Match, book []dto.BookRow) error
-	// FindMatch: คืนทะเบียน + วันที่ของการจับคู่
-	FindMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) (vo.CashAccountID, time.Time, error)
+	// FindMatch: คืนทะเบียน + วันที่ของการจับคู่ + รายการบัญชีที่สร้างจากบรรทัด statement (ถ้ามี)
+	FindMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) (vo.CashAccountID, time.Time, *vo.EntryID, error)
 	DeleteMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) error
 	// BookMatches: การจับคู่ของบรรทัดบัญชีที่ขอ (บรรทัดที่ยังไม่จับคู่ไม่อยู่ในผล)
 	BookMatches(ctx context.Context, companyID vo.CompanyID, keys []vo.BookKey) (map[vo.BookKey]dto.MatchRef, error)

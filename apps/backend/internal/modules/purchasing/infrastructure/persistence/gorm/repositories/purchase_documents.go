@@ -49,9 +49,9 @@ var purchaseDocParts = []purchaseDocPart{
 	{
 		table: "purchasing_invoices", date: "posting_date", number: "t.document_no", reference: "t.supplier_invoice_no",
 		total: "t.total_gross", outstanding: "t.total_gross - t.paid_amount",
-		// ตรงกับ entities.Invoice.VatStatus: ภาษีรอใบกำกับ = vat - ที่ได้รับใบกำกับแล้ว - ที่ลดหนี้
-		vatStatus: `CASE WHEN t.total_vat = 0 THEN 'none'
-			WHEN t.tax_invoice_received OR t.total_vat - t.vat_recognized - t.vat_credited <= 0 THEN 'claimed'
+		// ตรงกับ entities.Invoice.VatStatus: ภาษีรอใบกำกับ = vat - ภาษีของมัดจำที่หัก - ที่ได้รับใบกำกับแล้ว - ที่ลดหนี้
+		vatStatus: `CASE WHEN t.total_vat - t.deposit_vat = 0 THEN 'none'
+			WHEN t.tax_invoice_received OR t.total_vat - t.deposit_vat - t.vat_recognized - t.vat_credited <= 0 THEN 'claimed'
 			WHEN t.vat_recognized > 0 THEN 'partial' ELSE 'undue' END`,
 		goods: vo.DocTypeInvoice, service: vo.DocTypeServiceInvoice,
 	},
@@ -80,7 +80,6 @@ func (r purchaseDocRow) item() dto.PurchaseDocument {
 		Status:   r.Status, Reference: r.Reference, Total: r.Gross, Outstanding: r.Outstanding, VatStatus: r.VatStatus,
 	}
 }
-
 
 func (r *PurchaseDocumentRepository) List(ctx context.Context, companyID vo.CompanyID, f dto.PurchaseDocumentFilter) (listing.Result[dto.PurchaseDocument], error) {
 	wanted := make(map[vo.PurchaseDocType]bool, len(f.Types))

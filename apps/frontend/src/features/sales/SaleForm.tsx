@@ -11,7 +11,8 @@ import { today } from '@/lib/format'
 import { apiRequest, errorMessage } from '@/lib/http'
 import { showToast } from '@/lib/toast'
 import { focusFirstInvalid, requiredMessage } from '@/lib/validation'
-import { lineAmounts, sumAmounts } from './calc'
+import { priceLines, roundUnits, type DiscountInput } from './calc'
+import { DiscountFields, DiscountRows, discountBody, discountError, usePriceLookup } from './DiscountParts'
 import { DepositsApply, depositsBody, depositTotals, useOpenDeposits, validateDeposits, type DepositInput } from './DepositsApply'
 import type { Vat } from './SalesDocForm'
 import type { ItemType, Order, Ref, SaleKind } from './types'
@@ -28,9 +29,10 @@ import { PickField } from '@/features/forms/PickField'
  * หักเงินมัดจำ: เฉพาะมัดจำที่รับเงินครบแล้ว — ยอดก่อน VAT ไม่เกินคงเหลือ
  */
 
-type Line = { key: number; item: Ref | null; description: string; quantity: string; unitPrice: string }
+/** auto = ราคามาจากทะเบียนราคา / ยังไม่ได้แก้เอง */
+type Line = { key: number; item: Ref | null; description: string; quantity: string; unitPrice: string; auto: boolean }
 let nextKey = 1
-const newLine = (p: Partial<Line> = {}): Line => ({ key: nextKey++, item: null, description: '', quantity: '1', unitPrice: '', ...p })
+const newLine = (p: Partial<Line> = {}): Line => ({ key: nextKey++, item: null, description: '', quantity: '1', unitPrice: '', auto: true, ...p })
 
 export type SaleApis = {
   submit: string
@@ -39,6 +41,8 @@ export type SaleApis = {
   warehouses: string
   /** GET /sales-deposits/open */
   openDeposits: string
+  /** /prices — GET /prices/lookup (ราคาตามทะเบียนราคา) */
+  prices: string
 }
 
 export function SaleForm({ kind, apis, docsPath, listHref, vat, order }: { kind: SaleKind; apis: SaleApis; docsPath: string; listHref: string; vat: Vat; order?: Order }) {
@@ -108,10 +112,30 @@ export function SaleForm({ kind, apis, docsPath, listHref, vat, order }: { kind:
   // ---------- ยอดรวม ----------
   const rate = order ? order.vat_rate : vat?.registered ? vat.rate : '0'
   const vatKnown = !!order || vat !== null
-  const amounts = order
-    ? orderLines.map((l) => lineAmounts(normalizeAmount(qty[l.line_no] ?? '') ?? '0', l.unit_price, rate, head.inclusive))
-    : lines.map((l) => lineAmounts(l.quantity, l.unitPrice, vatKnown ? rate : '0', head.inclusive))
-  const total = sumAmounts(amounts)
+  // ส่วนลดท้ายบิล: อ้างใบสั่งขาย = ร้อยละเดิม หรือยอดเงินตามสัดส่วนของยอดที่ขายครั้งนี้ (ตามจำนวนจนกว่าจะแก้เอง)
+  const od = order?.discount
+  const [discount, setDiscount] = useState<DiscountInput>(() => (od && od.kind === 'percent' ? { kind: 'percent', value: od.value } : { kind: od?.kind === 'amount' ? 'amount' : 'none', value: '' }))
+  const [discountAuto, setDiscountAuto] = useState(od?.kind === 'amount')
+  const priceInputs = order
+    ? orderLines.map((l) => ({ quantity: normalizeAmount(qty[l.line_no] ?? '') ?? '0', unitPrice: l.unit_price }))
+    : lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice }))
+  const shareOfOrder =
+    od?.kind === 'amount' && toUnits(od.subtotal) > 0n
+      ? roundUnits((toUnits(od.amount) * priceInputs.reduce((s, l) => s + roundUnits((toUnits(l.quantity) * toUnits(l.unitPrice)) / 1_000_000n), 0n)) / toUnits(od.subtotal))
+      : null
+  const effectiveDiscount: DiscountInput =
+    discountAuto && shareOfOrder !== null ? (shareOfOrder > 0n ? { kind: 'amount', value: toString(shareOfOrder) } : { kind: 'none', value: '' }) : discount
+  const priced = priceLines(priceInputs, effectiveDiscount, vatKnown ? rate : '0', head.inclusive)
+  const total = priced.total
+  usePriceLookup({
+    pricesApi: apis.prices,
+    customerId: customer?.id ?? null,
+    date: head.date,
+    inclusive: head.inclusive,
+    lines,
+    enabled: !order,
+    apply: (prices) => setLines((ls) => ls.map((l) => (prices.has(l.key) ? { ...l, unitPrice: prices.get(l.key)!, auto: true } : l))),
+  })
   const dep = depositTotals(deposits, depositInput)
   const payable = total.gross - dep.base - dep.vat
 
@@ -144,6 +168,8 @@ export function SaleForm({ kind, apis, docsPath, listHref, vat, order }: { kind:
       }
     }
     if (!service && hasStock && !warehouse) e.warehouse = t.fields.warehouseRequired
+    const de = discountError(effectiveDiscount, priced.exceeds)
+    if (de) e.discount = de
     Object.assign(e, validateDeposits(deposits, depositInput))
     return e
   }
@@ -159,6 +185,7 @@ export function SaleForm({ kind, apis, docsPath, listHref, vat, order }: { kind:
       reference: head.reference.trim(),
       description: head.description.trim(),
       deposits: depositsBody(deposits, depositInput),
+      ...discountBody(effectiveDiscount),
     }
     if (!service) body.warehouse_id = warehouse?.id ?? null
     if (order) {
@@ -355,10 +382,10 @@ export function SaleForm({ kind, apis, docsPath, listHref, vat, order }: { kind:
                           value={l.unitPrice}
                           error={errors[`price-${l.key}`]}
                           className="[&_input]:text-right [&_input]:tabular-nums"
-                          onChange={(e) => up(l.key, { unitPrice: e.target.value })}
+                          onChange={(e) => up(l.key, { unitPrice: e.target.value, auto: false })}
                         />
                       </td>
-                      <td className="px-2 pt-4 text-right tabular-nums">{formatAmount(head.inclusive ? amounts[i]!.gross : amounts[i]!.net)}</td>
+                      <td className="px-2 pt-4 text-right tabular-nums">{formatAmount(priced.bases[i])}</td>
                       <td className="px-2 py-2">
                         <button
                           type="button"
@@ -395,7 +422,17 @@ export function SaleForm({ kind, apis, docsPath, listHref, vat, order }: { kind:
       <DepositsApply deposits={deposits} loading={loadingDeposits} hasCustomer={!!customer} input={depositInput} onChange={setDepositInput} errors={errors} />
 
       <div className="flex justify-end">
-        <dl aria-live="polite" className="w-full max-w-sm rounded-(--radius-panel) border border-line bg-surface p-4 text-sm shadow-card">
+        <div className="flex w-full max-w-sm flex-col gap-3">
+        <DiscountFields
+          value={effectiveDiscount}
+          onChange={(d) => {
+            setDiscountAuto(false)
+            setDiscount(d)
+          }}
+          error={errors.discount}
+        />
+        <dl aria-live="polite" className="w-full rounded-(--radius-panel) border border-line bg-surface p-4 text-sm shadow-card">
+          <DiscountRows subtotal={priced.subtotal} discount={priced.discount} d={effectiveDiscount} />
           <div className="flex justify-between gap-4">
             <dt className="text-ink-muted">{t.totals.net}</dt>
             <dd className="tabular-nums">{formatAmount(total.net)}</dd>
@@ -423,6 +460,7 @@ export function SaleForm({ kind, apis, docsPath, listHref, vat, order }: { kind:
           {service && vatKnown && total.vat > 0n && <p className="mt-2 text-[12px] text-ink-muted">{t.totals.undue}</p>}
           {!vatKnown && <p className="mt-2 text-[12px] text-ink-muted">{t.totals.vatLater}</p>}
         </dl>
+        </div>
       </div>
 
       <FormBar>

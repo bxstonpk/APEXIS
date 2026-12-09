@@ -22,6 +22,7 @@ import (
 	infraservices "apexis/backend/internal/modules/identity/infrastructure/services"
 	identityhttp "apexis/backend/internal/modules/identity/presentation/http"
 	"apexis/backend/internal/modules/identity/presentation/http/handlers"
+	"apexis/backend/internal/platform/integration"
 )
 
 type Config struct {
@@ -171,4 +172,15 @@ func (m *Module) Permissions() []string {
 		out[i] = string(p)
 	}
 	return out
+}
+
+// AuditTables: ตารางของ identity ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c := integration.AuditRoot, integration.AuditChild
+	return []integration.AuditTable{
+		r("identity", "identity_roles", "code"),
+		c("identity", "identity_role_permissions", "identity_roles", "role_id", "code", "permission"),
+		r("identity", "identity_memberships", ""),
+		c("identity", "identity_membership_roles", "identity_memberships", "membership_id", "", "role_id"),
+	}
 }

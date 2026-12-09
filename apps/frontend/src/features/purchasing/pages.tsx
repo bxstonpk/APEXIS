@@ -16,6 +16,7 @@ import { CreateMenu, type CreateMenuGroup } from './CreateMenu'
 import { DirectPurchaseForm } from './DirectPurchaseForm'
 import { PurchaseFulfilForm } from './FulfilForm'
 import {
+  depositFlow,
   docTypeMenu,
   documentsHref,
   flows,
@@ -240,6 +241,7 @@ export async function PurchaseFulfilPage({
           warehousesApi={purchasingDocsApi.warehouses(companyId)}
           docsPath={docsPath}
           orderHref={`${purchasingPage(companyId, flow.menu.orders)}/${o.id}`}
+          openDepositsApi={mode === 'invoice' && can(ctx.permissions, depositFlow.perms.read) ? `${depositFlow.api(companyId)}/open` : undefined}
         />
       ) : (
         <MessagePanel title={t.fulfil.orderNotApproved} />

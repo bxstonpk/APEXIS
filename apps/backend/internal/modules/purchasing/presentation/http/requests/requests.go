@@ -144,6 +144,7 @@ type Settings struct {
 	PurchaseReturnsAccountID *string  `json:"purchase_returns_account_id"`
 	UndueInputVatAccountID   *string  `json:"undue_input_vat_account_id"`
 	ServiceExpenseAccountID  *string  `json:"service_expense_account_id"`
+	DepositAccountID         *string  `json:"deposit_account_id"`
 }
 
 func (r Settings) ToSettings() (entities.Settings, error) {
@@ -167,6 +168,7 @@ func (r Settings) ToSettings() (entities.Settings, error) {
 		{"purchase_returns_account_id", r.PurchaseReturnsAccountID, &out.PurchaseReturnsAccountID},
 		{"undue_input_vat_account_id", r.UndueInputVatAccountID, &out.UndueInputVatAccountID},
 		{"service_expense_account_id", r.ServiceExpenseAccountID, &out.ServiceExpenseAccountID},
+		{"deposit_account_id", r.DepositAccountID, &out.DepositAccountID},
 	} {
 		if *f.dst, err = optionalID[vo.AccountID](f.name, f.raw); err != nil {
 			return entities.Settings{}, err
@@ -383,6 +385,73 @@ type Invoice struct {
 	WarehouseID      *string `json:"warehouse_id"`
 	PriceIncludesVat bool    `json:"price_includes_vat"`
 	Reference        string  `json:"reference"`
+	// มัดจำที่หัก: [{deposit_id, amount (ฐานก่อน VAT)}]
+	Deposits []DepositUse `json:"deposits"`
+}
+
+type DepositUse struct {
+	DepositID string   `json:"deposit_id"`
+	Amount    *Decimal `json:"amount"`
+}
+
+func depositInputs(raw []DepositUse) ([]dto.DepositInput, error) {
+	out := make([]dto.DepositInput, len(raw))
+	seen := map[string]bool{}
+	for i, d := range raw {
+		n := i + 1
+		dep, err := id[vo.InvoiceID](fmt.Sprintf("deposits[%d].deposit_id", n), d.DepositID)
+		if err != nil {
+			return nil, err
+		}
+		if seen[d.DepositID] {
+			return nil, invalid("deposits[%d].deposit_id is duplicated", n)
+		}
+		seen[d.DepositID] = true
+		amount, err := d.Amount.required(fmt.Sprintf("deposits[%d].amount", n))
+		if err != nil {
+			return nil, err
+		}
+		if !amount.IsPositive() {
+			return nil, invalid("deposits[%d].amount must be greater than 0", n)
+		}
+		out[i] = dto.DepositInput{DepositID: dep, Amount: amount}
+	}
+	return out, nil
+}
+
+// Deposit: POST /supplier-deposits — มัดจำจ่ายผู้ขายตามใบสั่งซื้อ / ใบสั่งจ้าง
+type Deposit struct {
+	OrderID           string   `json:"order_id"`
+	SupplierInvoiceNo string   `json:"supplier_invoice_no"`
+	InvoiceDate       string   `json:"invoice_date"`
+	Date              string   `json:"date"`
+	Amount            *Decimal `json:"amount"`
+	PriceIncludesVat  bool     `json:"price_includes_vat"`
+	Description       string   `json:"description"`
+	TaxInvoiceNo      string   `json:"tax_invoice_no"`
+	TaxInvoiceDate    string   `json:"tax_invoice_date"`
+}
+
+func (r Deposit) ToInput() (dto.DepositDocInput, error) {
+	if err := required(map[string]string{"order_id": r.OrderID, "date": r.Date, "supplier_invoice_no": r.SupplierInvoiceNo}); err != nil {
+		return dto.DepositDocInput{}, err
+	}
+	order, err := id[vo.OrderID]("order_id", r.OrderID)
+	if err != nil {
+		return dto.DepositDocInput{}, err
+	}
+	d, invDate, taxDate, err := Invoice{Date: r.Date, InvoiceDate: r.InvoiceDate, TaxInvoiceDate: r.TaxInvoiceDate}.dates()
+	if err != nil {
+		return dto.DepositDocInput{}, err
+	}
+	amount, err := r.Amount.required("amount")
+	if err != nil {
+		return dto.DepositDocInput{}, err
+	}
+	return dto.DepositDocInput{
+		OrderID: order, SupplierInvoiceNo: r.SupplierInvoiceNo, InvoiceDate: invDate, Date: d, Amount: amount,
+		PriceIncludesVat: r.PriceIncludesVat, Description: r.Description, TaxInvoiceNo: r.TaxInvoiceNo, TaxInvoiceDate: taxDate,
+	}, nil
 }
 
 // Direct: ไม่ส่ง order_id = ซื้อตรง
@@ -432,9 +501,13 @@ func (r Invoice) ToInput() (dto.InvoiceInput, error) {
 	if err != nil {
 		return dto.InvoiceInput{}, err
 	}
+	deps, err := depositInputs(r.Deposits)
+	if err != nil {
+		return dto.InvoiceInput{}, err
+	}
 	return dto.InvoiceInput{
 		OrderID: order, SupplierInvoiceNo: r.SupplierInvoiceNo, InvoiceDate: invDate, Date: d,
-		Description: r.Description, Lines: lines, TaxInvoiceNo: r.TaxInvoiceNo, TaxInvoiceDate: taxDate,
+		Description: r.Description, Lines: lines, TaxInvoiceNo: r.TaxInvoiceNo, TaxInvoiceDate: taxDate, Deposits: deps,
 	}, nil
 }
 
@@ -473,6 +546,9 @@ func (r Invoice) ToDirect() (dto.DirectInvoiceInput, error) {
 		SupplierID: supplier, SupplierBranchNo: r.SupplierBranchNo, SupplierInvoiceNo: r.SupplierInvoiceNo, InvoiceDate: invDate, Date: d,
 		WarehouseID: wh, PriceIncludesVat: r.PriceIncludesVat, Reference: r.Reference, Description: r.Description,
 		Lines: make([]dto.DirectLine, len(raw)), TaxInvoiceNo: r.TaxInvoiceNo, TaxInvoiceDate: taxDate,
+	}
+	if out.Deposits, err = depositInputs(r.Deposits); err != nil {
+		return dto.DirectInvoiceInput{}, err
 	}
 	for i, l := range raw {
 		n := i + 1

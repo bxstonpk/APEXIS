@@ -8,9 +8,13 @@ import {
   buildStatement,
   canMatch,
   DEFAULT_FORMAT,
+  initialPostLine,
   parseBankAmount,
   parseBankDate,
   parseCsv,
+  postBody,
+  postDifference,
+  postLineValid,
   shiftMonth,
   type BookRow,
   type StatementRow,
@@ -154,10 +158,51 @@ describe('กระทบยอดธนาคาร', () => {
     expect(refresh).toHaveBeenCalled()
   })
 
+  it('บันทึกบัญชีจากรายการธนาคาร: บรรทัดเริ่มต้นฝั่งตรงข้าม, ผลต่าง, body', () => {
+    expect(initialPostLine('-50')).toMatchObject({ account: null, debit: '50', credit: '' })
+    expect(initialPostLine('99')).toMatchObject({ debit: '', credit: '99' })
+    const acc = (id: string) => ({ id, code: id, name: id })
+    // ดอกเบี้ย 100 ถูกหัก 1 → ธนาคารรับ 99
+    const lines = [{ key: 'a', account: acc('int'), debit: '', credit: '100' }, { key: 'b', account: acc('wht'), debit: '1', credit: '' }]
+    expect(postDifference('99', lines)).toBe(0n)
+    expect(postDifference('99', lines.slice(0, 1))).not.toBe(0n)
+    expect(postLineValid({ key: 'x', account: null, debit: '5', credit: '5' })).toEqual({ account: false, amount: false })
+    expect(postLineValid(lines[1]!)).toEqual({ account: true, amount: true })
+    expect(postBody(' ดอกเบี้ย ', lines)).toEqual({
+      description: 'ดอกเบี้ย',
+      lines: [{ account_id: 'int', debit: null, credit: '100' }, { account_id: 'wht', debit: '1', credit: null }],
+    })
+  })
+
+  it('ปุ่มบันทึกบัญชีเฉพาะบรรทัดที่ยังไม่จับคู่; ยังไม่เลือกบัญชีไม่ส่ง; ยกเลิกจับคู่ของรายการที่สร้างถามเรื่องกลับรายการ', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const user = userEvent.setup()
+    const entryMatch = { id: 'm1', date: '2026-01-31', auto: false, entry: true, statement: [stmt('s9', '-10')], book: [book('e9', '-10')], created_at: '' }
+    render(<ReconWorkspace companyId="c1" data={workspace({ matches: [entryMatch] })} canManage importHref="/import" docBase="/docs" />)
+    const stmtTable = screen.getByRole('region', { name: t.statement })
+    expect(within(stmtTable).getAllByRole('button', { name: new RegExp(t.actions.post) })).toHaveLength(2)
+    await user.click(within(stmtTable).getByRole('button', { name: new RegExp(`${t.actions.post} .*\(50\.00\)`) }))
+    const form = screen.getByRole('region', { name: t.post.title })
+    expect(within(form).getByRole('textbox', { name: `${t.post.debit} บรรทัด 1` })).toHaveValue('50')
+    await user.click(within(form).getByRole('button', { name: t.post.submit }))
+    expect(within(form).getByText(t.post.accountRequired)).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+    await user.click(within(form).getAllByRole('button', { name: t.post.cancel })[0]!)
+    expect(screen.queryByRole('region', { name: t.post.title })).toBeNull()
+
+    expect(screen.getByText(t.matches.entry)).toBeInTheDocument()
+    await user.click(screen.getByText(t.matches.title))
+    await user.click(screen.getByRole('button', { name: t.actions.unmatch }))
+    expect(confirm).toHaveBeenCalledWith(t.confirm.unmatchEntry)
+  })
+
   it('อ่านอย่างเดียว: ไม่มีช่องเลือก / ปุ่มจับคู่อัตโนมัติ / ปิดกระทบยอด', () => {
     render(<ReconWorkspace companyId="c1" data={workspace()} canManage={false} importHref="/import" docBase="/docs" />)
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
     expect(screen.queryByRole('button', { name: t.actions.autoMatch })).toBeNull()
     expect(screen.queryByRole('button', { name: t.actions.close })).toBeNull()
+    expect(screen.queryByRole('button', { name: new RegExp(t.actions.post) })).toBeNull()
   })
 })

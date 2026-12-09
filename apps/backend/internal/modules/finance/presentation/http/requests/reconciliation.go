@@ -57,6 +57,32 @@ func (r StatementLine) ToUpdate(a dto.Actor, id vo.StatementLineID) (dto.Stateme
 	return dto.StatementUpdate{Actor: a, ID: id, Data: d}, err
 }
 
+// StatementEntry: POST /bank-statement-lines/{lineID}/entries — บรรทัดฝั่งตรงข้ามบัญชีธนาคาร (ด้านเดียวต่อบรรทัด)
+type StatementEntry struct {
+	Description string `json:"description"`
+	Lines       []struct {
+		AccountID string   `json:"account_id"`
+		Debit     *Decimal `json:"debit"`
+		Credit    *Decimal `json:"credit"`
+	} `json:"lines"`
+}
+
+func (r StatementEntry) ToInput(a dto.Actor, id vo.StatementLineID) (dto.StatementEntryInput, error) {
+	desc := strings.TrimSpace(r.Description)
+	if len([]rune(desc)) > 500 {
+		return dto.StatementEntryInput{}, invalid("description must be at most 500 characters")
+	}
+	lines := make([]entities.EntryLine, len(r.Lines))
+	for i, l := range r.Lines {
+		acc, err := reqID[vo.GLAccountID]("lines["+strconv.Itoa(i)+"].account_id", l.AccountID)
+		if err != nil {
+			return dto.StatementEntryInput{}, err
+		}
+		lines[i] = entities.EntryLine{AccountID: acc, Debit: l.Debit.orZero(), Credit: l.Credit.orZero()}
+	}
+	return dto.StatementEntryInput{Actor: a, LineID: id, Description: desc, Lines: lines}, nil
+}
+
 // ImportFormat: คอลัมน์นับจาก 0, -1 = ไม่มี
 type ImportFormat struct {
 	Encoding          string `json:"encoding"`

@@ -57,6 +57,29 @@ type LedgerLine struct {
 	DepartmentID *vo.DepartmentID
 }
 
+// PurchaseDoc คือเอกสารซื้อที่ลงรายการบัญชี EntryID — Items = บรรทัดที่ลงเดบิตบัญชี AccountID
+type PurchaseDoc struct {
+	EntryID    vo.EntryID
+	Type       string // goods_receipt / supplier_invoice / service_invoice
+	ID         string
+	DocumentNo string
+	Supplier   Ref
+	Items      []PurchaseItem
+}
+
+type PurchaseItem struct {
+	AccountID   vo.AccountID
+	Item        Ref
+	Description string
+	Quantity    vo.Money
+	Amount      vo.Money
+}
+
+// Purchasing: เอกสารซื้อของรายการบัญชี (ไม่พบ = ไม่ได้มาจากจัดซื้อ เช่น เงินสดย่อย / บันทึกเอง)
+type Purchasing interface {
+	Documents(ctx context.Context, companyID vo.CompanyID, entryIDs []vo.EntryID) (map[vo.EntryID]PurchaseDoc, error)
+}
+
 // Ledger: ตรวจ / อ่านบัญชี, ลงรายการค่าเสื่อม / การจำหน่าย และกลับรายการ (ใน transaction ของผู้เรียก)
 type Ledger interface {
 	InvalidAccounts(ctx context.Context, companyID vo.CompanyID, ids []vo.AccountID) ([]vo.AccountID, error)

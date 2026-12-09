@@ -77,9 +77,31 @@ type InvoiceLine struct {
 	Service          bool
 	Quantity         vo.Quantity
 	UnitPrice        vo.Money
+	Discount         vo.Money // ส่วนลดท้ายบิลที่กระจายมาบรรทัดนี้ (Amounts หักแล้ว)
 	Amounts          services.Amounts
 	RevenueAccountID vo.AccountID
 	CostLine         // สินค้า stock ที่ตัดสต็อก (ขายสินค้า)
+}
+
+// PriceInvoiceLines คิดยอดบรรทัด: ส่วนลดท้ายบิลกระจายตามสัดส่วนยอด (จำนวน × ราคา) แล้วแยก VAT ต่อบรรทัดจากยอดหลังหักส่วนลด
+func PriceInvoiceLines(lines []InvoiceLine, d services.Discount, vat services.VatTerms, amountDecimals int) (services.Discount, error) {
+	d, err := d.Validate(amountDecimals)
+	if err != nil {
+		return d, err
+	}
+	bases := make([]vo.Money, len(lines))
+	for i, l := range lines {
+		bases[i] = l.Quantity.Mul(l.UnitPrice).Round(int32(amountDecimals))
+	}
+	discounts, _, err := services.AllocateDiscount(bases, d, amountDecimals)
+	if err != nil {
+		return d, err
+	}
+	for i := range lines {
+		lines[i].Discount = discounts[i]
+		lines[i].Amounts = services.BaseAmounts(bases[i].Sub(discounts[i]), vat, amountDecimals)
+	}
+	return d, nil
 }
 
 // DepositUse คือมัดจำที่หักในเอกสารขาย: Amount = ฐานก่อน VAT, Vat = ภาษีของมัดจำส่วนนั้น (เกิดไปแล้วตอนรับมัดจำ)
@@ -134,6 +156,7 @@ type InvoiceState struct {
 	Reference    string
 	Description  string
 	Vat          services.VatTerms
+	Discount     services.Discount // ส่วนลดท้ายบิล (กระจายในบรรทัดแล้ว)
 	Stock        Stock
 	Lines        []InvoiceLine
 	Totals       services.Amounts // มัดจำ: ยอดมัดจำ (ไม่มีบรรทัด)
@@ -146,6 +169,15 @@ type InvoiceState struct {
 	Status       vo.DocStatus
 	Posting      Posting
 	Cancellation *Cancellation
+}
+
+// DiscountTotal: ส่วนลดท้ายบิลรวม (ผลรวมที่กระจายในบรรทัด)
+func (i *Invoice) DiscountTotal() vo.Money {
+	t := decimal.Zero
+	for _, l := range i.s.Lines {
+		t = t.Add(l.Discount)
+	}
+	return t
 }
 
 // BillTo คือชื่อ / เลขผู้เสียภาษี / สาขา / ที่อยู่ของผู้ซื้อ ณ วันออกใบกำกับภาษี (ม.86/4)
@@ -171,6 +203,9 @@ func NewInvoice(s InvoiceState, paymentTermDays int) (*Invoice, error) {
 		return nil, err
 	}
 	s.DueDate = s.Date.AddDate(0, 0, paymentTermDays)
+	if s.Discount.Kind == "" {
+		s.Discount = services.NoDiscount()
+	}
 	if s.Kind == vo.KindDeposit {
 		if len(s.Lines) > 0 || len(s.Deposits) > 0 || !s.Totals.Gross.IsPositive() || s.Totals.Net.IsNegative() || s.Totals.Vat.IsNegative() {
 			return nil, fmt.Errorf("%w: deposit amount must be greater than 0", domain.ErrInvalidAmount)

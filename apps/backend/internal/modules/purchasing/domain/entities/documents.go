@@ -37,8 +37,8 @@ type ReceiptLine struct {
 }
 
 type ReceiptState struct {
-	ID              vo.ReceiptID
-	CompanyID       vo.CompanyID
+	ID        vo.ReceiptID
+	CompanyID vo.CompanyID
 	// Kind: goods = ใบรับสินค้า (รับเข้าคลัง + ลงบัญชี), service = ใบตรวจรับงาน (บันทึกจำนวนที่รับงานเท่านั้น ไม่มีบัญชี / สต็อก)
 	Kind            vo.PurchaseKind
 	OrderID         vo.OrderID
@@ -135,6 +135,16 @@ type BillFrom struct {
 	Address  string
 }
 
+// DepositUse คือมัดจำที่หักในซื้อสินค้า / ซื้อบริการ: Amount = ฐานก่อน VAT, Vat = ภาษีซื้อของมัดจำส่วนนั้น (เกิดแล้วตอนบันทึกมัดจำ)
+type DepositUse struct {
+	DepositID vo.InvoiceID
+	DepositNo string
+	Amount    vo.Money
+	Vat       vo.Money
+}
+
+func (d DepositUse) Gross() vo.Money { return d.Amount.Add(d.Vat) }
+
 type InvoiceState struct {
 	ID                vo.InvoiceID
 	CompanyID         vo.CompanyID
@@ -150,8 +160,14 @@ type InvoiceState struct {
 	Lines             []InvoiceLine
 	Totals            services.Amounts
 	Paid              vo.Money // ยอดที่จ่ายชำระแล้ว (ใบจ่ายที่ยังไม่ยกเลิก)
-	// Kind: goods = ซื้อสินค้า (เลขที่ / วันที่ใบแจ้งหนี้ของผู้ขาย = ใบกำกับภาษี), service = ซื้อบริการ
+	// Kind: goods = ซื้อสินค้า (เลขที่ / วันที่ใบแจ้งหนี้ของผู้ขาย = ใบกำกับภาษี), service = ซื้อบริการ,
+	// deposit = มัดจำจ่ายผู้ขาย (ไม่มีบรรทัด — Totals ระบุตรง)
 	Kind vo.PurchaseKind
+	// Deposits: มัดจำที่หักในใบนี้ (Paid เริ่มที่ยอดรวม VAT ของมัดจำที่หัก)
+	Deposits []DepositUse
+	// Applied / AppliedVat: มัดจำ — ฐาน / ภาษีที่ถูกหักไปแล้ว
+	Applied    vo.Money
+	AppliedVat vo.Money
 	// TaxInvoiceNo / TaxInvoiceDate: ซื้อบริการที่ผู้ขายออกใบกำกับภาษีมาพร้อมใบแจ้งหนี้ (ใช้สิทธิทันที)
 	TaxInvoiceNo   string
 	TaxInvoiceDate *time.Time
@@ -201,7 +217,7 @@ func NewInvoice(s InvoiceState, paymentTermDays int) (*Invoice, error) {
 		return nil, domain.ErrInvalidText
 	}
 	switch {
-	case s.Kind != vo.KindService:
+	case s.Kind == vo.KindGoods:
 		// ซื้อสินค้า: ใบแจ้งหนี้ของผู้ขายคือใบกำกับภาษี
 		s.TaxInvoiceReceived, s.TaxInvoiceNo, s.TaxInvoiceDate = true, "", nil
 	case s.TaxInvoiceNo != "":
@@ -213,12 +229,23 @@ func NewInvoice(s InvoiceState, paymentTermDays int) (*Invoice, error) {
 		s.TaxInvoiceReceived, s.TaxInvoiceDate = false, nil
 	}
 	s.DueDate = s.Date.AddDate(0, 0, paymentTermDays)
-	s.Totals = services.ZeroAmounts()
-	for _, l := range s.Lines {
-		s.Totals = s.Totals.Add(l.Amounts)
+	if s.Kind == vo.KindDeposit {
+		if len(s.Lines) > 0 || len(s.Deposits) > 0 || !s.Totals.Gross.IsPositive() || s.Totals.Net.IsNegative() || s.Totals.Vat.IsNegative() {
+			return nil, fmt.Errorf("%w: deposit amount must be greater than 0", domain.ErrInvalidAmount)
+		}
+	} else {
+		s.Totals = services.ZeroAmounts()
+		for _, l := range s.Lines {
+			s.Totals = s.Totals.Add(l.Amounts)
+		}
 	}
-	s.ID, s.Status, s.Cancellation, s.Paid = vo.NewID[vo.InvoiceID](), vo.DocPosted, nil, decimal.Zero
-	if s.Totals.Vat.IsZero() {
+	depBase, depVat := depositTotals(s.Deposits)
+	if depBase.GreaterThan(s.Totals.Net) || depVat.GreaterThan(s.Totals.Vat) {
+		return nil, domain.ErrDepositExceedsAmount
+	}
+	s.ID, s.Status, s.Cancellation = vo.NewID[vo.InvoiceID](), vo.DocPosted, nil
+	s.Paid, s.Applied, s.AppliedVat = depBase.Add(depVat), decimal.Zero, decimal.Zero
+	if s.Totals.Vat.Sub(depVat).IsZero() {
 		s.TaxInvoiceReceived = true // ไม่มี VAT (ผู้ขายไม่จด VAT / อัตรา 0) — ไม่มีอะไรรอใบกำกับ
 	}
 	s.Deferral = VatDeferral{VatRecognized: decimal.Zero, BaseRecognized: decimal.Zero, VatCredited: decimal.Zero, BaseCredited: decimal.Zero}
@@ -240,25 +267,51 @@ func (i *Invoice) Deliveries() []Delivery {
 	return out
 }
 
-// Journal: Dr GR/IR (ที่ล้าง) ± ผลต่างราคา + Dr ภาษีซื้อ (ได้รับใบกำกับแล้ว) หรือภาษีซื้อยังไม่ถึงกำหนด — Cr เจ้าหนี้ (ยอดรวม VAT)
-// vatAccount = บัญชีตาม VatAccountKey()
-func (i *Invoice) Journal(grir, vatAccount, ap vo.AccountID) []services.JournalLine {
+func depositTotals(deps []DepositUse) (vo.Money, vo.Money) {
+	b, v := decimal.Zero, decimal.Zero
+	for _, d := range deps {
+		b, v = b.Add(d.Amount), v.Add(d.Vat)
+	}
+	return b, v
+}
+
+// DepositTotals: มัดจำที่หักในใบนี้ (ฐาน, ภาษี)
+func (i *Invoice) DepositTotals() (vo.Money, vo.Money) { return depositTotals(i.s.Deposits) }
+
+// Journal:
+//
+//	ซื้อสินค้า / บริการ: Dr GR/IR (ที่ล้าง) ± ผลต่างราคา / ค่าใช้จ่าย + Dr ภาษีซื้อ (หรือยังไม่ถึงกำหนด) หักภาษีของมัดจำ
+//	                    — Cr เงินมัดจำจ่าย (ฐานที่หัก) / Cr เจ้าหนี้ (ยอดรวม VAT หลังหักมัดจำ)
+//	มัดจำ: Dr เงินมัดจำจ่าย (ฐาน) + Dr ภาษีซื้อ (หรือยังไม่ถึงกำหนด) — Cr เจ้าหนี้
+//
+// vatAccount = บัญชีตาม VatAccountKey(); deposit = บัญชีเงินมัดจำจ่าย (ใช้เมื่อเป็นมัดจำ / มีมัดจำที่หัก)
+func (i *Invoice) Journal(grir, vatAccount, ap, deposit vo.AccountID) []services.JournalLine {
 	j := services.NewJournal()
+	t := i.s.Totals
+	if i.s.Kind == vo.KindDeposit {
+		j.Debit(deposit, t.Net)
+		j.Debit(vatAccount, t.Vat)
+		j.Credit(ap, t.Gross)
+		return j.Lines()
+	}
 	for _, l := range i.s.Lines {
 		j.Debit(grir, l.Cleared)
 		if l.VarianceAccountID != nil {
 			j.Debit(*l.VarianceAccountID, l.Variance())
 		}
 	}
-	j.Debit(vatAccount, i.s.Totals.Vat)
-	j.Credit(ap, i.s.Totals.Gross)
+	depBase, depVat := i.DepositTotals()
+	j.Debit(vatAccount, t.Vat.Sub(depVat))
+	j.Credit(deposit, depBase)
+	j.Credit(ap, t.Gross.Sub(depBase).Sub(depVat))
 	return j.Lines()
 }
 
-// VatAccountKey: ค่าตั้งของบัญชีฝั่ง VAT ตอนบันทึกใบ ("" = ไม่มี VAT)
+// VatAccountKey: ค่าตั้งของบัญชีฝั่ง VAT ตอนบันทึกใบ ("" = ไม่มี VAT หลังหักภาษีของมัดจำ)
 func (i *Invoice) VatAccountKey() string {
+	_, depVat := i.DepositTotals()
 	switch {
-	case i.s.Totals.Vat.IsZero():
+	case i.s.Totals.Vat.Sub(depVat).IsZero():
 		return ""
 	case i.s.TaxInvoiceReceived:
 		return "input_vat_account_id"
@@ -273,7 +326,8 @@ func (i *Invoice) RemainingUndueVat() vo.Money {
 		return decimal.Zero
 	}
 	d := i.s.Deferral
-	return i.s.Totals.Vat.Sub(d.VatRecognized).Sub(d.VatCredited)
+	_, depVat := i.DepositTotals()
+	return i.s.Totals.Vat.Sub(depVat).Sub(d.VatRecognized).Sub(d.VatCredited)
 }
 
 func (i *Invoice) RemainingUndueBase() vo.Money {
@@ -281,13 +335,15 @@ func (i *Invoice) RemainingUndueBase() vo.Money {
 		return decimal.Zero
 	}
 	d := i.s.Deferral
-	return i.s.Totals.Net.Sub(d.BaseRecognized).Sub(d.BaseCredited)
+	depBase, _ := i.DepositTotals()
+	return i.s.Totals.Net.Sub(depBase).Sub(d.BaseRecognized).Sub(d.BaseCredited)
 }
 
 func (i *Invoice) VatStatus() string {
 	rem := i.RemainingUndueVat()
+	_, depVat := i.DepositTotals()
 	switch {
-	case i.s.Totals.Vat.IsZero():
+	case i.s.Totals.Vat.Sub(depVat).IsZero():
 		return VatStatusNone
 	case !rem.IsPositive():
 		return VatStatusClaimed
@@ -396,12 +452,48 @@ func (i *Invoice) Pay(supplierID vo.SupplierID, amount vo.Money) error {
 // Unpay กลับยอดจ่าย (ยกเลิกใบจ่าย)
 func (i *Invoice) Unpay(amount vo.Money) { i.s.Paid = i.s.Paid.Sub(amount) }
 
+// ---------- มัดจำ ----------
+
+// DepositRemaining: ฐานของมัดจำที่ยังหักได้
+func (i *Invoice) DepositRemaining() vo.Money { return i.s.Totals.Net.Sub(i.s.Applied) }
+
+// ApplyDeposit: หักมัดจำ amount (ฐานก่อน VAT) — ต้องเป็นมัดจำ posted ของผู้ขายเดียวกันที่จ่ายครบแล้ว (finance) ไม่เกินที่เหลือ
+// ภาษีตามสัดส่วน; หักครบ = ภาษีที่เหลือทั้งหมด (ผลรวมตรงเสมอ)
+func (i *Invoice) ApplyDeposit(supplierID vo.SupplierID, amount vo.Money, amountDecimals int) (vo.Money, error) {
+	if i.s.Kind != vo.KindDeposit || i.s.Status != vo.DocPosted || i.s.SupplierID != supplierID {
+		return decimal.Zero, fmt.Errorf("%w: %s", domain.ErrDepositNotUsable, i.s.Posting.DocumentNo)
+	}
+	if i.Outstanding().IsPositive() {
+		return decimal.Zero, fmt.Errorf("%w: %s", domain.ErrDepositNotPaid, i.s.Posting.DocumentNo)
+	}
+	rem := i.DepositRemaining()
+	if !amount.IsPositive() || amount.GreaterThan(rem) {
+		return decimal.Zero, fmt.Errorf("%w: %s (remaining %s)", domain.ErrDepositOverApplied, i.s.Posting.DocumentNo, rem)
+	}
+	var vat vo.Money
+	if amount.Equal(rem) {
+		vat = i.s.Totals.Vat.Sub(i.s.AppliedVat)
+	} else {
+		vat = i.s.Totals.Vat.Mul(amount).Div(i.s.Totals.Net).Round(int32(amountDecimals))
+	}
+	i.s.Applied, i.s.AppliedVat = i.s.Applied.Add(amount), i.s.AppliedVat.Add(vat)
+	return vat, nil
+}
+
+func (i *Invoice) UnapplyDeposit(amount, vat vo.Money) {
+	i.s.Applied, i.s.AppliedVat = i.s.Applied.Sub(amount), i.s.AppliedVat.Sub(vat)
+}
+
+// Cancel: ต้องไม่มีการจ่าย / ใบลดหนี้ (ยอดที่ตัดเหลือเฉพาะมัดจำที่หัก), ไม่มีใบกำกับที่บันทึกภายหลัง; มัดจำต้องยังไม่ถูกหัก
 func (i *Invoice) Cancel(by vo.UserID, at time.Time) error {
 	if i.s.Status != vo.DocPosted {
 		return domain.ErrAlreadyCancelled
 	}
-	if !i.s.Paid.IsZero() {
+	if b, v := i.DepositTotals(); !i.s.Paid.Equal(b.Add(v)) {
 		return domain.ErrInvoicePaid
+	}
+	if i.s.Kind == vo.KindDeposit && i.s.Applied.IsPositive() {
+		return domain.ErrDepositApplied
 	}
 	if i.s.Deferral.VatRecognized.IsPositive() {
 		return domain.ErrInvoiceHasTaxInvoices

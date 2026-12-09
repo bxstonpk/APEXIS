@@ -213,6 +213,7 @@ func (uc *OrderUseCases) Create(ctx context.Context, in dto.Create[entities.Orde
 			}
 			qs := q.State()
 			data.CustomerID, data.CustomerBranchNo, data.PriceIncludesVat, data.Lines, terms = qs.Data.CustomerID, qs.Data.CustomerBranchNo, qs.Terms.Vat.Inclusive, qs.Data.Lines, qs.Terms
+			data.Discount = qs.Data.Discount
 			if data.Reference == "" {
 				data.Reference = qs.QuotationNo
 			}

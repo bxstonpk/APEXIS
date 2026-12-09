@@ -46,6 +46,19 @@ type SalesDocRow struct {
 	Total            int64
 }
 
+// DiscountRow: คอลัมน์ส่วนลดท้ายบิลของหัวเอกสาร (exported เพื่อให้ gorm scan ผ่าน struct ที่ embed ได้)
+type DiscountRow struct {
+	DiscountKind   string
+	DiscountValue  decimal.Decimal
+	DiscountAmount decimal.Decimal
+}
+
+func (r DiscountRow) dto() dto.Discount {
+	return dto.Discount{Kind: r.DiscountKind, Value: r.DiscountValue, Amount: r.DiscountAmount}
+}
+
+const discountColumns = "d.discount_kind, d.discount_value, d.discount_amount"
+
 func (r SalesDocRow) summary() dto.SalesDocSummary {
 	out := dto.SalesDocSummary{
 		ID: r.ID.String(), Date: dateUTC(r.DocDate), Customer: dto.Ref{ID: r.CustomerID.String(), Code: r.CustomerCode, Name: r.CustomerName},
@@ -109,7 +122,7 @@ func salesLines(ctx context.Context, db *gorm.DB, table, fk string, id uuid.UUID
 		DeliveredQty *decimal.Decimal
 		InvoicedQty  *decimal.Decimal
 	}
-	cols := "line_no, item_id, description, quantity, unit_price, net, vat, gross"
+	cols := "line_no, item_id, description, quantity, unit_price, discount, net, vat, gross"
 	if table == "sales_order_lines" {
 		cols += ", delivered_qty, invoiced_qty"
 	}
@@ -120,7 +133,7 @@ func salesLines(ctx context.Context, db *gorm.DB, table, fk string, id uuid.UUID
 	for i, l := range rows {
 		line := dto.SalesLine{
 			LineNo: l.LineNo, Item: dto.Ref{ID: l.ItemID.String()}, Description: l.Description, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
-			Amounts: dto.Totals{Net: l.Net, Vat: l.Vat, Gross: l.Gross}, Delivered: decimal.Zero, Invoiced: decimal.Zero,
+			Discount: l.Discount, Amounts: dto.Totals{Net: l.Net, Vat: l.Vat, Gross: l.Gross}, Delivered: decimal.Zero, Invoiced: decimal.Zero,
 		}
 		if l.DeliveredQty != nil {
 			line.Delivered, line.Invoiced = *l.DeliveredQty, *l.InvoicedQty
@@ -160,7 +173,7 @@ func (r *QuotationRepository) Update(ctx context.Context, q *entities.Quotation)
 	m := gp.QuotationToModel(q)
 	res := tx.Model(&models.QuotationModel{}).Where("company_id = ? AND id = ? AND status = 'draft'", m.CompanyID, m.ID).
 		Select("customer_id", "customer_branch_no", "doc_date", "valid_until", "reference", "description", "vat_registered", "vat_rate", "price_includes_vat",
-			"payment_term_days", "total_net", "total_vat", "total_gross", "updated_at").Updates(&m)
+			"payment_term_days", "discount_kind", "discount_value", "discount_amount", "total_net", "total_vat", "total_gross", "updated_at").Updates(&m)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -220,13 +233,14 @@ func (r *QuotationRepository) FindForUpdate(ctx context.Context, companyID vo.Co
 func (r *QuotationRepository) Get(ctx context.Context, companyID vo.CompanyID, id vo.QuotationID) (dto.Quotation, error) {
 	var h struct {
 		SalesDocRow
+		DiscountRow
 		ValidUntil      time.Time
 		Description     string
 		PaymentTermDays int
 		OrderID         *uuid.UUID
 		CreatedBy       uuid.UUID
 	}
-	found, err := quotationTable.header(ctx, r.db, companyID, uuidOf(id), "d.valid_until, d.description, d.payment_term_days, d.order_id, d.created_by", &h)
+	found, err := quotationTable.header(ctx, r.db, companyID, uuidOf(id), "d.valid_until, d.description, d.payment_term_days, d.order_id, d.created_by, "+discountColumns, &h)
 	if err != nil {
 		return dto.Quotation{}, err
 	}
@@ -236,7 +250,7 @@ func (r *QuotationRepository) Get(ctx context.Context, companyID vo.CompanyID, i
 	lines, err := salesLines(ctx, r.db, "sales_quotation_lines", "quotation_id", h.ID)
 	return dto.Quotation{
 		SalesDocSummary: h.SalesDocRow.summary(), ValidUntil: dateUTC(h.ValidUntil), Description: h.Description,
-		PaymentTermDays: h.PaymentTermDays, OrderID: optString(h.OrderID), CreatedBy: h.CreatedBy.String(), Lines: lines,
+		PaymentTermDays: h.PaymentTermDays, OrderID: optString(h.OrderID), CreatedBy: h.CreatedBy.String(), Discount: h.DiscountRow.dto(), Lines: lines,
 	}, err
 }
 
@@ -277,7 +291,7 @@ func (r *OrderRepository) Update(ctx context.Context, o *entities.Order) error {
 	m := gp.OrderToModel(o)
 	res := tx.Model(&models.OrderModel{}).Where("company_id = ? AND id = ? AND status = 'draft'", m.CompanyID, m.ID).
 		Select("customer_id", "customer_branch_no", "doc_date", "delivery_date", "reference", "description", "vat_registered", "vat_rate", "price_includes_vat",
-			"payment_term_days", "total_net", "total_vat", "total_gross", "updated_at").Updates(&m)
+			"payment_term_days", "discount_kind", "discount_value", "discount_amount", "total_net", "total_vat", "total_gross", "updated_at").Updates(&m)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -353,6 +367,7 @@ func (r *OrderRepository) FindForUpdate(ctx context.Context, companyID vo.Compan
 func (r *OrderRepository) Get(ctx context.Context, companyID vo.CompanyID, id vo.OrderID) (dto.Order, error) {
 	var h struct {
 		SalesDocRow
+		DiscountRow
 		QuotationID     *uuid.UUID
 		DeliveryDate    *time.Time
 		Description     string
@@ -363,7 +378,7 @@ func (r *OrderRepository) Get(ctx context.Context, companyID vo.CompanyID, id vo
 		CancelledAt     *time.Time
 	}
 	found, err := orderTable.header(ctx, r.db, companyID, uuidOf(id),
-		"d.quotation_id, d.delivery_date, d.description, d.payment_term_days, d.created_by, d.approved_at, d.closed_at, d.cancelled_at", &h)
+		"d.quotation_id, d.delivery_date, d.description, d.payment_term_days, d.created_by, d.approved_at, d.closed_at, d.cancelled_at, "+discountColumns, &h)
 	if err != nil {
 		return dto.Order{}, err
 	}
@@ -374,7 +389,7 @@ func (r *OrderRepository) Get(ctx context.Context, companyID vo.CompanyID, id vo
 	return dto.Order{
 		SalesDocSummary: h.SalesDocRow.summary(), QuotationID: optString(h.QuotationID), DeliveryDate: dateOpt(h.DeliveryDate),
 		Description: h.Description, PaymentTermDays: h.PaymentTermDays, CreatedBy: h.CreatedBy.String(),
-		ApprovedAt: h.ApprovedAt, ClosedAt: h.ClosedAt, CancelledAt: h.CancelledAt, Lines: lines,
+		ApprovedAt: h.ApprovedAt, ClosedAt: h.ClosedAt, CancelledAt: h.CancelledAt, Discount: h.DiscountRow.dto(), Lines: lines,
 	}, err
 }
 

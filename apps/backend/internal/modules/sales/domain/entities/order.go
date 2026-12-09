@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domain "apexis/backend/internal/modules/sales/domain/errors"
+	"apexis/backend/internal/modules/sales/domain/services"
 	vo "apexis/backend/internal/modules/sales/domain/value_objects"
 	"apexis/backend/internal/platform/numeric"
 )
@@ -21,6 +22,7 @@ type QuotationData struct {
 	Reference        string
 	Description      string
 	PriceIncludesVat bool
+	Discount         services.Discount // ส่วนลดท้ายบิล
 	Lines            []LineData
 }
 
@@ -61,11 +63,11 @@ func (q *Quotation) set(d QuotationData, terms Terms, dec Decimals) error {
 	if d.Reference, d.Description, err = headerText(d.Reference, d.Description); err != nil {
 		return err
 	}
-	p, err := price(d.Lines, terms, dec)
+	p, err := price(d.Lines, terms, d.Discount, dec)
 	if err != nil {
 		return err
 	}
-	d.Lines = p.Lines
+	d.Lines, d.Discount = p.Lines, p.Discount
 	q.s.Data, q.s.Terms, q.s.Priced = d, terms, p
 	return nil
 }
@@ -127,6 +129,7 @@ type OrderData struct {
 	Reference        string
 	Description      string
 	PriceIncludesVat bool
+	Discount         services.Discount // ส่วนลดท้ายบิล — ใบแจ้งหนี้ที่อ้างใบนี้ตั้งส่วนลดของตัวเอง (หน้าจอเติมให้ตามสัดส่วน)
 	Lines            []LineData
 }
 
@@ -189,11 +192,11 @@ func (o *Order) set(d OrderData, terms Terms, dec Decimals) error {
 	if d.Reference, d.Description, err = headerText(d.Reference, d.Description); err != nil {
 		return err
 	}
-	p, err := price(d.Lines, terms, dec)
+	p, err := price(d.Lines, terms, d.Discount, dec)
 	if err != nil {
 		return err
 	}
-	d.Lines = p.Lines
+	d.Lines, d.Discount = p.Lines, p.Discount
 	o.s.Data, o.s.Terms, o.s.Priced = d, terms, p
 	o.s.Progress = make([]Progress, len(p.Lines))
 	for i := range o.s.Progress {

@@ -204,6 +204,30 @@ func ParseDocumentStatus(raw string) (DocumentStatus, error) {
 	return parseEnum(raw, DocumentStatuses, domain.ErrInvalidStatus)
 }
 
+// CountStatus ของใบตรวจนับ: draft -> confirmed (ออกใบปรับปรุงสต็อก) -> cancelled (ยกเลิกใบปรับปรุงด้วย)
+type CountStatus string
+
+const (
+	CountDraft     CountStatus = "draft"
+	CountConfirmed CountStatus = "confirmed"
+	CountCancelled CountStatus = "cancelled"
+)
+
+var CountStatuses = []CountStatus{CountDraft, CountConfirmed, CountCancelled}
+
+func ParseCountStatus(raw string) (CountStatus, error) {
+	return parseEnum(raw, CountStatuses, domain.ErrInvalidStatus)
+}
+
+// ใบตรวจนับ: ชนิดเอกสารที่ตั้งรูปแบบเลขที่ได้ + คีย์ลำดับเลขในตาราง inventory_number_sequences
+// (CountSequence ไม่ใช่ชนิดเอกสารสต็อก — ParseDocumentType ไม่รับ)
+const (
+	CountNumberingKey              = "inventory.count"
+	CountPrefix                    = "SC"
+	CountName                      = "ใบตรวจนับสินค้า"
+	CountSequence     DocumentType = "count"
+)
+
 func parseEnum[T ~string](raw string, allowed []T, invalid error) (T, error) {
 	if slices.Contains(allowed, T(raw)) {
 		return T(raw), nil

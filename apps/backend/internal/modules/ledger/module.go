@@ -293,3 +293,16 @@ func (m *Module) Permissions() []string {
 	}
 	return out
 }
+
+// AuditTables: ตารางของ ledger ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("ledger", "ledger_accounts", "code"),
+		r("ledger", "ledger_journals", "code"),
+		r("ledger", "ledger_journal_entries", "entry_no"),
+		c("ledger", "ledger_journal_lines", "ledger_journal_entries", "entry_id", "entry_no", "line_no"),
+		k("ledger", "ledger_settings", ""),
+		r("ledger", "ledger_year_end_closings", ""),
+	}
+}

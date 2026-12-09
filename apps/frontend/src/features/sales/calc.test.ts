@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toUnits } from '@/features/accounting/money'
-import { bahtText, lineAmounts } from './calc'
+import { allocateDiscount, bahtText, lineAmounts, priceLines } from './calc'
 
 const u = (s: string) => toUnits(s)
 
@@ -28,5 +28,21 @@ describe('bahtText', () => {
     ['2500000.25', 'สองล้านห้าแสนบาทยี่สิบห้าสตางค์'],
   ])('%s → %s', (n, words) => {
     expect(bahtText(n)).toBe(words)
+  })
+})
+
+describe('ส่วนลดท้ายบิล (สูตรเดียวกับ backend)', () => {
+  it('ยอดเงิน: กระจายตามสัดส่วน เศษไปบรรทัดแรก', () => {
+    expect(allocateDiscount([u('100'), u('100'), u('100')], { kind: 'amount', value: '10' })).toEqual({ lines: [u('3.34'), u('3.33'), u('3.33')], total: u('10') })
+  })
+  it('ร้อยละ: ภาษีคิดจากยอดหลังหักส่วนลดต่อบรรทัด', () => {
+    const p = priceLines([{ quantity: '3', unitPrice: '100' }, { quantity: '1', unitPrice: '100' }], { kind: 'percent', value: '10' }, '7', false)
+    expect(p.discount).toBe(u('40'))
+    expect(p.discounts).toEqual([u('30'), u('10')])
+    expect(p.total).toEqual({ net: u('360'), vat: u('25.2'), gross: u('385.2') })
+  })
+  it('ส่วนลดเกินยอดรวม', () => {
+    expect(allocateDiscount([u('100')], { kind: 'amount', value: '100.01' })).toBeNull()
+    expect(priceLines([{ quantity: '1', unitPrice: '100' }], { kind: 'amount', value: '101' }, '7', false).exceeds).toBe(true)
   })
 })

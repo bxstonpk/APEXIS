@@ -465,7 +465,7 @@ var farFuture = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 
 func (u *ReconcileUseCases) DeleteMatch(ctx context.Context, a dto.Actor, id vo.BankMatchID) error {
 	return u.write(ctx, a, vo.PermReconciliationManage, func(ctx context.Context) error {
-		account, date, err := u.bank.FindMatch(ctx, a.CompanyID, id)
+		account, date, entry, err := u.bank.FindMatch(ctx, a.CompanyID, id)
 		if err != nil {
 			return err
 		}
@@ -479,8 +479,124 @@ func (u *ReconcileUseCases) DeleteMatch(ctx context.Context, a dto.Actor, id vo.
 		if err := checkOpen(locked, date); err != nil {
 			return err
 		}
-		return u.bank.DeleteMatch(ctx, a.CompanyID, id)
+		if err := u.bank.DeleteMatch(ctx, a.CompanyID, id); err != nil {
+			return err
+		}
+		if entry == nil {
+			return nil
+		}
+		// รายการที่สร้างจากบรรทัด statement: กลับรายการ ณ วันที่เดิม (งวดต้องเปิด) แล้วจับคู่รายการกับรายการกลับ (หักล้างเป็น 0)
+		if _, err := u.openPeriod(ctx, a.CompanyID, date); err != nil {
+			return err
+		}
+		if err := u.ledger.Reverse(ctx, a.CompanyID, a.UserID, *entry, date, "Cancel bank statement entry"); err != nil {
+			return err
+		}
+		return u.matchReversal(ctx, a, account, *entry, date)
 	})
+}
+
+// matchReversal จับคู่บรรทัดธนาคารของรายการที่ถูกกลับกับรายการกลับ — ไม่ค้างเป็นรายการกระทบยอด
+func (u *ReconcileUseCases) matchReversal(ctx context.Context, a dto.Actor, account vo.CashAccountID, entry vo.EntryID, date time.Time) error {
+	acct, err := u.accounts.FindByID(ctx, a.CompanyID, account)
+	if err != nil {
+		return err
+	}
+	lines, err := u.ledger.BankLines(ctx, a.CompanyID, ports.BankLineQuery{GLAccountID: acct.Data().GLAccountID, From: &date, To: date})
+	if err != nil {
+		return err
+	}
+	var book []entities.MatchBook
+	var rows []dto.BookRow
+	for _, l := range lines {
+		if l.Key.EntryID == entry || (l.ReversalOf != nil && *l.ReversalOf == entry) {
+			book = append(book, entities.MatchBook{Key: l.Key, Date: l.Date, Amount: l.Amount})
+			rows = append(rows, dto.BookRow{Key: l.Key, EntryNo: l.EntryNo, Date: l.Date, Reference: l.Reference, Description: l.Description, Amount: l.Amount})
+		}
+	}
+	if len(book) != 2 {
+		return nil
+	}
+	m, err := entities.NewMatch(a.CompanyID, account, nil, book, true, a.UserID, u.now())
+	if err != nil {
+		return err
+	}
+	return u.bank.CreateMatch(ctx, m, rows)
+}
+
+// CreateStatementEntry สร้างรายการบัญชีจากบรรทัด statement ที่ยังไม่จับคู่ (ค่าธรรมเนียม / ดอกเบี้ย / ภาษีถูกหัก ณ ที่จ่าย ฯลฯ)
+// ลงวันที่ของบรรทัด สมุดรายวันรับ (เงินเข้า) / จ่าย (เงินออก) ตามค่าตั้ง แล้วจับคู่บรรทัดกับบรรทัดธนาคารของรายการใน transaction เดียว
+func (u *ReconcileUseCases) CreateStatementEntry(ctx context.Context, in dto.StatementEntryInput) (dto.StatementEntryResult, error) {
+	var res dto.StatementEntryResult
+	err := u.writeWith(ctx, in.Actor, vo.PermReconciliationManage, func(ctx context.Context, cs ports.CompanySettings) error {
+		l, matched, err := u.bank.FindStatementLine(ctx, in.CompanyID, in.LineID)
+		if err != nil {
+			return err
+		}
+		acct, err := u.bankAccount(ctx, in.CompanyID, l.CashAccountID, true)
+		if err != nil {
+			return err
+		}
+		if matched {
+			return domain.ErrLineMatched
+		}
+		locked, err := u.lockedEnd(ctx, in.CompanyID, l.CashAccountID)
+		if err != nil {
+			return err
+		}
+		if err := checkOpen(locked, l.Data.Date); err != nil {
+			return err
+		}
+		settings, err := u.settings.Get(ctx, in.CompanyID)
+		if err != nil {
+			return err
+		}
+		key, journal := "receipt_journal_id", settings.ReceiptJournalID
+		if l.Data.Amount.IsNegative() {
+			key, journal = "payment_journal_id", settings.PaymentJournalID
+		}
+		if err := settings.Require(key); err != nil {
+			return err
+		}
+		gl := acct.Data().GLAccountID
+		lines, err := entities.StatementEntry(l.Data.Amount, gl, in.Lines, cs.AmountDecimals)
+		if err != nil {
+			return err
+		}
+		ids := make([]vo.GLAccountID, len(in.Lines))
+		for i, x := range in.Lines {
+			ids[i] = x.AccountID
+		}
+		if err := u.checkAccounts(ctx, in.CompanyID, ids); err != nil {
+			return err
+		}
+		if _, err := u.openPeriod(ctx, in.CompanyID, l.Data.Date); err != nil {
+			return err
+		}
+		desc := in.Description
+		if desc == "" {
+			desc = l.Data.Description
+		}
+		if desc == "" {
+			desc = "Bank statement"
+		}
+		entryID, entryNo, err := u.post(ctx, in.Actor, *journal, l.Data.Date, desc, l.Data.Reference, ports.LedgerEntry{Lines: lines})
+		if err != nil {
+			return err
+		}
+		// บัญชีธนาคารเป็นบรรทัดแรกของรายการ (StatementEntry)
+		bookKey := vo.BookKey{EntryID: *entryID, LineNo: 1}
+		m, err := entities.NewMatch(in.CompanyID, l.CashAccountID, []entities.MatchStatement{{ID: l.ID, Date: l.Data.Date, Amount: l.Data.Amount}},
+			[]entities.MatchBook{{Key: bookKey, Date: l.Data.Date, Amount: l.Data.Amount}}, false, in.UserID, u.now())
+		if err != nil {
+			return err
+		}
+		m.EntryID = entryID
+		res = dto.StatementEntryResult{MatchID: m.ID, EntryID: *entryID, EntryNo: entryNo}
+		return u.bank.CreateMatch(ctx, m, []dto.BookRow{{Key: bookKey, EntryNo: entryNo, Date: l.Data.Date, Reference: l.Data.Reference,
+			Description: desc, Amount: l.Data.Amount}})
+	})
+	return res, err
 }
 
 // AutoMatch จับคู่บรรทัดค้างของเดือนอัตโนมัติ (คืนจำนวนการจับคู่ที่สร้าง):

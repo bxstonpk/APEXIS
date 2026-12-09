@@ -55,13 +55,15 @@ type Organization interface {
 type Ledger = services.LedgerAccess
 
 type Module struct {
-	UseCases *usecases.UseCases
-	identity Identity
-	handler  *handlers.Handler
+	UseCases   *usecases.UseCases
+	identity   Identity
+	handler    *handlers.Handler
+	purchasing *services.Purchasing
 }
 
 func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger) *Module {
 	org.RegisterDocumentTypes(DocumentTypes()...)
+	purchasing := services.NewPurchasing()
 	uc := usecases.New(usecases.Deps{
 		Tx:         gp.NewTransactionManager(db),
 		Auth:       services.NewIdentityAuthorizer(identity),
@@ -75,9 +77,14 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger) *Modul
 		Stock:      gormrepo.NewStockRepository(db),
 		Settings:   gormrepo.NewSettingsRepository(db),
 		Closings:   gormrepo.NewClosingRepository(db),
+		Counts:     gormrepo.NewCountRepository(db),
+		Purchasing: purchasing,
 	})
-	return &Module{UseCases: uc, identity: identity, handler: handlers.NewHandler(uc, identity.CurrentUserID)}
+	return &Module{UseCases: uc, identity: identity, handler: handlers.NewHandler(uc, identity.CurrentUserID), purchasing: purchasing}
 }
+
+// UsePurchasing ผูกจัดซื้อ (สร้างหลัง inventory) — รายงานจุดสั่งซื้อใช้จำนวนค้างรับของใบสั่งซื้อ
+func (m *Module) UsePurchasing(p services.PurchasingAccess) { m.purchasing.Bind(p) }
 
 func (m *Module) RegisterRoutes(mux *nethttp.ServeMux) {
 	inventoryhttp.RegisterRoutes(mux, m.handler, m.identity.Authenticate)
@@ -186,11 +193,11 @@ func (m *Module) CancelDocument(ctx context.Context, companyID, userID, document
 
 // DocumentTypes คือชนิดเอกสารของ inventory ที่ตั้งรูปแบบเลขที่ได้ (ลงทะเบียนกับ organization ตอน New)
 func DocumentTypes() []integration.DocumentType {
-	out := make([]integration.DocumentType, len(vo.DocumentTypes))
+	out := make([]integration.DocumentType, len(vo.DocumentTypes), len(vo.DocumentTypes)+1)
 	for i, t := range vo.DocumentTypes {
 		out[i] = integration.DocumentType{Key: t.NumberingKey(), Name: t.Name(), DefaultPrefix: t.Prefix()}
 	}
-	return out
+	return append(out, integration.DocumentType{Key: vo.CountNumberingKey, Name: vo.CountName, DefaultPrefix: vo.CountPrefix})
 }
 
 // Migrate สร้างตารางของ inventory
@@ -237,4 +244,20 @@ func (m *Module) Permissions() []string {
 		out[i] = string(p)
 	}
 	return out
+}
+
+// AuditTables: ตารางของ inventory ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("inventory", "inventory_uoms", "code"),
+		r("inventory", "inventory_item_categories", "code"),
+		r("inventory", "inventory_items", "code"),
+		r("inventory", "inventory_warehouses", "code"),
+		r("inventory", "inventory_documents", "document_no"),
+		c("inventory", "inventory_document_lines", "inventory_documents", "document_id", "document_no", "line_no"),
+		k("inventory", "inventory_settings", ""),
+		k("inventory", "inventory_accounting_systems", "from_year"),
+		r("inventory", "inventory_period_closings", "entry_no"),
+	}
 }

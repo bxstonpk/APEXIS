@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 
 	"apexis/backend/internal/modules/purchasing/application/dto"
@@ -188,6 +189,31 @@ func (m *Module) Permissions() []string {
 	return out
 }
 
+// PurchaseDocuments: เอกสารซื้อที่ลงรายการบัญชีที่ขอ (ไม่ยกเลิก) พร้อมบรรทัดที่ลงเดบิตบัญชีของสินค้า — 2 query
+// ไม่ตรวจสิทธิ์ — ทรัพย์สินถาวรตรวจ assets.asset:manage แล้ว
+func (m *Module) PurchaseDocuments(ctx context.Context, companyID uuid.UUID, entryIDs []uuid.UUID) ([]integration.PurchaseEntryDoc, error) {
+	ids := make([]vo.EntryID, len(entryIDs))
+	for i, id := range entryIDs {
+		ids[i] = vo.EntryID(id)
+	}
+	docs, err := m.UseCases.Reports.EntryDocuments(ctx, vo.CompanyID(companyID), ids)
+	if err != nil {
+		return nil, reject(err)
+	}
+	out := make([]integration.PurchaseEntryDoc, len(docs))
+	for i, d := range docs {
+		out[i] = integration.PurchaseEntryDoc{EntryID: uuid.UUID(d.EntryID), Type: d.Type, ID: uuid.MustParse(d.ID), DocumentNo: d.DocumentNo,
+			Supplier: integration.Ref{ID: uuid.MustParse(d.Supplier.ID), Code: d.Supplier.Code, Name: d.Supplier.Name},
+			Items:    make([]integration.PurchaseEntryItem, len(d.Items))}
+		for j, x := range d.Items {
+			item, _ := uuid.Parse(x.Item.ID)
+			out[i].Items[j] = integration.PurchaseEntryItem{AccountID: uuid.UUID(x.AccountID), Item: integration.Ref{ID: item, Code: x.Item.Code, Name: x.Item.Name},
+				Description: x.Description, Quantity: x.Quantity, Amount: x.Amount}
+		}
+	}
+	return out, nil
+}
+
 // InputVat: ยอดภาษีซื้อของช่วงวันที่ (ใบแจ้งหนี้ผู้ขายที่ผ่านรายการ หักใบลดหนี้) — finance ใช้ทำสรุป ภ.พ.30
 // นับเฉพาะเอกสารที่มี VAT ตามวันที่ลงบัญชี (ชุดเดียวกับ book=input-vat); ไม่ตรวจสิทธิ์ — finance ตรวจ finance.report:read แล้ว
 func (m *Module) InputVat(ctx context.Context, companyID uuid.UUID, start, end time.Time) (integration.VatTotals, error) {
@@ -196,6 +222,24 @@ func (m *Module) InputVat(ctx context.Context, companyID uuid.UUID, start, end t
 		return integration.VatTotals{}, reject(err)
 	}
 	return integration.VatTotals{Base: t.Base, Tax: t.Tax, Documents: t.Documents}, nil
+}
+
+// OnOrderQuantities: จำนวนสั่งซื้อค้างรับ (ใบสั่งซื้อที่อนุมัติ) ต่อสินค้า — inventory ใช้ในรายงานจุดสั่งซื้อ
+// ไม่ตรวจสิทธิ์ (inventory ตรวจ inventory.report:read แล้ว); สินค้าที่ไม่มีค้างรับไม่อยู่ใน map
+func (m *Module) OnOrderQuantities(ctx context.Context, companyID uuid.UUID, itemIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	ids := make([]vo.ItemID, len(itemIDs))
+	for i, id := range itemIDs {
+		ids[i] = vo.ItemID(id)
+	}
+	q, err := m.UseCases.Reports.OnOrder(ctx, vo.CompanyID(companyID), ids)
+	if err != nil {
+		return nil, reject(err)
+	}
+	out := make(map[uuid.UUID]decimal.Decimal, len(q))
+	for id, n := range q {
+		out[uuid.UUID(id)] = n
+	}
+	return out, nil
 }
 
 // InputVatRows: แถวภาษีซื้อของช่วงวันที่ — finance พิมพ์รายงานภาษีซื้อตามแบบกรมสรรพากรประกอบ ภ.พ.30
@@ -217,4 +261,23 @@ func (m *Module) InputVatRows(ctx context.Context, companyID uuid.UUID, start, e
 		out[i] = integration.VatRow{Date: date, DocumentNo: no, PartyName: r.Supplier.Name, TaxID: r.TaxID, BranchNo: r.BranchNo, Base: r.Base, Tax: r.Tax}
 	}
 	return out, nil
+}
+
+// AuditTables: ตารางของ purchasing ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("purchasing", "purchasing_suppliers", "code"),
+		c("purchasing", "purchasing_supplier_branches", "purchasing_suppliers", "supplier_id", "code", "branch_no"),
+		r("purchasing", "purchasing_orders", "order_no"),
+		c("purchasing", "purchasing_order_lines", "purchasing_orders", "order_id", "order_no", "line_no"),
+		r("purchasing", "purchasing_receipts", "document_no"),
+		c("purchasing", "purchasing_receipt_lines", "purchasing_receipts", "receipt_id", "document_no", "line_no"),
+		r("purchasing", "purchasing_invoices", "document_no"),
+		c("purchasing", "purchasing_invoice_lines", "purchasing_invoices", "invoice_id", "document_no", "line_no"),
+		r("purchasing", "purchasing_credit_notes", "document_no"),
+		c("purchasing", "purchasing_credit_note_lines", "purchasing_credit_notes", "credit_note_id", "document_no", "line_no"),
+		r("purchasing", "purchasing_tax_invoices", "tax_invoice_no"),
+		k("purchasing", "purchasing_settings", ""),
+	}
 }
