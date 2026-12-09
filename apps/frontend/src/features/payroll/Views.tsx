@@ -2,9 +2,8 @@ import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components'
 import { format, texts } from '@/config'
-import { formatAmount, sum, toString } from '@/features/accounting/money'
-import { formatDate } from '@/lib/format'
-import { RUN_TONES, type PayrollRun, type PayrollSlip, type PayrollTotals } from './types'
+import { formatAmount } from '@/features/accounting/money'
+import { RUN_TONES, type PayrollSlip, type PayrollTotals } from './types'
 
 export function RunStatus({ status }: { status: string }) {
   return (
@@ -88,89 +87,5 @@ export function PayrollSlipsTable({ slips, totals }: { slips: PayrollSlip[]; tot
         </tfoot>
       </table>
     </div>
-  )
-}
-
-/** สลิปเงินเดือนรายคน (หน้าพิมพ์ — 1 คนต่อหน้า) */
-export function Payslip({ company, run, slip }: { company: string; run: PayrollRun; slip: PayrollSlip }) {
-  const t = texts.payroll.payslip
-  const earnings: [string, string][] = [
-    [t.salary, slip.salary],
-    ...(Number(slip.ot) > 0 ? ([[t.ot, slip.ot]] as [string, string][]) : []),
-    ...slip.lines.filter((l) => l.kind === 'earning').map((l) => [l.type.name, l.amount] as [string, string]),
-  ]
-  const deductions: [string, string][] = (
-    [
-      [t.unpaid, slip.unpaid],
-      [t.late, slip.late],
-      ...slip.lines.filter((l) => l.kind === 'deduction').map((l) => [l.type.name, l.amount] as [string, string]),
-      [t.sso, slip.sso],
-      [t.pf, slip.pf],
-      [t.tax, slip.tax],
-      [t.loan, slip.loan],
-    ] as [string, string][]
-  ).filter(([, v]) => Number(v) > 0)
-  const totalDeductions = sum(deductions.map(([, v]) => v))
-  const totalEarnings = sum(earnings.map(([, v]) => v))
-  const list = (rows: [string, string][]) => (
-    <dl className="flex flex-col gap-1">
-      {rows.map(([k, v], i) => (
-        <div key={`${k}-${i}`} className="flex justify-between gap-4">
-          <dt>{k}</dt>
-          <dd className="tabular-nums">{formatAmount(v)}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-  return (
-    <article className="break-after-page rounded-(--radius-panel) border border-line bg-surface p-6 text-sm shadow-card print:rounded-none print:border-0 print:p-0 print:shadow-none">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
-        <div>
-          <p className="font-semibold">{company}</p>
-          <h2 className="text-lg font-semibold">{t.title}</h2>
-        </div>
-        <div className="text-right">
-          <p className="text-ink-muted">{t.period}</p>
-          <p className="font-medium">{format(texts.payroll.runs.periodLabel, { start: formatDate(run.period_start), end: formatDate(run.period_end) })}</p>
-          <p className="font-mono text-[12px] text-ink-muted">{run.document_no}</p>
-        </div>
-      </header>
-      <div className="grid gap-1 border-b border-line py-3 sm:grid-cols-2">
-        <p>
-          <span className="text-ink-muted">{t.employee}: </span>
-          {slip.employee.code} {slip.employee.name}
-        </p>
-        {slip.department && (
-          <p>
-            <span className="text-ink-muted">{t.department}: </span>
-            {slip.department.name}
-          </p>
-        )}
-      </div>
-      <div className="grid gap-6 py-3 sm:grid-cols-2 print:grid-cols-2">
-        <section>
-          <h3 className="mb-2 font-semibold">{t.earnings}</h3>
-          {list(earnings)}
-          <div className="mt-2 flex justify-between border-t border-line pt-2 font-medium">
-            <span>{t.totalEarnings}</span>
-            <span className="tabular-nums">{formatAmount(toString(totalEarnings))}</span>
-          </div>
-        </section>
-        <section>
-          <h3 className="mb-2 font-semibold">{t.deductions}</h3>
-          {list(deductions)}
-          <div className="mt-2 flex justify-between border-t border-line pt-2 font-medium">
-            <span>{t.totalDeductions}</span>
-            <span className="tabular-nums">{formatAmount(toString(totalDeductions))}</span>
-          </div>
-        </section>
-      </div>
-      <footer className="flex flex-wrap items-end justify-between gap-3 border-t-2 border-ink/70 pt-3">
-        <p className="text-ink-muted">{slip.bank.account_no ? `${t.bank}: ${slip.bank.bank_name} ${slip.bank.account_no}` : ''}</p>
-        <p className="text-base font-semibold">
-          {t.net} <span className="tabular-nums">{formatAmount(slip.net)}</span>
-        </p>
-      </footer>
-    </article>
   )
 }

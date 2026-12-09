@@ -24,6 +24,9 @@ export const TEMPLATE_DOC_TYPES = [
   'manufacturing.production_order',
   'petty_cash.voucher',
   'petty_cash.replenishment',
+  'hr.pay_run',
+  'hr.contractor_slip',
+  'hr.payslip',
 ] as const
 export type TemplateDocType = (typeof TEMPLATE_DOC_TYPES)[number]
 
@@ -79,5 +82,25 @@ export type DocumentPrintData = {
   amount: string
   note: string
   signatures: { label: string }[]
+  labels: Record<string, string>
+}
+
+/** สลิป (ใบแจ้งค่าแรงผู้รับเหมา / สลิปเงินเดือน) — 1 คนต่อหน้า; จำนวนเงินจัดรูปแบบแล้ว */
+export type SlipPrintData = {
+  company: CompanyPrint
+  title: string
+  document_no: string
+  period: string
+  slips: {
+    name: string
+    info: { label: string; value: string }[]
+    earnings: { label: string; value: string }[]
+    deductions: { label: string; value: string }[]
+    total_earnings: string
+    total_deductions: string
+    net: string
+    net_in_words: string
+    note: string
+  }[]
   labels: Record<string, string>
 }

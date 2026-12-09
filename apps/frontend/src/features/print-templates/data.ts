@@ -1,8 +1,8 @@
 import { format, texts } from '@/config'
-import { formatAmount } from '@/features/accounting/money'
+import { formatAmount, toString, toUnits } from '@/features/accounting/money'
 import { bahtText } from '@/features/sales/calc'
 import type { Letterhead } from '@/features/sales/types'
-import type { CompanyPrint, DocumentPrintData, PrintCell } from './types'
+import type { CompanyPrint, DocumentPrintData, PrintCell, SlipPrintData } from './types'
 
 /**
  * ข้อมูลพิมพ์ (toPrintData) — แปลงเอกสารเป็น JSON รูปแบบคงที่ให้แม่แบบใช้
@@ -150,5 +150,55 @@ export function tableDocument(d: {
     note: d.note ?? '',
     signatures: d.signatures.map((label) => ({ label })),
     labels: printLabels(),
+  }
+}
+
+export type SlipInput = {
+  name: string
+  info: [string, string][]
+  earnings: [string, string][]
+  deductions: [string, string][]
+  net: string
+  note?: string
+}
+
+/** สลิปหลายคน (ใบแจ้งค่าแรงผู้รับเหมา / สลิปเงินเดือน) — ยอดรวมรายได้ / รายการหักคำนวณจากรายการ, ข้ามรายการที่เป็น 0 */
+export function slipPrintData(d: { letterhead: Letterhead | null; companyName?: string; title: string; docNo: string; period: string; slips: SlipInput[] }): SlipPrintData {
+  const s = texts.printTemplates.slip
+  const nonZero = (rows: [string, string][]) => rows.filter(([, v]) => toUnits(v) !== 0n)
+  const total = (rows: [string, string][]) => formatAmount(toString(rows.reduce((acc, [, v]) => acc + toUnits(v), 0n)))
+  return {
+    company: companyPrint(d.letterhead, d.companyName),
+    title: d.title,
+    document_no: d.docNo,
+    period: d.period,
+    slips: d.slips.map((x) => {
+      const earnings = nonZero(x.earnings)
+      const deductions = nonZero(x.deductions)
+      return {
+        name: x.name,
+        info: x.info.filter(([, v]) => v).map(([label, value]) => ({ label, value })),
+        earnings: earnings.map(([label, v]) => ({ label, value: formatAmount(v) })),
+        deductions: deductions.map(([label, v]) => ({ label, value: formatAmount(v) })),
+        total_earnings: total(earnings),
+        total_deductions: total(deductions),
+        net: formatAmount(x.net),
+        net_in_words: bahtText(x.net).replace(/^\(|\)$/g, ''),
+        note: x.note ?? '',
+      }
+    }),
+    labels: {
+      period: s.period,
+      document_no: s.documentNo,
+      earnings: s.earnings,
+      deductions: s.deductions,
+      total_earnings: s.totalEarnings,
+      total_deductions: s.totalDeductions,
+      net: s.net,
+      receiver: s.receiver,
+      payer: s.payer,
+      tax_id: texts.sales.print.taxId,
+      sign_date: texts.sales.print.signDate,
+    },
   }
 }
