@@ -33,6 +33,9 @@ func Migrate(db *gorm.DB) ([]integration.PartyMerge, error) {
 		if merges, err = mergeDuplicateCustomers(tx); err != nil {
 			return err
 		}
+		if err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_sal_prices_start ON sales_prices (item_id, COALESCE(group_id, customer_id), valid_from)`).Error; err != nil {
+			return err
+		}
 		return tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_sal_customers_tax_id ON sales_customers (company_id, tax_id)
 			WHERE tax_id <> '' AND deleted_at IS NULL`).Error
 	})

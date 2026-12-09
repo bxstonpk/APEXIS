@@ -28,6 +28,8 @@ type Deps struct {
 	Inventory    ports.Inventory
 	Settings     repositories.SettingsRepository
 	Customers    repositories.CustomerRepository
+	PriceGroups  repositories.PriceGroupRepository
+	Prices       repositories.PriceRepository
 	Sequence     repositories.Sequence
 	Quotations   repositories.QuotationRepository
 	Orders       repositories.OrderRepository
@@ -44,6 +46,7 @@ type Deps struct {
 type UseCases struct {
 	Settings     *SettingsUseCases
 	Customers    *CustomerUseCases
+	Prices       *PriceUseCases
 	Quotations   *QuotationUseCases
 	Orders       *OrderUseCases
 	Invoices     *InvoiceUseCases
@@ -60,16 +63,17 @@ func New(d Deps) *UseCases {
 	b := base{tx: d.Tx, auth: d.Auth, org: d.Org, ledger: d.Ledger, inventory: d.Inventory, settings: d.Settings, seq: d.Sequence, now: d.Clock}
 	return &UseCases{
 		Settings:   &SettingsUseCases{base: b},
-		Customers:  &CustomerUseCases{base: b, repo: d.Customers},
+		Customers:  &CustomerUseCases{base: b, repo: d.Customers, groups: d.PriceGroups},
+		Prices:     &PriceUseCases{base: b, groups: d.PriceGroups, prices: d.Prices},
 		Quotations: &QuotationUseCases{base: b, quotations: d.Quotations, customers: d.Customers},
 		Orders:     &OrderUseCases{base: b, orders: d.Orders, quotations: d.Quotations, customers: d.Customers},
 		Invoices: &InvoiceUseCases{base: b, invoices: d.Invoices, orders: d.Orders, customers: d.Customers, creditNotes: d.CreditNotes,
 			settlements: d.Settlements, recognitions: d.Recognitions},
 		BillingNotes: &BillingNoteUseCases{base: b, notes: d.BillingNotes, invoices: d.Invoices, customers: d.Customers},
 		CreditNotes:  &CreditNoteUseCases{base: b, notes: d.CreditNotes, invoices: d.Invoices, settlements: d.Settlements, recognitions: d.Recognitions, credits: d.Credits},
-		Settlements:  &SettlementUseCases{base: b, invoices: d.Invoices, customers: d.Customers, settlements: d.Settlements, recognitions: d.Recognitions,
+		Settlements: &SettlementUseCases{base: b, invoices: d.Invoices, customers: d.Customers, settlements: d.Settlements, recognitions: d.Recognitions,
 			credits: d.Credits},
-		Reports:      &ReportUseCases{base: b, reports: d.Reports},
+		Reports: &ReportUseCases{base: b, reports: d.Reports},
 	}
 }
 

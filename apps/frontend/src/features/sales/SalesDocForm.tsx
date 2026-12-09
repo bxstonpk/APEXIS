@@ -11,7 +11,8 @@ import { today } from '@/lib/format'
 import { apiRequest, errorMessage } from '@/lib/http'
 import { showToast } from '@/lib/toast'
 import { focusFirstInvalid, requiredMessage } from '@/lib/validation'
-import { lineAmounts, sumAmounts } from './calc'
+import { priceLines, type DiscountInput } from './calc'
+import { DiscountFields, DiscountRows, discountBody, discountError, usePriceLookup } from './DiscountParts'
 import type { PurchaseOrder } from '@/features/purchasing/types'
 import type { Order, Quotation, Ref } from './types'
 import { PickField } from '@/features/forms/PickField'
@@ -22,9 +23,10 @@ import { PickField } from '@/features/forms/PickField'
  * VAT: ขาย = ค่าตั้งขาย; ซื้อ = อัตราจากค่าตั้งจัดซื้อเมื่อผู้ขายจด VAT; ไม่มีสิทธิ์ดูค่าตั้ง = แสดงยอดก่อน VAT และบอกว่าคำนวณตอนบันทึก
  */
 
-type Line = { key: number; item: Ref | null; description: string; quantity: string; unitPrice: string }
+/** auto = ราคามาจากทะเบียนราคา / ยังไม่ได้แก้เอง (เปลี่ยนลูกค้า / วันที่แล้วเติมใหม่) */
+type Line = { key: number; item: Ref | null; description: string; quantity: string; unitPrice: string; auto: boolean }
 let nextKey = 1
-const newLine = (p: Partial<Line> = {}): Line => ({ key: nextKey++, item: null, description: '', quantity: '1', unitPrice: '', ...p })
+const newLine = (p: Partial<Line> = {}): Line => ({ key: nextKey++, item: null, description: '', quantity: '1', unitPrice: '', auto: true, ...p })
 
 /** YYYY-MM-DD + n วัน (UTC เพื่อไม่ให้เลื่อนตามเขตเวลา) — ใบเสนอราคาใหม่ยืนราคา 30 วันเป็นค่าเริ่มต้น */
 export function addDays(iso: string, n: number): string {
@@ -108,16 +110,31 @@ export function SalesDocForm({
     inclusive: doc?.price_includes_vat ?? false,
   })
   const [lines, setLines] = useState<Line[]>(() =>
-    doc ? doc.lines.map((l) => newLine({ item: l.item, description: l.description, quantity: l.quantity, unitPrice: l.unit_price })) : [newLine()],
+    doc ? doc.lines.map((l) => newLine({ item: l.item, description: l.description, quantity: l.quantity, unitPrice: l.unit_price, auto: false })) : [newLine()],
   )
+  // ส่วนลดท้ายบิล (เฉพาะขาย)
+  const [discount, setDiscount] = useState<DiscountInput>(() => {
+    const d = so?.discount
+    return d && d.kind !== 'none' ? { kind: d.kind, value: d.value } : { kind: 'none', value: '' }
+  })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const rate = doc ? doc.vat_rate : purchase ? (partyVat && vat ? vat.rate : '0') : vat?.registered ? vat.rate : '0'
   const vatKnown = !!doc || (vat !== null && (!purchase || partyVat !== null))
-  const amounts = lines.map((l) => lineAmounts(l.quantity, l.unitPrice, vatKnown ? rate : '0', head.inclusive))
-  const total = sumAmounts(amounts)
+  const priced = priceLines(lines, purchase ? { kind: 'none', value: '' } : discount, vatKnown ? rate : '0', head.inclusive)
+  const total = priced.total
+  // ราคาตามทะเบียนราคา (ขาย): สินค้า / ลูกค้า / วันที่ / ราคารวม VAT เปลี่ยน -> เติมบรรทัดที่ยังไม่ได้แก้ราคาเอง
+  usePriceLookup({
+    pricesApi: apiPath.replace(/\/[^/]+$/, '/prices'),
+    customerId: customer?.id ?? null,
+    date: head.date,
+    inclusive: head.inclusive,
+    lines,
+    enabled: !purchase,
+    apply: (prices) => setLines((ls) => ls.map((l) => (prices.has(l.key) ? { ...l, unitPrice: prices.get(l.key)!, auto: true } : l))),
+  })
   const canInclude = doc ? true : purchase ? partyVat !== false : vat?.registered !== false
 
   const up = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
@@ -130,6 +147,8 @@ export function SalesDocForm({
     if (!head.date) errs.date = requiredMessage(t.fields.date)
     if (kind === 'quotation' && !head.second) errs.second = requiredMessage(t.fields.validUntil)
     if (lines.length === 0) errs.lines = tl.noLines
+    const de = purchase ? null : discountError(discount, priced.exceeds)
+    if (de) errs.discount = de
     for (const l of lines) {
       if (!l.item) errs[`item-${l.key}`] = tl.itemRequired
       const q = normalizeAmount(l.quantity)
@@ -147,6 +166,7 @@ export function SalesDocForm({
       description: head.description.trim(),
       price_includes_vat: head.inclusive,
       lines: lines.map((l) => ({ item_id: l.item!.id, description: l.description.trim(), quantity: normalizeAmount(l.quantity), unit_price: normalizeAmount(l.unitPrice) })),
+      ...(purchase ? {} : discountBody(discount)),
     }
     if (kind === 'quotation') body.valid_until = head.second
     else body.delivery_date = head.second || null
@@ -281,10 +301,10 @@ export function SalesDocForm({
                         value={l.unitPrice}
                         error={errors[`price-${l.key}`]}
                         className="[&_input]:text-right [&_input]:tabular-nums"
-                        onChange={(e) => up(l.key, { unitPrice: e.target.value })}
+                        onChange={(e) => up(l.key, { unitPrice: e.target.value, auto: false })}
                       />
                     </td>
-                    <td className="px-2 pt-4 text-right tabular-nums">{formatAmount(head.inclusive ? amounts[i]!.gross : amounts[i]!.net)}</td>
+                    <td className="px-2 pt-4 text-right tabular-nums">{formatAmount(priced.bases[i])}</td>
                     <td className="px-2 py-2">
                       <button
                         type="button"
@@ -307,7 +327,10 @@ export function SalesDocForm({
             <Plus aria-hidden />
             {tl.add}
           </Button>
-          <dl aria-live="polite" className="w-full max-w-xs rounded-(--radius-panel) border border-line bg-surface p-4 text-sm shadow-card">
+          <div className="flex w-full max-w-xs flex-col gap-3">
+          {!purchase && <DiscountFields value={discount} onChange={setDiscount} error={errors.discount} />}
+          <dl aria-live="polite" className="w-full rounded-(--radius-panel) border border-line bg-surface p-4 text-sm shadow-card">
+            <DiscountRows subtotal={priced.subtotal} discount={priced.discount} d={discount} />
             <div className="flex justify-between gap-4">
               <dt className="text-ink-muted">{t.totals.net}</dt>
               <dd className="tabular-nums">{formatAmount(total.net)}</dd>
@@ -322,6 +345,7 @@ export function SalesDocForm({
             </div>
             {!vatKnown && <p className="mt-2 text-[12px] text-ink-muted">{t.totals.vatLater}</p>}
           </dl>
+          </div>
         </div>
         {errors.lines && (
           <p role="alert" className="text-[13px] text-danger">

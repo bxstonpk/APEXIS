@@ -70,7 +70,23 @@ func settingsDTO(s entities.Settings) dto.Settings {
 
 type CustomerUseCases struct {
 	base
-	repo repositories.CustomerRepository
+	repo   repositories.CustomerRepository
+	groups repositories.PriceGroupRepository
+}
+
+// checkGroup: กลุ่มราคาที่ตั้งต้องมีอยู่ — กลุ่มใหม่ (ไม่ใช่กลุ่มเดิมของลูกค้า) ต้องใช้งานอยู่
+func (uc *CustomerUseCases) checkGroup(ctx context.Context, companyID vo.CompanyID, id, current *vo.PriceGroupID) error {
+	if id == nil {
+		return nil
+	}
+	g, err := uc.groups.FindForUpdate(ctx, companyID, *id)
+	if err != nil {
+		return err
+	}
+	if current != nil && *current == *id {
+		return nil
+	}
+	return g.EnsureActive()
 }
 
 func (uc *CustomerUseCases) Get(ctx context.Context, in dto.ByID[vo.CustomerID]) (dto.Customer, error) {
@@ -93,6 +109,9 @@ func (uc *CustomerUseCases) Create(ctx context.Context, in dto.Create[entities.C
 		if err := uc.ensureTaxIDFree(ctx, in.CompanyID, c, nil); err != nil {
 			return err
 		}
+		if err := uc.checkGroup(ctx, in.CompanyID, c.Data().PriceGroupID, nil); err != nil {
+			return err
+		}
 		id = c.ID()
 		return uc.repo.Create(ctx, c)
 	})
@@ -108,7 +127,11 @@ func (uc *CustomerUseCases) Update(ctx context.Context, in dto.Update[vo.Custome
 		if err != nil {
 			return err
 		}
+		current := c.Data().PriceGroupID
 		if err := c.Update(in.Data, s.AmountDecimals); err != nil {
+			return err
+		}
+		if err := uc.checkGroup(ctx, in.CompanyID, c.Data().PriceGroupID, current); err != nil {
 			return err
 		}
 		if err := uc.ensureTaxIDFree(ctx, in.CompanyID, c, &in.ID); err != nil {

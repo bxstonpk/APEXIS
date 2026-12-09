@@ -71,7 +71,7 @@ func customerUniqueErr(err error) error {
 
 func (r *CustomerRepository) Create(ctx context.Context, c *entities.Customer) error {
 	m := gp.CustomerToModel(c)
-	if err := database.Conn(ctx, r.db).Create(&m).Error; err != nil {
+	if err := database.Conn(ctx, r.db).Omit(clause.Associations).Create(&m).Error; err != nil {
 		return customerUniqueErr(err)
 	}
 	return r.saveBranches(ctx, c)
@@ -116,7 +116,7 @@ func (r *CustomerRepository) TaxIDOwner(ctx context.Context, companyID vo.Compan
 func (r *CustomerRepository) Update(ctx context.Context, c *entities.Customer) error {
 	m := gp.CustomerToModel(c)
 	res := database.Conn(ctx, r.db).Model(&m).Where("company_id = ?", m.CompanyID).
-		Select("code", "name", "tax_id", "branch_no", "address", "addr_building", "addr_room_no", "addr_floor_no", "addr_village", "addr_house_no", "addr_moo", "addr_soi", "addr_yaek", "addr_street", "addr_sub_district", "addr_district", "addr_province", "addr_postal_code", "payment_term_days", "tax_type", "credit_limit", "status", "updated_at").
+		Select("code", "name", "tax_id", "branch_no", "address", "addr_building", "addr_room_no", "addr_floor_no", "addr_village", "addr_house_no", "addr_moo", "addr_soi", "addr_yaek", "addr_street", "addr_sub_district", "addr_district", "addr_province", "addr_postal_code", "payment_term_days", "tax_type", "credit_limit", "price_group_id", "status", "updated_at").
 		Updates(&m)
 	if res.Error != nil {
 		return customerUniqueErr(res.Error)
@@ -176,21 +176,36 @@ type customerRow struct {
 	PaymentTermDays int
 	TaxType         string
 	CreditLimit     *decimal.Decimal
+	PriceGroupID    *uuid.UUID
+	PriceGroupCode  *string
+	PriceGroupName  *string
 	Status          string
 	Total           int64
 }
 
 func (r customerRow) dto() dto.Customer {
-	return dto.Customer{
+	out := dto.Customer{
 		ID: r.ID.String(), Code: r.Code, Name: r.Name, TaxID: r.TaxID, BranchNo: r.BranchNo, Address: r.Address, AddressDetail: thaiaddress.Address(r.AddressDetail),
 		PaymentTermDays: r.PaymentTermDays, TaxType: r.TaxType, CreditLimit: r.CreditLimit, Status: r.Status,
 	}
+	if r.PriceGroupID != nil {
+		out.PriceGroup = &dto.Ref{ID: r.PriceGroupID.String(), Code: deref(r.PriceGroupCode), Name: deref(r.PriceGroupName)}
+	}
+	return out
 }
 
-const customerColumns = "c.id, c.code, c.name, c.tax_id, c.branch_no, c.address, c.addr_building, c.addr_room_no, c.addr_floor_no, c.addr_village, c.addr_house_no, c.addr_moo, c.addr_soi, c.addr_yaek, c.addr_street, c.addr_sub_district, c.addr_district, c.addr_province, c.addr_postal_code, c.payment_term_days, c.tax_type, c.credit_limit, c.status"
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+const customerColumns = "c.id, c.code, c.name, c.tax_id, c.branch_no, c.address, c.addr_building, c.addr_room_no, c.addr_floor_no, c.addr_village, c.addr_house_no, c.addr_moo, c.addr_soi, c.addr_yaek, c.addr_street, c.addr_sub_district, c.addr_district, c.addr_province, c.addr_postal_code, c.payment_term_days, c.tax_type, c.credit_limit, c.price_group_id, pg.code AS price_group_code, pg.name AS price_group_name, c.status"
 
 func (r *CustomerRepository) base(ctx context.Context, companyID vo.CompanyID) *gorm.DB {
-	return database.Conn(ctx, r.db).Table("sales_customers AS c").Where("c.company_id = ? AND c.deleted_at IS NULL", uuidOf(companyID))
+	return database.Conn(ctx, r.db).Table("sales_customers AS c").Joins("LEFT JOIN sales_price_groups AS pg ON pg.id = c.price_group_id").
+		Where("c.company_id = ? AND c.deleted_at IS NULL", uuidOf(companyID))
 }
 
 func (r *CustomerRepository) Get(ctx context.Context, companyID vo.CompanyID, id vo.CustomerID) (dto.Customer, error) {
@@ -222,6 +237,9 @@ func (r *CustomerRepository) List(ctx context.Context, companyID vo.CompanyID, f
 		q := r.base(ctx, companyID)
 		if len(f.Statuses) > 0 {
 			q = q.Where("c.status IN ?", f.Statuses)
+		}
+		if f.PriceGroupID != nil {
+			q = q.Where("c.price_group_id = ?", uuidOf(*f.PriceGroupID))
 		}
 		return search(q, f.Search, "c.code", "c.name", "c.tax_id")
 	}

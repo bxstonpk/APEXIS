@@ -16,6 +16,7 @@ import (
 
 	"apexis/backend/internal/modules/sales/application/dto"
 	"apexis/backend/internal/modules/sales/domain/entities"
+	"apexis/backend/internal/modules/sales/domain/services"
 	vo "apexis/backend/internal/modules/sales/domain/value_objects"
 	"apexis/backend/internal/platform/listing"
 	"apexis/backend/internal/platform/numeric"
@@ -190,6 +191,7 @@ type Customer struct {
 	PaymentTermDays int               `json:"payment_term_days"`
 	TaxType         string            `json:"tax_type"`
 	CreditLimit     *Decimal          `json:"credit_limit"`
+	PriceGroupID    *string           `json:"price_group_id"` // null / ว่าง = ไม่มีกลุ่มราคา
 	Status          string            `json:"status"`
 	Branches        []Branch          `json:"branches"` // สาขาเพิ่มเติม (แทนที่ทั้งชุด; ไม่ส่ง = ไม่มี)
 }
@@ -206,8 +208,13 @@ func (r Customer) ToData(isCreate bool) (entities.CustomerData, error) {
 	if err != nil {
 		return entities.CustomerData{}, err
 	}
+	group, err := optionalID[vo.PriceGroupID]("price_group_id", r.PriceGroupID)
+	if err != nil {
+		return entities.CustomerData{}, err
+	}
 	return entities.CustomerData{
-		Code: r.Code, Name: r.Name, TaxID: r.TaxID, BranchNo: r.BranchNo, AddressDetail: r.AddressDetail.Address(), PaymentTermDays: r.PaymentTermDays,
+		PriceGroupID: group,
+		Code:         r.Code, Name: r.Name, TaxID: r.TaxID, BranchNo: r.BranchNo, AddressDetail: r.AddressDetail.Address(), PaymentTermDays: r.PaymentTermDays,
 		TaxType: vo.TaxType(r.TaxType), CreditLimit: limit, Status: st, Branches: branches(r.Branches),
 	}, nil
 }
@@ -260,8 +267,27 @@ func lines(in []Line) ([]entities.LineData, error) {
 	return out, nil
 }
 
+// Discount: ส่วนลดท้ายบิล — discount_kind none | percent | amount (ว่าง = none), discount_value = ร้อยละ / ยอดเงิน
+type Discount struct {
+	DiscountKind  string   `json:"discount_kind"`
+	DiscountValue *Decimal `json:"discount_value"`
+}
+
+func (r Discount) toDiscount() (services.Discount, error) {
+	kind, err := services.ParseDiscountKind(r.DiscountKind)
+	if err != nil {
+		return services.Discount{}, err
+	}
+	v, err := r.DiscountValue.orZero("discount_value")
+	if err != nil {
+		return services.Discount{}, err
+	}
+	return services.Discount{Kind: kind, Value: v}, nil
+}
+
 // Quotation: POST / PUT /quotations
 type Quotation struct {
+	Discount
 	CustomerID       string `json:"customer_id"`
 	CustomerBranchNo string `json:"customer_branch_no"` // ว่าง = สาขาหลัก
 	Date             string `json:"date"`
@@ -292,14 +318,19 @@ func (r Quotation) ToData() (entities.QuotationData, error) {
 	if err != nil {
 		return entities.QuotationData{}, err
 	}
+	disc, err := r.toDiscount()
+	if err != nil {
+		return entities.QuotationData{}, err
+	}
 	return entities.QuotationData{
 		CustomerID: customer, CustomerBranchNo: r.CustomerBranchNo, Date: d, ValidUntil: valid, Reference: r.Reference, Description: r.Description,
-		PriceIncludesVat: r.PriceIncludesVat, Lines: ls,
+		PriceIncludesVat: r.PriceIncludesVat, Discount: disc, Lines: ls,
 	}, nil
 }
 
 // Order: POST / PUT /sales-orders — POST ส่ง quotation_id ได้ (ไม่ต้องส่งลูกค้า / บรรทัด: คัดลอกจากใบเสนอราคา)
 type Order struct {
+	Discount
 	QuotationID      *string `json:"quotation_id"`
 	CustomerID       string  `json:"customer_id"`
 	CustomerBranchNo string  `json:"customer_branch_no"` // ว่าง = สาขาหลัก (มาจากใบเสนอราคา = ตามใบเสนอราคา)
@@ -335,6 +366,9 @@ func (r Order) ToData(allowQuotation bool) (entities.OrderData, error) {
 			return entities.OrderData{}, invalid("customer_id and lines come from the quotation (do not send them with quotation_id)")
 		}
 		return out, nil
+	}
+	if out.Discount, err = r.toDiscount(); err != nil {
+		return entities.OrderData{}, err
 	}
 	if err := required(map[string]string{"customer_id": r.CustomerID}); err != nil {
 		return entities.OrderData{}, err
@@ -409,6 +443,7 @@ func depositUses(in []DepositUse) ([]dto.DepositInput, error) {
 //	ออกตรง: customer_id (+ customer_branch_no) + price_includes_vat (+ vat_rate) + lines[{item_id, description, quantity, unit_price}]
 //	warehouse_id บังคับเมื่อมีสินค้า stock (ขายสินค้า); deposits = มัดจำที่หัก (ฐานก่อน VAT)
 type Sale struct {
+	Discount
 	OrderID          string       `json:"order_id"`
 	CustomerID       string       `json:"customer_id"`
 	CustomerBranchNo string       `json:"customer_branch_no"`
@@ -429,6 +464,9 @@ func (r Sale) ToInput(kind vo.InvoiceKind) (dto.SaleInput, error) {
 	out := dto.SaleInput{Kind: kind, CustomerBranchNo: r.CustomerBranchNo, PriceIncludesVat: r.PriceIncludesVat, Reference: r.Reference, Description: r.Description}
 	var err error
 	if out.Date, err = date("date", r.Date); err != nil {
+		return out, err
+	}
+	if out.Discount, err = r.toDiscount(); err != nil {
 		return out, err
 	}
 	if out.WarehouseID, err = optionalID[vo.WarehouseID]("warehouse_id", r.WarehouseID); err != nil {
@@ -715,8 +753,9 @@ func strs[T ~string](in []T, err error) ([]string, error) {
 func ParseCustomerFilter(v url.Values) (dto.CustomerFilter, error) {
 	q := &query{v: v}
 	f := dto.CustomerFilter{
-		Search:   parse(q, func() (string, error) { return listing.ParseSearch(v) }),
-		Statuses: parse(q, func() ([]vo.Status, error) { return listing.ParseList(v, "status", vo.ParseStatus) }),
+		Search:       parse(q, func() (string, error) { return listing.ParseSearch(v) }),
+		Statuses:     parse(q, func() ([]vo.Status, error) { return listing.ParseList(v, "status", vo.ParseStatus) }),
+		PriceGroupID: optionalIDParam[vo.PriceGroupID](q, "price_group_id"),
 		Sort: parse(q, func() ([]listing.Sort, error) {
 			return listing.ParseSort(v, dto.CustomerSortKeys, dto.DefaultCustomerSort)
 		}),
