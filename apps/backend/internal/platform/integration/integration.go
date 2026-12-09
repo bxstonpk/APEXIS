@@ -59,6 +59,20 @@ type PostedEntry struct {
 	EntryNo string
 }
 
+// LedgerDebitLine: บรรทัดเดบิตของรายการบัญชีที่ผ่านแล้ว (ไม่ใช่รายการกลับ และยังไม่ถูกกลับ)
+// ทรัพย์สินถาวรขึ้นทะเบียนจากบรรทัดเดบิตบัญชีราคาทุน (ซื้อ / รับสินค้า / จ่ายเงิน / เงินสดย่อย / บันทึกเอง)
+type LedgerDebitLine struct {
+	EntryID      uuid.UUID
+	LineNo       int
+	EntryNo      string
+	Date         time.Time
+	Reference    string
+	Description  string // คำอธิบายบรรทัด (ว่าง = คำอธิบายรายการ)
+	AccountID    uuid.UUID
+	Amount       decimal.Decimal
+	DepartmentID *uuid.UUID
+}
+
 // ---------- เงินสดย่อย (pettycash) ----------
 
 // PettyCashVoucher: ใบสำคัญจ่ายที่ module อื่นออกจากกองทุน (อนุมัติทันที) เช่นเงินเบิกล่วงหน้าของผู้รับเหมา (hr)

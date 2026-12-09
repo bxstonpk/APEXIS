@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"apexis/backend/internal/modules/assets"
 	"apexis/backend/internal/modules/finance"
 	"apexis/backend/internal/modules/hr"
 	"apexis/backend/internal/modules/identity"
@@ -74,6 +75,9 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	if err := hr.Migrate(db); err != nil {
+		return err
+	}
+	if err := assets.Migrate(db); err != nil {
 		return err
 	}
 	// ผู้ขายรหัสซ้ำ (เลขผู้เสียภาษีเดียวกัน) ถูกรวม — ใบจ่ายเงินของ finance ต้องชี้รหัสที่เก็บไว้
@@ -144,6 +148,9 @@ func run(logger *slog.Logger) error {
 	// การผลิต (เฉพาะบริษัทประเภทผลิต): สูตร / ใบสั่งผลิต — สต็อกผ่าน inventory, ลงบัญชีผ่าน ledger (ระบบต่อเนื่อง)
 	manufacturingModule := manufacturing.New(db, identityModule, organizationModule, ledgerModule, inventoryModule)
 	manufacturingModule.RegisterRoutes(mux)
+	// ทรัพย์สินถาวร: ขึ้นทะเบียนจากบรรทัดบัญชีราคาทุนที่ผ่านแล้ว / ยกมา, ค่าเสื่อมประจำเดือน, โอนย้าย, ขาย / ตัดจำหน่าย
+	assetsModule := assets.New(db, identityModule, organizationModule, ledgerModule)
+	assetsModule.RegisterRoutes(mux)
 	// ตั้งค่าบริษัทใหม่ใน transaction เดียวกับการสร้างบริษัท: ผังบัญชีมาตรฐานตามประเภทธุรกิจก่อน แล้วค่าตั้งของแต่ละ module
 	organizationModule.OnCompanyCreated(ledgerModule.ProvisionCompany)
 	organizationModule.OnCompanyCreated(salesModule.ProvisionCompany)
@@ -153,11 +160,18 @@ func run(logger *slog.Logger) error {
 	organizationModule.OnCompanyCreated(manufacturingModule.ProvisionCompany)
 	organizationModule.OnCompanyCreated(pettyCashModule.ProvisionCompany)
 	organizationModule.OnCompanyCreated(hrModule.ProvisionCompany)
+	organizationModule.OnCompanyCreated(assetsModule.ProvisionCompany)
 	// บริษัทที่สร้างก่อนมี module hr: เติมค่าตั้งการลงบัญชีค่าแรง + ประเภทเงินบวก / หักมาตรฐาน (ครั้งเดียว — ทำซ้ำได้)
 	if n, err := hrModule.ProvisionExisting(context.Background()); err != nil {
 		return err
 	} else if n > 0 {
 		logger.Info("hr settings provisioned for existing companies", "companies", n)
+	}
+	// บริษัทที่สร้างก่อนมี module ทรัพย์สิน: ค่าตั้ง + หมวดทรัพย์สินเริ่มต้น (ครั้งเดียว — ทำซ้ำได้)
+	if n, err := assetsModule.ProvisionExisting(context.Background()); err != nil {
+		return err
+	} else if n > 0 {
+		logger.Info("fixed asset settings provisioned for existing companies", "companies", n)
 	}
 	// สร้างปีบัญชีใหม่ -> ผ่านรายการกลับอัตโนมัติของรายการปรับปรุงที่รอปีนั้น (transaction เดียวกัน)
 	organizationModule.OnFiscalYearCreated(ledgerModule.FiscalYearCreated)
@@ -174,12 +188,14 @@ func run(logger *slog.Logger) error {
 	manufacturingModule.RegisterReports(reportBooks)
 	pettyCashModule.RegisterReports(reportBooks)
 	hrModule.RegisterReports(reportBooks)
+	assetsModule.RegisterReports(reportBooks)
 	mux.Handle("GET /api/v1/companies/{companyID}/reports", identityModule.Authenticate(reportBooks))
 
 	// รายการสิทธิ์ทั้งหมด (หน้ากำหนดบทบาทของ frontend) — แต่ละ module ลงทะเบียนของตัวเอง
 	permissionCatalog := permissions.NewCatalog()
 	for _, m := range []interface{ Permissions() []string }{
-		salesModule, purchasingModule, inventoryModule, manufacturingModule, ledgerModule, financeModule, pettyCashModule, hrModule, organizationModule, identityModule,
+		salesModule, purchasingModule, inventoryModule, manufacturingModule, ledgerModule, financeModule, pettyCashModule, hrModule, assetsModule,
+		organizationModule, identityModule,
 	} {
 		permissionCatalog.Register(m.Permissions()...)
 	}
