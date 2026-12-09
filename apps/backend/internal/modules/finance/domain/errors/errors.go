@@ -5,28 +5,29 @@ import "errors"
 
 // 400
 var (
-	ErrInvalidID         = errors.New("invalid id")
-	ErrInvalidCode       = errors.New("invalid code")
-	ErrInvalidName       = errors.New("invalid name")
-	ErrInvalidText       = errors.New("text is too long")
-	ErrInvalidStatus     = errors.New("invalid status")
-	ErrInvalidType       = errors.New("type must be cash or bank")
-	ErrInvalidAccountNo  = errors.New("bank account number may contain only digits and - (up to 30)")
-	ErrBankDetails       = errors.New("bank accounts require bank_name and account_no")
-	ErrInvalidDate       = errors.New("invalid date")
-	ErrInvalidKind       = errors.New("invalid document kind")
-	ErrInvalidTaxType    = errors.New("tax_type must be individual or juristic")
-	ErrInvalidWhtRate    = errors.New("withholding tax rate must be more than 0 and at most 100 with at most 2 decimal places")
-	ErrInvalidIncomeType = errors.New("income_type must be one of 40_1, 40_2, 40_3, 40_4a, 40_4b, 3_tres, other")
-	ErrInvalidReceipt    = errors.New("invalid receipt")  // detailed
-	ErrInvalidPayment    = errors.New("invalid payment")  // detailed
-	ErrInvalidTransfer   = errors.New("invalid transfer") // detailed
-	ErrInvalidTaxForm    = errors.New("form must be pnd3, pnd53 or pp30")
-	ErrInvalidMonth      = errors.New("month must be YYYY-MM")
-	ErrInvalidTaxFiling  = errors.New("invalid tax filing")     // detailed
-	ErrInvalidStatement  = errors.New("invalid statement line") // detailed
-	ErrInvalidMatch      = errors.New("invalid match")          // detailed
-	ErrInvalidPeriod     = errors.New("invalid period")
+	ErrInvalidID             = errors.New("invalid id")
+	ErrInvalidCode           = errors.New("invalid code")
+	ErrInvalidName           = errors.New("invalid name")
+	ErrInvalidText           = errors.New("text is too long")
+	ErrInvalidStatus         = errors.New("invalid status")
+	ErrInvalidType           = errors.New("type must be cash or bank")
+	ErrInvalidAccountNo      = errors.New("bank account number may contain only digits and - (up to 30)")
+	ErrBankDetails           = errors.New("bank accounts require bank_name and account_no")
+	ErrInvalidDate           = errors.New("invalid date")
+	ErrInvalidKind           = errors.New("invalid document kind")
+	ErrInvalidTaxType        = errors.New("tax_type must be individual or juristic")
+	ErrInvalidWhtRate        = errors.New("withholding tax rate must be more than 0 and at most 100 with at most 2 decimal places")
+	ErrInvalidIncomeType     = errors.New("income_type must be one of 40_1, 40_2, 40_3, 40_4a, 40_4b, 3_tres, other")
+	ErrInvalidReceipt        = errors.New("invalid receipt")  // detailed
+	ErrInvalidPayment        = errors.New("invalid payment")  // detailed
+	ErrInvalidTransfer       = errors.New("invalid transfer") // detailed
+	ErrInvalidTaxForm        = errors.New("form must be pnd3, pnd53 or pp30")
+	ErrInvalidMonth          = errors.New("month must be YYYY-MM")
+	ErrInvalidTaxFiling      = errors.New("invalid tax filing")                          // detailed
+	ErrInvalidStatement      = errors.New("invalid statement line")                      // detailed
+	ErrInvalidMatch          = errors.New("invalid match")                               // detailed
+	ErrInvalidStatementEntry = errors.New("invalid ledger entry for the statement line") // detailed
+	ErrInvalidPeriod         = errors.New("invalid period")
 )
 
 // 404
@@ -64,14 +65,15 @@ var (
 	ErrPeriodClosed       = errors.New("fiscal period is closed")
 	ErrPayeeTaxIDRequired = errors.New("withholding tax requires the payee tax id and tax type")
 
-	ErrNotBankAccount      = errors.New("bank reconciliation needs a bank account")
-	ErrMatchUnbalanced     = errors.New("statement and ledger amounts of the match are not equal")
-	ErrMonthReconciled     = errors.New("the month is already reconciled (reopen it first)")
-	ErrMonthNotNext        = errors.New("reconcile the month after the latest reconciled month") // detailed
-	ErrStatementBalance    = errors.New("statement balance does not equal the statement lines")  // detailed
-	ErrReconcileNotLatest  = errors.New("only the latest reconciliation can be reopened")
-	ErrReconcileUnbalanced = errors.New("reconciliation does not balance — refresh and try again")
-	ErrImportHasMatches    = errors.New("lines of the import are matched or reconciled")
+	ErrNotBankAccount           = errors.New("bank reconciliation needs a bank account")
+	ErrMatchUnbalanced          = errors.New("statement and ledger amounts of the match are not equal")
+	ErrMonthReconciled          = errors.New("the month is already reconciled (reopen it first)")
+	ErrMonthNotNext             = errors.New("reconcile the month after the latest reconciled month") // detailed
+	ErrStatementBalance         = errors.New("statement balance does not equal the statement lines")  // detailed
+	ErrReconcileNotLatest       = errors.New("only the latest reconciliation can be reopened")
+	ErrReconcileUnbalanced      = errors.New("reconciliation does not balance — refresh and try again")
+	ErrImportHasMatches         = errors.New("lines of the import are matched or reconciled")
+	ErrStatementEntryUnbalanced = errors.New("ledger entry does not balance with the statement line") // detailed
 )
 
 var ErrForbidden = errors.New("permission denied")

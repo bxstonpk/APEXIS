@@ -69,6 +69,7 @@ func CustomerToModel(c *entities.Customer) models.CustomerModel {
 	return models.CustomerModel{
 		ID: uuid.UUID(c.ID()), CompanyID: uuid.UUID(c.CompanyID()), Code: d.Code, Name: d.Name, TaxID: d.TaxID, BranchNo: d.BranchNo,
 		Address: d.Address, AddressDetail: addressToModel(d.AddressDetail), PaymentTermDays: d.PaymentTermDays, TaxType: string(d.TaxType), CreditLimit: d.CreditLimit, Status: string(d.Status),
+		PriceGroupID: OptUUID(d.PriceGroupID),
 	}
 }
 
@@ -95,7 +96,7 @@ func CustomerBranchesToDomain(ms []models.CustomerBranchModel) []entities.Custom
 func CustomerToEntity(m models.CustomerModel, branches ...models.CustomerBranchModel) *entities.Customer {
 	return entities.RehydrateCustomer(vo.CustomerID(m.ID), vo.CompanyID(m.CompanyID), entities.CustomerData{
 		Code: m.Code, Name: m.Name, TaxID: m.TaxID, BranchNo: m.BranchNo, Address: m.Address, AddressDetail: addressToDomain(m.AddressDetail), PaymentTermDays: m.PaymentTermDays,
-		TaxType: vo.TaxType(m.TaxType), CreditLimit: m.CreditLimit, Status: vo.Status(m.Status),
+		TaxType: vo.TaxType(m.TaxType), CreditLimit: m.CreditLimit, Status: vo.Status(m.Status), PriceGroupID: OptID[vo.PriceGroupID](m.PriceGroupID),
 		Branches: CustomerBranchesToDomain(branches),
 	})
 }
@@ -107,7 +108,19 @@ func salesDoc(customerID vo.CustomerID, branchNo, reference, description string,
 		CustomerID: uuid.UUID(customerID), CustomerBranchNo: branchNo, Reference: reference, Description: description,
 		VatRegistered: terms.Vat.Registered, VatRate: terms.Vat.Rate, PriceIncludesVat: terms.Vat.Inclusive, PaymentTermDays: terms.PaymentTermDays,
 		TotalNet: p.Totals.Net, TotalVat: p.Totals.Vat, TotalGross: p.Totals.Gross, CreatedBy: uuid.UUID(by),
+		DiscountColumns: discountColumns(p.Discount, p.DiscountTotal),
 	}
+}
+
+func discountColumns(d services.Discount, amount decimal.Decimal) models.DiscountColumns {
+	if d.Kind == "" {
+		d = services.NoDiscount()
+	}
+	return models.DiscountColumns{DiscountKind: string(d.Kind), DiscountValue: d.Value, DiscountAmount: amount}
+}
+
+func discountOf(m models.DiscountColumns) services.Discount {
+	return services.Discount{Kind: services.DiscountKind(m.DiscountKind), Value: m.DiscountValue}
 }
 
 func lineModels(p entities.Priced) []models.LineModel {
@@ -116,7 +129,10 @@ func lineModels(p entities.Priced) []models.LineModel {
 		a := p.Amounts[i]
 		out[i] = models.LineModel{
 			LineNo: i + 1, ItemID: uuid.UUID(l.ItemID), Description: l.Description, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
-			Net: a.Net, Vat: a.Vat, Gross: a.Gross,
+			Discount: decimal.Zero, Net: a.Net, Vat: a.Vat, Gross: a.Gross,
+		}
+		if i < len(p.LineDiscounts) {
+			out[i].Discount = p.LineDiscounts[i]
 		}
 	}
 	return out
@@ -131,12 +147,18 @@ func termsOf(m models.SalesDocModel) entities.Terms {
 
 func pricedOf(m models.SalesDocModel, lines []models.LineModel) entities.Priced {
 	p := entities.Priced{
-		Lines: make([]entities.LineData, len(lines)), Amounts: make([]services.Amounts, len(lines)),
-		Totals: services.Amounts{Net: m.TotalNet, Vat: m.TotalVat, Gross: m.TotalGross},
+		Lines: make([]entities.LineData, len(lines)), Amounts: make([]services.Amounts, len(lines)), LineDiscounts: make([]vo.Money, len(lines)),
+		Totals:   services.Amounts{Net: m.TotalNet, Vat: m.TotalVat, Gross: m.TotalGross},
+		Discount: discountOf(m.DiscountColumns), DiscountTotal: m.DiscountAmount, Subtotal: decimal.Zero,
 	}
 	for i, l := range lines {
 		p.Lines[i] = entities.LineData{ItemID: vo.ItemID(l.ItemID), Description: l.Description, Quantity: l.Quantity, UnitPrice: l.UnitPrice}
 		p.Amounts[i] = services.Amounts{Net: l.Net, Vat: l.Vat, Gross: l.Gross}
+		p.LineDiscounts[i] = l.Discount
+		p.Subtotal = p.Subtotal.Add(l.Net.Add(l.Discount))
+		if m.PriceIncludesVat {
+			p.Subtotal = p.Subtotal.Add(l.Vat)
+		}
 	}
 	return p
 }
@@ -169,7 +191,7 @@ func QuotationToEntity(m models.QuotationModel) *entities.Quotation {
 		Status: vo.QuotationStatus(m.Status), OrderID: OptID[vo.OrderID](m.OrderID), CreatedBy: vo.UserID(m.SalesDocModel.CreatedBy),
 		Data: entities.QuotationData{
 			CustomerID: vo.CustomerID(m.SalesDocModel.CustomerID), CustomerBranchNo: m.CustomerBranchNo, Date: DateUTC(m.DocDate), ValidUntil: DateUTC(m.ValidUntil),
-			Reference: m.SalesDocModel.Reference, Description: m.SalesDocModel.Description, PriceIncludesVat: m.SalesDocModel.PriceIncludesVat, Lines: p.Lines,
+			Reference: m.SalesDocModel.Reference, Description: m.SalesDocModel.Description, PriceIncludesVat: m.SalesDocModel.PriceIncludesVat, Discount: p.Discount, Lines: p.Lines,
 		},
 	}
 	if m.QuotationNo != nil && m.FiscalYear != nil {
@@ -218,7 +240,7 @@ func OrderToEntity(m models.OrderModel) *entities.Order {
 		Data: entities.OrderData{
 			CustomerID: vo.CustomerID(m.SalesDocModel.CustomerID), CustomerBranchNo: m.CustomerBranchNo, QuotationID: OptID[vo.QuotationID](m.QuotationID), Date: DateUTC(m.DocDate),
 			DeliveryDate: optDate(m.DeliveryDate), Reference: m.SalesDocModel.Reference, Description: m.SalesDocModel.Description,
-			PriceIncludesVat: m.SalesDocModel.PriceIncludesVat, Lines: p.Lines,
+			PriceIncludesVat: m.SalesDocModel.PriceIncludesVat, Discount: p.Discount, Lines: p.Lines,
 		},
 	}
 	if m.OrderNo != nil && m.FiscalYear != nil && m.ApprovedBy != nil && m.ApprovedAt != nil {
@@ -293,7 +315,8 @@ func InvoiceToModel(inv *entities.Invoice) (models.InvoiceModel, []models.Deposi
 		StockModel: stockModel(s.Stock), DueDate: s.DueDate, Reference: s.Reference,
 		BillToName: s.BillTo.Name, BillToTaxID: s.BillTo.TaxID, BillToBranchNo: s.BillTo.BranchNo, BillToAddress: s.BillTo.Address,
 		VatRate: s.Vat.Rate, PriceIncludesVat: s.Vat.Inclusive, TotalNet: s.Totals.Net, TotalVat: s.Totals.Vat, TotalGross: s.Totals.Gross,
-		ReceivedAmount: s.Received, DepositBase: depBase, DepositVat: depVat,
+		DiscountColumns: discountColumns(s.Discount, inv.DiscountTotal()),
+		ReceivedAmount:  s.Received, DepositBase: depBase, DepositVat: depVat,
 		VatDeferred: s.Deferral.Vat, VatRecognized: s.Deferral.VatRecognized, VatCredited: s.Deferral.VatCredited,
 		BaseDeferred: s.Deferral.Base, BaseRecognized: s.Deferral.BaseRecognized, BaseCredited: s.Deferral.BaseCredited,
 		DepositApplied: s.Applied, DepositAppliedVat: s.AppliedVat,
@@ -307,7 +330,7 @@ func InvoiceToModel(inv *entities.Invoice) (models.InvoiceModel, []models.Deposi
 	for i, l := range s.Lines {
 		m.Lines = append(m.Lines, models.InvoiceLineModel{
 			InvoiceID: m.ID, LineNo: i + 1, OrderLineNo: l.OrderLineNo, ItemID: uuid.UUID(l.ItemID), Description: l.Description, Service: l.Service,
-			Quantity: l.Quantity, UnitPrice: l.UnitPrice, Net: l.Amounts.Net, Vat: l.Amounts.Vat, Gross: l.Amounts.Gross,
+			Quantity: l.Quantity, UnitPrice: l.UnitPrice, Discount: l.Discount, Net: l.Amounts.Net, Vat: l.Amounts.Vat, Gross: l.Amounts.Gross,
 			RevenueAccountID: uuid.UUID(l.RevenueAccountID), Stock: l.Stock, Cost: l.Cost, InventoryAccountID: OptUUID(l.InventoryAccountID),
 		})
 	}
@@ -323,9 +346,10 @@ func InvoiceToEntity(m models.InvoiceModel, deposits []DepositUseRow) *entities.
 		ID: vo.InvoiceID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), Kind: vo.InvoiceKind(m.Kind), OrderID: OptID[vo.OrderID](m.OrderID),
 		CustomerID: vo.CustomerID(m.PostedModel.CustomerID),
 		Date:       DateUTC(m.DocDate), DueDate: DateUTC(m.DueDate), Reference: m.Reference, Description: m.PostedModel.Description,
-		BillTo: entities.BillTo{Name: m.BillToName, TaxID: m.BillToTaxID, BranchNo: m.BillToBranchNo, Address: m.BillToAddress},
-		Vat:    services.VatTerms{Registered: !m.VatRate.IsZero(), Rate: m.VatRate, Inclusive: m.PriceIncludesVat},
-		Stock:  stockOf(m.StockModel), Received: m.ReceivedAmount,
+		BillTo:   entities.BillTo{Name: m.BillToName, TaxID: m.BillToTaxID, BranchNo: m.BillToBranchNo, Address: m.BillToAddress},
+		Vat:      services.VatTerms{Registered: !m.VatRate.IsZero(), Rate: m.VatRate, Inclusive: m.PriceIncludesVat},
+		Discount: discountOf(m.DiscountColumns),
+		Stock:    stockOf(m.StockModel), Received: m.ReceivedAmount,
 		Totals: services.Amounts{Net: m.TotalNet, Vat: m.TotalVat, Gross: m.TotalGross},
 		Deferral: entities.VatDeferral{Vat: m.VatDeferred, VatRecognized: m.VatRecognized, VatCredited: m.VatCredited,
 			Base: m.BaseDeferred, BaseRecognized: m.BaseRecognized, BaseCredited: m.BaseCredited},
@@ -340,7 +364,7 @@ func InvoiceToEntity(m models.InvoiceModel, deposits []DepositUseRow) *entities.
 	for i, l := range m.Lines {
 		s.Lines[i] = entities.InvoiceLine{
 			OrderLineNo: l.OrderLineNo, ItemID: vo.ItemID(l.ItemID), Description: l.Description, Service: l.Service,
-			Quantity: l.Quantity, UnitPrice: l.UnitPrice,
+			Quantity: l.Quantity, UnitPrice: l.UnitPrice, Discount: l.Discount,
 			Amounts: services.Amounts{Net: l.Net, Vat: l.Vat, Gross: l.Gross}, RevenueAccountID: vo.AccountID(l.RevenueAccountID),
 			CostLine: entities.CostLine{Stock: l.Stock, Cost: l.Cost, InventoryAccountID: OptID[vo.AccountID](l.InventoryAccountID)},
 		}

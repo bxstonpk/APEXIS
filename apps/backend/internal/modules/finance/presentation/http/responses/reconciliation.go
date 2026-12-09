@@ -149,6 +149,7 @@ type MatchView struct {
 	ID        string         `json:"id"`
 	Date      string         `json:"date"`
 	Auto      bool           `json:"auto"`
+	Entry     bool           `json:"entry"`
 	Statement []StatementRow `json:"statement"`
 	Book      []BookRow      `json:"book"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -267,10 +268,21 @@ func FromWorkspace(w dto.Workspace) Workspace {
 		out.LastImportedBalance = &s
 	}
 	for i, m := range w.Matches {
-		out.Matches[i] = MatchView{ID: m.ID, Date: date(m.Date), Auto: m.Auto, Statement: statementRows(m.Statement), Book: bookRows(m.Book),
+		out.Matches[i] = MatchView{ID: m.ID, Date: date(m.Date), Auto: m.Auto, Entry: m.Entry, Statement: statementRows(m.Statement), Book: bookRows(m.Book),
 			CreatedAt: m.CreatedAt}
 	}
 	return out
 }
 
 func uid[T ~[16]byte](id T) string { return uuid.UUID(id).String() }
+
+// StatementEntry: ผลการสร้างรายการบัญชีจากบรรทัด statement
+type StatementEntry struct {
+	MatchID string `json:"match_id"`
+	EntryID string `json:"entry_id"`
+	EntryNo string `json:"entry_no"`
+}
+
+func FromStatementEntry(r dto.StatementEntryResult) StatementEntry {
+	return StatementEntry{MatchID: r.MatchID.String(), EntryID: uid(r.EntryID), EntryNo: r.EntryNo}
+}

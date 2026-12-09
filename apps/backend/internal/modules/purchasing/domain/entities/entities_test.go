@@ -124,7 +124,7 @@ func TestInvoiceJournalBalances(t *testing.T) {
 		t.Fatalf("due date = %v", inv.State().DueDate)
 	}
 	debit, credit := decimal.Zero, decimal.Zero
-	for _, l := range inv.Journal(grir, vat, ap) {
+	for _, l := range inv.Journal(grir, vat, ap, vo.AccountID{}) {
 		debit, credit = debit.Add(l.Debit), credit.Add(l.Credit)
 	}
 	eq(t, "debit", debit, "117.7")

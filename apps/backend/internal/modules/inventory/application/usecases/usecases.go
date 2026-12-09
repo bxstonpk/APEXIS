@@ -32,6 +32,8 @@ type Deps struct {
 	Stock      repositories.StockRepository
 	Settings   repositories.SettingsRepository
 	Closings   repositories.ClosingRepository
+	Counts     repositories.CountRepository
+	Purchasing ports.Purchasing // optional — ไม่ส่ง = ไม่มีจำนวนค้างรับในรายงานจุดสั่งซื้อ
 	Clock      func() time.Time // optional
 }
 
@@ -44,6 +46,7 @@ type UseCases struct {
 	Reports    *ReportUseCases
 	Settings   *SettingsUseCases
 	Closings   *ClosingUseCases
+	Counts     *CountUseCases
 	Facade     *FacadeUseCases
 }
 
@@ -68,10 +71,12 @@ func New(d Deps) *UseCases {
 		Warehouses: &WarehouseUseCases{base: b, repo: d.Warehouses},
 		Items:      &ItemUseCases{base: b, repo: d.Items, uoms: d.Uoms, categories: d.Categories},
 		Documents:  docs,
-		Reports:    &ReportUseCases{base: b, stock: d.Stock, items: d.Items, warehouses: d.Warehouses},
-		Settings:   &SettingsUseCases{base: b, settings: d.Settings},
-		Closings:   &ClosingUseCases{base: b, settings: d.Settings, closings: d.Closings, items: d.Items, stock: d.Stock},
-		Facade:     &FacadeUseCases{base: b, settings: d.Settings, items: d.Items, warehouses: d.Warehouses, docs: docs},
+		Reports:    &ReportUseCases{base: b, stock: d.Stock, items: d.Items, warehouses: d.Warehouses, purchasing: d.Purchasing},
+		Counts: &CountUseCases{base: b, counts: d.Counts, stock: d.Stock, items: d.Items, warehouses: d.Warehouses,
+			categories: d.Categories, docRepo: d.Documents, docs: docs},
+		Settings: &SettingsUseCases{base: b, settings: d.Settings},
+		Closings: &ClosingUseCases{base: b, settings: d.Settings, closings: d.Closings, items: d.Items, stock: d.Stock},
+		Facade:   &FacadeUseCases{base: b, settings: d.Settings, items: d.Items, warehouses: d.Warehouses, docs: docs},
 	}
 }
 

@@ -58,7 +58,7 @@ function order(lines: [string, string][]): Order {
   }
 }
 
-const apis = { submit: '/companies/c1/sales-invoices', customers: '/cu', items: '/it', warehouses: '/w', openDeposits: '/dep/open' }
+const apis = { submit: '/companies/c1/sales-invoices', customers: '/cu', items: '/it', warehouses: '/w', openDeposits: '/dep/open', prices: '/pr' }
 
 describe('SaleForm จากใบสั่งขาย', () => {
   it('ตั้งต้นด้วยคงเหลือ (สั่ง − ออกเอกสารแล้ว) แล้วส่ง order_id + บรรทัดที่มีจำนวน', async () => {

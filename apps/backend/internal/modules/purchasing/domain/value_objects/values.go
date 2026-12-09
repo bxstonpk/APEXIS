@@ -215,9 +215,10 @@ const (
 	DocWorkOrder         DocType = "purchasing.work_order"
 	DocServiceAcceptance DocType = "purchasing.service_acceptance"
 	DocServiceInvoice    DocType = "purchasing.service_invoice"
+	DocDeposit           DocType = "purchasing.deposit" // มัดจำจ่ายผู้ขาย
 )
 
-var DocTypes = []DocType{DocOrder, DocReceipt, DocInvoice, DocWorkOrder, DocServiceAcceptance, DocServiceInvoice, DocCreditNote}
+var DocTypes = []DocType{DocOrder, DocReceipt, DocInvoice, DocWorkOrder, DocServiceAcceptance, DocServiceInvoice, DocCreditNote, DocDeposit}
 
 // Prefix คือ prefix เริ่มต้นของเลขที่ (บริษัทเปลี่ยนได้)
 func (t DocType) Prefix() string {
@@ -236,6 +237,8 @@ func (t DocType) Prefix() string {
 		return "SA"
 	case DocServiceInvoice:
 		return "SI"
+	case DocDeposit:
+		return "PD"
 	default:
 		return "PV"
 	}
@@ -257,6 +260,8 @@ func (t DocType) Name() string {
 		return "ใบตรวจรับงาน"
 	case DocServiceInvoice:
 		return "ซื้อบริการ (ใบแจ้งหนี้ค่าบริการผู้ขาย)"
+	case DocDeposit:
+		return "มัดจำจ่ายผู้ขาย"
 	default:
 		return "ใบจ่ายชำระ"
 	}
@@ -271,6 +276,8 @@ type PurchaseKind string
 const (
 	KindGoods   PurchaseKind = "goods"
 	KindService PurchaseKind = "service"
+	// KindDeposit: มัดจำ / เงินจ่ายล่วงหน้าตามใบสั่งซื้อ / ใบสั่งจ้าง (ไม่มีบรรทัด) — หักในซื้อสินค้า / ซื้อบริการภายหลัง
+	KindDeposit PurchaseKind = "deposit"
 )
 
 // OrderDoc / ReceiptDoc / InvoiceDoc คือชนิดเลขที่ของเอกสารแต่ละสาย
@@ -289,8 +296,11 @@ func (k PurchaseKind) ReceiptDoc() DocType {
 }
 
 func (k PurchaseKind) InvoiceDoc() DocType {
-	if k == KindService {
+	switch k {
+	case KindService:
 		return DocServiceInvoice
+	case KindDeposit:
+		return DocDeposit
 	}
 	return DocInvoice
 }
@@ -339,8 +349,8 @@ func (t PurchaseDocType) ReadPermission() Permission {
 
 // KindOrDefault: ค่าว่าง (ข้อมูลเดิมก่อนแยกสาย) = สินค้า
 func KindOrDefault(raw string) PurchaseKind {
-	if raw == string(KindService) {
-		return KindService
+	if raw == string(KindService) || raw == string(KindDeposit) {
+		return PurchaseKind(raw)
 	}
 	return KindGoods
 }

@@ -25,7 +25,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const posts = (fetch: ReturnType<typeof vi.fn>) => (fetch.mock.calls as unknown as [string, RequestInit?][]).filter(([, i]) => i?.method === 'POST')
 const t = texts.sales
 const line = (field: string) => `${field} ${format(t.lines.line, { n: 1 })}`
-const apis = { submit: '/sv', customers: '/cu', items: '/it', warehouses: '/w', openDeposits: '/dep/open' }
+const apis = { submit: '/sv', customers: '/cu', items: '/it', warehouses: '/w', openDeposits: '/dep/open', prices: '/pr' }
 
 const order: Order = {
   id: 'o1',
@@ -61,7 +61,7 @@ describe('ใบแจ้งหนี้ค่าบริการ', () => {
     render(<SaleForm kind="service_invoice" apis={apis} vat={{ registered: true, rate: '7' }} docsPath="/d" listHref="/l" />)
     await userEvent.click(screen.getByRole('button', { name: line(t.lines.item) }))
     await userEvent.type(screen.getByRole('combobox', { name: texts.reference.search }), 'G')
-    await userEvent.click(await screen.findByRole('option'))
+    await userEvent.click(await screen.findByRole('option', { name: /G1/ }))
     await vi.waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).includes('/it/g1'))).toBe(true))
     await userEvent.type(screen.getByLabelText(line(t.lines.unitPrice)), '500')
     await userEvent.click(screen.getByRole('button', { name: t.actions.postSale }))

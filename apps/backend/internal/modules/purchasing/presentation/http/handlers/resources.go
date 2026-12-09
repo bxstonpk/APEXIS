@@ -367,6 +367,41 @@ func (h *Handler) CancelInvoice(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// CreateDeposit: POST /supplier-deposits — มัดจำจ่ายผู้ขาย (ตั้งเจ้าหนี้ + ลงบัญชีทันที; จ่ายเงินที่ finance)
+func (h *Handler) CreateDeposit(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusCreated, func(a dto.Actor) (any, error) {
+		req, err := decode[requests.Deposit](w, r)
+		if err != nil {
+			return nil, err
+		}
+		in, err := req.ToInput()
+		if err != nil {
+			return nil, err
+		}
+		inv, err := h.uc.Invoices.CreateDeposit(r.Context(), dto.Create[dto.DepositDocInput]{Actor: a, Data: in})
+		return one(responses.FromInvoice(inv), err)
+	})
+}
+
+// OpenDeposits: GET /supplier-deposits/open?supplier_id= — มัดจำที่จ่ายครบแล้วและยังหักได้
+func (h *Handler) OpenDeposits(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+		supplierID, err := vo.ParseID[vo.SupplierID](r.URL.Query().Get("supplier_id"))
+		if err != nil {
+			return nil, requests.Invalid("supplier_id must be a UUID")
+		}
+		rows, err := h.uc.Invoices.OpenDeposits(r.Context(), a, supplierID)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]responses.OpenDeposit, len(rows))
+		for i, d := range rows {
+			out[i] = responses.FromOpenDeposit(d)
+		}
+		return one(out, nil)
+	})
+}
+
 // RecordTaxInvoice: POST /supplier-service-invoices/{invoiceID}/tax-invoices — บันทึกใบกำกับภาษีที่ได้รับจากผู้ขาย
 func (h *Handler) RecordTaxInvoice(w http.ResponseWriter, r *http.Request) {
 	h.serve(w, r, http.StatusCreated, func(a dto.Actor) (any, error) {
@@ -382,6 +417,7 @@ func (h *Handler) RecordTaxInvoice(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		in.Kind = kindFrom(r)
 		inv, err := h.uc.Invoices.RecordTaxInvoice(r.Context(), dto.Create[dto.TaxInvoiceInput]{Actor: a, Data: in})
 		return one(responses.FromInvoice(inv), err)
 	})
@@ -401,7 +437,7 @@ func (h *Handler) CancelTaxInvoice(w http.ResponseWriter, r *http.Request) {
 		if err := cancelled(w, r); err != nil {
 			return nil, err
 		}
-		inv, err := h.uc.Invoices.CancelTaxInvoice(r.Context(), dto.Create[dto.TaxInvoiceRef]{Actor: a, Data: dto.TaxInvoiceRef{InvoiceID: id, ID: tid}})
+		inv, err := h.uc.Invoices.CancelTaxInvoice(r.Context(), dto.Create[dto.TaxInvoiceRef]{Actor: a, Data: dto.TaxInvoiceRef{Kind: kindFrom(r), InvoiceID: id, ID: tid}})
 		return one(responses.FromInvoice(inv), err)
 	})
 }

@@ -43,6 +43,8 @@ type CustomerModel struct {
 	PaymentTermDays int              `gorm:"not null;default:0;check:chk_sal_customers_term,payment_term_days BETWEEN 0 AND 365"`
 	TaxType         string           `gorm:"size:20;not null;check:chk_sal_customers_tax_type,tax_type IN ('individual','juristic')"`
 	CreditLimit     *decimal.Decimal `gorm:"type:numeric(24,6);check:chk_sal_customers_credit,credit_limit IS NULL OR credit_limit >= 0"`
+	PriceGroupID    *uuid.UUID       `gorm:"type:uuid;index"`
+	PriceGroup      *PriceGroupModel `gorm:"foreignKey:PriceGroupID;constraint:OnDelete:RESTRICT"`
 	Status          string           `gorm:"size:20;not null;check:chk_sal_customers_status,status IN ('active','inactive')"`
 	CreatedAt       time.Time        `gorm:"not null"`
 	UpdatedAt       time.Time        `gorm:"not null"`
@@ -71,6 +73,7 @@ type LineModel struct {
 	Description string          `gorm:"size:500;not null;default:''"`
 	Quantity    decimal.Decimal `gorm:"type:numeric(24,6);not null;check:quantity > 0"`
 	UnitPrice   decimal.Decimal `gorm:"type:numeric(24,6);not null;check:unit_price >= 0"`
+	Discount    decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:discount >= 0"` // ส่วนลดท้ายบิลที่กระจายมา
 	Net         decimal.Decimal `gorm:"type:numeric(24,6);not null"`
 	Vat         decimal.Decimal `gorm:"type:numeric(24,6);not null"`
 	Gross       decimal.Decimal `gorm:"type:numeric(24,6);not null"`
@@ -86,12 +89,20 @@ type SalesDocModel struct {
 	VatRate          decimal.Decimal `gorm:"type:numeric(5,2);not null;check:vat_registered OR (vat_rate = 0 AND NOT price_includes_vat)"`
 	PriceIncludesVat bool            `gorm:"not null"`
 	PaymentTermDays  int             `gorm:"not null"`
-	TotalNet         decimal.Decimal `gorm:"type:numeric(24,6);not null"`
-	TotalVat         decimal.Decimal `gorm:"type:numeric(24,6);not null"`
-	TotalGross       decimal.Decimal `gorm:"type:numeric(24,6);not null"`
-	CreatedBy        uuid.UUID       `gorm:"type:uuid;not null"`
-	CreatedAt        time.Time       `gorm:"not null"`
-	UpdatedAt        time.Time       `gorm:"not null"`
+	DiscountColumns
+	TotalNet   decimal.Decimal `gorm:"type:numeric(24,6);not null"`
+	TotalVat   decimal.Decimal `gorm:"type:numeric(24,6);not null"`
+	TotalGross decimal.Decimal `gorm:"type:numeric(24,6);not null"`
+	CreatedBy  uuid.UUID       `gorm:"type:uuid;not null"`
+	CreatedAt  time.Time       `gorm:"not null"`
+	UpdatedAt  time.Time       `gorm:"not null"`
+}
+
+// DiscountColumns คือส่วนลดท้ายบิลของหัวเอกสาร: kind none | percent | amount, value = ร้อยละ / ยอดที่ตั้ง, amount = ยอดส่วนลดจริง
+type DiscountColumns struct {
+	DiscountKind   string          `gorm:"size:10;not null;default:'none';check:discount_kind IN ('none','percent','amount')"`
+	DiscountValue  decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:discount_value >= 0"`
+	DiscountAmount decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:discount_amount >= 0"`
 }
 
 type QuotationModel struct {
@@ -187,14 +198,15 @@ type InvoiceModel struct {
 	Order      *OrderModel `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
 	PostedModel
 	StockModel
-	BillToName        string             `gorm:"size:200;not null;default:''"`
-	BillToTaxID       string             `gorm:"size:13;not null;default:''"`
-	BillToBranchNo    string             `gorm:"size:5;not null;default:''"`
-	BillToAddress     string             `gorm:"size:500;not null;default:''"`
-	DueDate           time.Time          `gorm:"type:date;not null"`
-	Reference         string             `gorm:"size:100;not null;default:''"`
-	VatRate           decimal.Decimal    `gorm:"type:numeric(5,2);not null"`
-	PriceIncludesVat  bool               `gorm:"not null"`
+	BillToName       string          `gorm:"size:200;not null;default:''"`
+	BillToTaxID      string          `gorm:"size:13;not null;default:''"`
+	BillToBranchNo   string          `gorm:"size:5;not null;default:''"`
+	BillToAddress    string          `gorm:"size:500;not null;default:''"`
+	DueDate          time.Time       `gorm:"type:date;not null"`
+	Reference        string          `gorm:"size:100;not null;default:''"`
+	VatRate          decimal.Decimal `gorm:"type:numeric(5,2);not null"`
+	PriceIncludesVat bool            `gorm:"not null"`
+	DiscountColumns
 	TotalNet          decimal.Decimal    `gorm:"type:numeric(24,6);not null"`
 	TotalVat          decimal.Decimal    `gorm:"type:numeric(24,6);not null"`
 	TotalGross        decimal.Decimal    `gorm:"type:numeric(24,6);not null;check:chk_sal_invoices_total,total_gross = total_net + total_vat"`
@@ -229,6 +241,7 @@ type InvoiceLineModel struct {
 	Service            bool            `gorm:"not null;default:false"`
 	Quantity           decimal.Decimal `gorm:"type:numeric(24,6);not null;check:quantity > 0"`
 	UnitPrice          decimal.Decimal `gorm:"type:numeric(24,6);not null"`
+	Discount           decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:discount >= 0"`
 	Net                decimal.Decimal `gorm:"type:numeric(24,6);not null"`
 	Vat                decimal.Decimal `gorm:"type:numeric(24,6);not null"`
 	Gross              decimal.Decimal `gorm:"type:numeric(24,6);not null"`
@@ -410,7 +423,7 @@ func (SequenceModel) TableName() string { return "sales_number_sequences" }
 
 func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(
-		&SettingsModel{}, &CustomerModel{}, &CustomerBranchModel{}, &QuotationModel{}, &QuotationLineModel{}, &OrderModel{}, &OrderLineModel{},
+		&SettingsModel{}, &PriceGroupModel{}, &CustomerModel{}, &PriceModel{}, &CustomerBranchModel{}, &QuotationModel{}, &QuotationLineModel{}, &OrderModel{}, &OrderLineModel{},
 		&InvoiceModel{}, &InvoiceLineModel{}, &DepositUseModel{}, &VatRecognitionModel{}, &BillingNoteModel{}, &BillingNoteInvoiceModel{},
 		&CreditNoteModel{}, &CreditNoteLineModel{}, &SettlementModel{}, &CreditModel{}, &CreditUseModel{}, &SequenceModel{},
 	); err != nil {

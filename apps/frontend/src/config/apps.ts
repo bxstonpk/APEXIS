@@ -71,6 +71,8 @@ export const apps: readonly AppDefinition[] = [
       { path: 'billing-notes', permission: 'sales.billing_note:read' },
       { path: 'credit-notes', permission: 'sales.invoice:read' },
       { path: 'customers', permission: 'sales.customer:read' },
+      { path: 'price-groups', permission: 'sales.price:read' },
+      { path: 'prices', permission: 'sales.price:read' },
       { path: 'reports', permission: 'sales.report:read' },
       { path: 'settings', permission: 'sales.settings:read' },
     ],
@@ -94,6 +96,7 @@ export const apps: readonly AppDefinition[] = [
         ],
         also: ['orders', 'receipts', 'invoices', 'work-orders', 'service-acceptances', 'service-invoices'],
       },
+      { path: 'deposits', permission: 'purchasing.deposit:read' },
       { path: 'credit-notes', permission: 'purchasing.invoice:read' },
       { path: 'suppliers', permission: 'purchasing.supplier:read' },
       { path: 'reports', permission: 'purchasing.report:read' },
@@ -108,6 +111,7 @@ export const apps: readonly AppDefinition[] = [
     menu: [
       { path: 'dashboard', permission: 'inventory.report:read' },
       { path: 'documents', permission: 'inventory.document:read' },
+      { path: 'counts', permission: 'inventory.count:read' },
       { path: 'items', permission: 'inventory.item:read' },
       { path: 'categories', permission: 'inventory.category:read' },
       { path: 'uoms', permission: 'inventory.uom:read' },
@@ -209,6 +213,7 @@ export const apps: readonly AppDefinition[] = [
     tone: 'bg-app-assets',
     menu: [
       { path: 'assets', permission: 'assets.asset:read' },
+      { path: 'pending', permission: 'assets.asset:manage' },
       { path: 'depreciation', permission: 'assets.asset:read' },
       { path: 'categories', permission: 'assets.asset:read' },
       { path: 'reports', permission: 'assets.report:read' },
@@ -229,6 +234,7 @@ export const apps: readonly AppDefinition[] = [
       { path: 'numbering', permission: 'organization.numbering:read' },
       { path: 'templates', permission: 'organization.document_template:read' },
       { path: 'company', permission: 'organization.company:read' },
+      { path: 'audit', permission: 'audit.log:read' },
     ],
   },
   {

@@ -330,16 +330,22 @@ func matchErr(err error) error {
 	return err
 }
 
-func (r *BankRepository) FindMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) (vo.CashAccountID, time.Time, error) {
+func (r *BankRepository) FindMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) (vo.CashAccountID, time.Time, *vo.EntryID, error) {
 	var ms []models.BankMatchModel
-	err := r.conn(ctx).Select("cash_account_id", "date").Where("company_id = ? AND id = ?", uuid.UUID(companyID), uuid.UUID(id)).Limit(1).Find(&ms).Error
+	err := r.conn(ctx).Select("cash_account_id", "date", "entry_id").Where("company_id = ? AND id = ?", uuid.UUID(companyID), uuid.UUID(id)).
+		Limit(1).Find(&ms).Error
 	if err != nil {
-		return vo.CashAccountID{}, time.Time{}, err
+		return vo.CashAccountID{}, time.Time{}, nil, err
 	}
 	if len(ms) == 0 {
-		return vo.CashAccountID{}, time.Time{}, domain.ErrMatchNotFound
+		return vo.CashAccountID{}, time.Time{}, nil, domain.ErrMatchNotFound
 	}
-	return vo.CashAccountID(ms[0].CashAccountID), ms[0].Date, nil
+	var entry *vo.EntryID
+	if ms[0].EntryID != nil {
+		e := vo.EntryID(*ms[0].EntryID)
+		entry = &e
+	}
+	return vo.CashAccountID(ms[0].CashAccountID), ms[0].Date, entry, nil
 }
 
 func (r *BankRepository) DeleteMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) error {
@@ -400,9 +406,10 @@ func (r *BankRepository) Matches(ctx context.Context, companyID vo.CompanyID, ac
 		MID      uuid.UUID
 		MDate    time.Time
 		MAuto    bool
+		MEntry   bool
 		MCreated time.Time
 	}
-	const headCols = "m.id AS m_id, m.date AS m_date, m.auto AS m_auto, m.created_at AS m_created"
+	const headCols = "m.id AS m_id, m.date AS m_date, m.auto AS m_auto, m.entry_id IS NOT NULL AS m_entry, m.created_at AS m_created"
 	var srows []struct {
 		Head
 		StmtRow
@@ -430,7 +437,7 @@ func (r *BankRepository) Matches(ctx context.Context, companyID vo.CompanyID, ac
 	get := func(h Head) *dto.MatchView {
 		v, ok := byID[h.MID]
 		if !ok {
-			v = &dto.MatchView{ID: h.MID.String(), Date: h.MDate, Auto: h.MAuto, CreatedAt: h.MCreated, Statement: []dto.StatementRow{}, Book: []dto.BookRow{}}
+			v = &dto.MatchView{ID: h.MID.String(), Date: h.MDate, Auto: h.MAuto, Entry: h.MEntry, CreatedAt: h.MCreated, Statement: []dto.StatementRow{}, Book: []dto.BookRow{}}
 			byID[h.MID] = v
 		}
 		return v

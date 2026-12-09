@@ -141,7 +141,7 @@ export default async function Page({ params, searchParams }: Props) {
 
   if ('data' in res && book === 'input-vat') {
     const x = res.data as InputVatReport
-    const menuOf = { credit_note: 'credit-notes', invoice: 'invoices', service_invoice_with_tx: 'service-invoices', tax_invoice: 'service-invoices' } as const
+    const menuOf = { credit_note: 'credit-notes', invoice: 'invoices', service_invoice_with_tx: 'service-invoices', tax_invoice: 'service-invoices', deposit: 'deposits' } as const
     const docHref = (r: InputVatReport['rows'][number]) => `${purchasingPage(companyId, menuOf[r.kind])}/${r.document_id}`
     csv = [
       ...head,

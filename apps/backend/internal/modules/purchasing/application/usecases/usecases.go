@@ -68,7 +68,7 @@ func New(d Deps) *UseCases {
 		Suppliers: &SupplierUseCases{base: b, repo: d.Suppliers},
 		Orders:    orders,
 		Receipts:  receipts,
-		Invoices: &InvoiceUseCases{base: b, invoices: d.Invoices, orders: d.Orders, suppliers: d.Suppliers, credits: d.CreditNotes,
+		Invoices: &InvoiceUseCases{base: b, invoices: d.Invoices, orders: d.Orders, suppliers: d.Suppliers, credits: d.CreditNotes, settlements: d.Settlements,
 			taxInvoices: d.TaxInvoices, orderUC: orders, receiptUC: receipts},
 		Reports:     &ReportUseCases{base: b, reports: d.Reports},
 		Settlements: &SettlementUseCases{base: b, invoices: d.Invoices, suppliers: d.Suppliers, settlements: d.Settlements, credits: d.Credits},

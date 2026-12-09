@@ -1,9 +1,9 @@
 'use client'
 
-import { Trash2, Upload, Wand2 } from 'lucide-react'
+import { FilePlus2, Plus, Trash2, Upload, Wand2, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { Alert, Badge, Button, ButtonLink, SelectField, TextField } from '@/components'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Alert, Badge, Button, ButtonLink, ReferenceSelect, SelectField, TextField } from '@/components'
 import { format, texts } from '@/config'
 import { formatAmount, normalizeAmount, toUnits } from '@/features/accounting/money'
 import { formatDate, today } from '@/lib/format'
@@ -14,9 +14,14 @@ import {
   accountLabel,
   bookKey,
   canMatch,
+  initialPostLine,
+  postBody,
+  postDifference,
+  postLineValid,
   reconApi,
   selectionTotals,
   type MatchView,
+  type PostLine,
   type ReconTotals,
   type StatementRow,
   type Workspace,
@@ -25,6 +30,8 @@ import {
 const panel = 'rounded-(--radius-panel) border border-line bg-surface shadow-card'
 const th = 'px-3 py-2.5 text-left text-[13px] font-medium text-ink-muted whitespace-nowrap'
 const num = 'px-3 py-2 text-right tabular-nums whitespace-nowrap'
+const iconBtn =
+  'inline-flex size-8 cursor-pointer items-center justify-center rounded-(--radius-control) text-ink-muted hover:bg-subtle focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-50 [&_svg]:size-4'
 
 /** เรียก API แล้ว refresh หน้า — busy = ชื่อการกระทำที่กำลังทำ */
 function useAction() {
@@ -103,6 +110,7 @@ export function ReconWorkspace({ companyId, data, canManage, importHref, docBase
   const { busy, error, run } = useAction()
   const [stmtSel, setStmtSel] = useState<Set<string>>(new Set())
   const [bookSel, setBookSel] = useState<Set<string>>(new Set())
+  const [posting, setPosting] = useState<StatementRow | null>(null)
   const selectedStmt = useMemo(() => data.statement.filter((s) => stmtSel.has(s.id)), [data.statement, stmtSel])
   const selectedBook = useMemo(() => data.book.filter((b) => bookSel.has(bookKey(b))), [data.book, bookSel])
   const totals = selectionTotals(selectedStmt, selectedBook)
@@ -141,7 +149,7 @@ export function ReconWorkspace({ companyId, data, canManage, importHref, docBase
       return format(t.toast.autoMatched, { n: res.data.matched })
     })
   const unmatch = (m: MatchView) => {
-    if (!window.confirm(t.confirm.unmatch)) return
+    if (!window.confirm(m.entry ? t.confirm.unmatchEntry : t.confirm.unmatch)) return
     void run(`unmatch-${m.id}`, async () => {
       await apiRequest(`${reconApi.matches(companyId)}/${m.id}`, { method: 'DELETE' })
       return t.toast.unmatched
@@ -173,6 +181,10 @@ export function ReconWorkspace({ companyId, data, canManage, importHref, docBase
         </div>
       )}
 
+      {canManage && posting && (
+        <PostEntryForm key={posting.id} companyId={companyId} line={posting} onDone={() => setPosting(null)} />
+      )}
+
       <div className="grid min-w-0 gap-5 xl:grid-cols-2">
         <LinesTable
           title={t.statement}
@@ -190,16 +202,25 @@ export function ReconWorkspace({ companyId, data, canManage, importHref, docBase
             </>
           )}
           extra={(s) =>
-            canManage && !s.imported && !s.match ? (
-              <button
-                type="button"
-                onClick={() => deleteLine(s)}
-                disabled={busy !== null}
-                aria-label={t.actions.deleteLine}
-                className="inline-flex size-8 items-center justify-center rounded-(--radius-control) text-ink-muted hover:bg-subtle hover:text-danger focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-50 [&_svg]:size-4"
-              >
-                <Trash2 aria-hidden />
-              </button>
+            canManage && !s.match ? (
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setPosting(s)}
+                  disabled={busy !== null}
+                  aria-label={`${t.actions.post} ${formatDate(s.date)} ${formatAmount(s.amount)}`}
+                  title={t.actions.post}
+                  className={`${iconBtn} hover:text-primary`}
+                >
+                  <FilePlus2 aria-hidden />
+                </button>
+                {!s.imported && (
+                  <button type="button" onClick={() => deleteLine(s)} disabled={busy !== null} aria-label={t.actions.deleteLine} title={t.actions.deleteLine}
+                    className={`${iconBtn} hover:text-danger`}>
+                    <Trash2 aria-hidden />
+                  </button>
+                )}
+              </div>
             ) : null
           }
         />
@@ -302,7 +323,7 @@ function LinesTable<T extends Line>({
               <th scope="col" className={th}>{t.cols.date}</th>
               <th scope="col" className={th}>{t.cols.description}</th>
               <th scope="col" className={`${th} text-right`}>{t.cols.amount}</th>
-              {extra && <th scope="col" className={`${th} w-10`} />}
+              {extra && <th scope="col" className={`${th} w-20`} />}
             </tr>
           </thead>
           <tbody>
@@ -364,6 +385,7 @@ function MatchesList({ matches, canManage, busy, onUnmatch }: { matches: MatchVi
               <div className="w-28 shrink-0">
                 <div className="whitespace-nowrap">{formatDate(m.date)}</div>
                 {m.auto && <Badge tone="neutral">{t.matches.auto}</Badge>}
+                {m.entry && <Badge tone="info">{t.matches.entry}</Badge>}
               </div>
               <ul className="min-w-0 flex-1">
                 {lines.map((l) => (
@@ -386,6 +408,134 @@ function MatchesList({ matches, canManage, busy, onUnmatch }: { matches: MatchVi
         })}
       </ul>
     </details>
+  )
+}
+
+/** บันทึกบัญชีจากบรรทัดธนาคาร (ค่าธรรมเนียม / ดอกเบี้ย / ภาษีถูกหัก ณ ที่จ่าย) — backend ลงรายการแล้วจับคู่ทันที */
+function PostEntryForm({ companyId, line, onDone }: { companyId: string; line: StatementRow; onDone: () => void }) {
+  const t = texts.finance.reconcile
+  const tp = t.post
+  const headingId = useId()
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const { busy, error, run } = useAction()
+  const [description, setDescription] = useState(line.description)
+  const [lines, setLines] = useState<PostLine[]>([initialPostLine(line.amount)])
+  const [seq, setSeq] = useState(2)
+  const [submitted, setSubmitted] = useState(false)
+  useEffect(() => headingRef.current?.focus(), [])
+
+  const bankIn = toUnits(line.amount) > 0n
+  const abs = line.amount.replace(/^-/, '')
+  const diff = postDifference(line.amount, lines)
+  const update = (key: string, patch: Partial<PostLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  const add = () => {
+    setLines((ls) => [...ls, { key: `l${seq}`, account: null, debit: '', credit: '' }])
+    setSeq((n) => n + 1)
+  }
+  const sumSide = (side: 'debit' | 'credit') =>
+    lines.reduce((acc, l) => acc + toUnits(normalizeAmount(l[side]) ?? '0'), side === 'debit' ? (bankIn ? toUnits(abs) : 0n) : bankIn ? 0n : toUnits(abs))
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setSubmitted(true)
+    if (lines.some((l) => { const v = postLineValid(l); return !v.account || !v.amount }) || diff !== 0n) return
+    const ok = await run('post', async () => {
+      const res = await apiRequest<{ data: { entry_no: string } }>(reconApi.entries(companyId, line.id), { method: 'POST', body: postBody(description, lines) })
+      return format(t.toast.posted, { no: res.data.entry_no })
+    })
+    if (ok) onDone()
+  }
+
+  const amountCell = 'px-2 py-2 [&_input]:text-right [&_input]:tabular-nums'
+  return (
+    <section aria-labelledby={headingId} className={`${panel} print:hidden`}>
+      <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3">
+        <div>
+          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">{tp.title}</h2>
+          <p className="text-sm text-ink-muted">
+            {formatDate(line.date)} · {line.description || line.reference || '–'} · <span className="tabular-nums">{formatAmount(line.amount)}</span>
+          </p>
+        </div>
+        <button type="button" onClick={onDone} aria-label={tp.cancel} title={tp.cancel} className={iconBtn}>
+          <X aria-hidden />
+        </button>
+      </div>
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4 p-5">
+        {error && <Alert tone="error">{error}</Alert>}
+        <TextField label={tp.description} value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} />
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[36rem] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line">
+                <th scope="col" className={th}>{tp.account}</th>
+                <th scope="col" className={`${th} w-40 text-right`}>{tp.debit}</th>
+                <th scope="col" className={`${th} w-40 text-right`}>{tp.credit}</th>
+                <th scope="col" className={`${th} w-12`}><span className="sr-only">{tp.remove}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-b border-line bg-subtle">
+                <td className="px-3 py-2.5">{tp.bank}</td>
+                <td className={`${num}`}>{bankIn ? formatAmount(abs) : ''}</td>
+                <td className={`${num}`}>{bankIn ? '' : formatAmount(abs)}</td>
+                <td />
+              </tr>
+              {lines.map((l, i) => {
+                const n = i + 1
+                const v = postLineValid(l)
+                return (
+                  <tr key={l.key} className="border-b border-line align-top">
+                    <td className="px-2 py-2">
+                      <ReferenceSelect label={`${tp.account} ${format(tp.line, { n })}`} hideLabel source={`/companies/${companyId}/accounts`}
+                        params={{ postable: 'true', status: 'active' }} value={l.account} onChange={(a) => update(l.key, { account: a })}
+                        error={submitted && !v.account ? tp.accountRequired : undefined} texts={texts.reference} />
+                    </td>
+                    {(['debit', 'credit'] as const).map((side) => (
+                      <td key={side} className={amountCell}>
+                        <TextField label={`${side === 'debit' ? tp.debit : tp.credit} ${format(tp.line, { n })}`} hideLabel inputMode="decimal" autoComplete="off"
+                          value={l[side]} error={side === 'debit' && submitted && !v.amount ? tp.amountInvalid : undefined}
+                          onChange={(e) => update(l.key, { [side]: e.target.value })} />
+                      </td>
+                    ))}
+                    <td className="px-1 py-2">
+                      {lines.length > 1 && (
+                        <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={format(tp.remove, { n })}
+                          title={format(tp.remove, { n })} className={`${iconBtn} mt-1 hover:text-danger`}>
+                          <Trash2 aria-hidden />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="font-semibold">
+                <td className="px-3 py-2.5">{tp.total}</td>
+                <td className={num}>{formatAmount(sumSide('debit'))}</td>
+                <td className={num}>{formatAmount(sumSide('credit'))}</td>
+                <td />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="secondary" size="sm" onClick={add} disabled={lines.length >= 20}>
+            <Plus aria-hidden />
+            {tp.addLine}
+          </Button>
+          <span role="status" className="text-sm">
+            <span className="text-ink-muted">{tp.difference} </span>
+            <span className={`font-semibold tabular-nums ${diff === 0n ? 'text-success' : 'text-warning'}`}>{formatAmount(diff < 0n ? -diff : diff)}</span>
+            {submitted && diff !== 0n && <span className="ml-2 text-danger">{tp.unbalanced}</span>}
+          </span>
+          <div className="ml-auto flex gap-2">
+            <Button type="button" variant="secondary" onClick={onDone} disabled={busy !== null}>{tp.cancel}</Button>
+            <Button type="submit" loading={busy === 'post'} loadingText={t.actions.working}>{tp.submit}</Button>
+          </div>
+        </div>
+      </form>
+    </section>
   )
 }
 

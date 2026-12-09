@@ -65,8 +65,19 @@ func RegisterRoutes(mux *nethttp.ServeMux, h *handlers.Handler, authenticate fun
 	handle("POST "+base+"/supplier-service-invoices", svc(h.CreateInvoice))
 	handle("GET "+base+"/supplier-service-invoices/{invoiceID}", svc(h.GetInvoice))
 	handle("PATCH "+base+"/supplier-service-invoices/{invoiceID}", svc(h.CancelInvoice))
-	handle("POST "+base+"/supplier-service-invoices/{invoiceID}/tax-invoices", h.RecordTaxInvoice)
-	handle("PATCH "+base+"/supplier-service-invoices/{invoiceID}/tax-invoices/{taxInvoiceID}", h.CancelTaxInvoice)
+	handle("POST "+base+"/supplier-service-invoices/{invoiceID}/tax-invoices", svc(h.RecordTaxInvoice))
+	handle("PATCH "+base+"/supplier-service-invoices/{invoiceID}/tax-invoices/{taxInvoiceID}", svc(h.CancelTaxInvoice))
+
+	// มัดจำจ่ายผู้ขาย (ตามใบสั่งซื้อ / ใบสั่งจ้างที่อนุมัติแล้ว): สร้าง = ตั้งเจ้าหนี้ + ลงบัญชี -> จ่ายที่ finance
+	// -> หักในซื้อสินค้า / ซื้อบริการ (deposits) -> PATCH status=cancelled (เมื่อยังไม่จ่าย / ยังไม่ถูกหัก)
+	dep := func(fn nethttp.HandlerFunc) nethttp.HandlerFunc { return handlers.WithKind(vo.KindDeposit, fn) }
+	handle("GET "+base+"/supplier-deposits", dep(h.ListInvoices))
+	handle("POST "+base+"/supplier-deposits", h.CreateDeposit)
+	handle("GET "+base+"/supplier-deposits/open", h.OpenDeposits)
+	handle("GET "+base+"/supplier-deposits/{invoiceID}", dep(h.GetInvoice))
+	handle("PATCH "+base+"/supplier-deposits/{invoiceID}", dep(h.CancelInvoice))
+	handle("POST "+base+"/supplier-deposits/{invoiceID}/tax-invoices", dep(h.RecordTaxInvoice))
+	handle("PATCH "+base+"/supplier-deposits/{invoiceID}/tax-invoices/{taxInvoiceID}", dep(h.CancelTaxInvoice))
 
 	// ใบลดหนี้ผู้ขาย (ส่งคืนสินค้า / ลดราคา) อ้างใบแจ้งหนี้เดิม: สร้าง = ลงบัญชี + ตัดยอดเจ้าหนี้ทันที -> PATCH status=cancelled
 	handle("GET "+base+"/supplier-credit-notes", h.ListCreditNotes)

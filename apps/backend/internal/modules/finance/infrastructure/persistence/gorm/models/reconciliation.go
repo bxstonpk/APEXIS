@@ -75,6 +75,7 @@ type BankMatchModel struct {
 	CashAccount   *CashAccountModel    `gorm:"foreignKey:CashAccountID;constraint:OnDelete:RESTRICT"`
 	Date          time.Time            `gorm:"type:date;not null;index:idx_fin_bank_matches_date,priority:3"`
 	Auto          bool                 `gorm:"not null;default:false"`
+	EntryID       *uuid.UUID           `gorm:"type:uuid"` // รายการบัญชีที่สร้างจากบรรทัด statement
 	CreatedBy     uuid.UUID            `gorm:"type:uuid;not null"`
 	CreatedAt     time.Time            `gorm:"not null"`
 	Statement     []BankMatchStmtModel `gorm:"foreignKey:MatchID;constraint:OnDelete:CASCADE"`

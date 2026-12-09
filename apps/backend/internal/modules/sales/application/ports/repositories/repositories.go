@@ -33,6 +33,33 @@ type CustomerRepository interface {
 	List(ctx context.Context, companyID vo.CompanyID, f dto.CustomerFilter) (listing.Result[dto.Customer], error)
 }
 
+// PriceGroupRepository: กลุ่มราคา — FindForUpdate ล็อกแถว (กันราคาช่วงทับกันตอนบันทึกพร้อมกัน)
+type PriceGroupRepository interface {
+	Create(ctx context.Context, g *entities.PriceGroup) error
+	Update(ctx context.Context, g *entities.PriceGroup) error
+	Delete(ctx context.Context, companyID vo.CompanyID, id vo.PriceGroupID) error
+	FindForUpdate(ctx context.Context, companyID vo.CompanyID, id vo.PriceGroupID) (*entities.PriceGroup, error)
+	HasCustomers(ctx context.Context, companyID vo.CompanyID, id vo.PriceGroupID) (bool, error)
+	Get(ctx context.Context, companyID vo.CompanyID, id vo.PriceGroupID) (dto.PriceGroup, error)
+	List(ctx context.Context, companyID vo.CompanyID, f dto.PriceGroupFilter) (listing.Result[dto.PriceGroup], error)
+}
+
+// PriceRepository: ราคาขายของกลุ่ม / ลูกค้า
+type PriceRepository interface {
+	Create(ctx context.Context, p *entities.Price) error
+	Update(ctx context.Context, p *entities.Price) error
+	Delete(ctx context.Context, companyID vo.CompanyID, id vo.PriceID) error
+	FindByID(ctx context.Context, companyID vo.CompanyID, id vo.PriceID) (*entities.Price, error)
+	// LockTarget ล็อกแถวกลุ่มราคา / ลูกค้าของราคา (FOR UPDATE) — ไม่พบ = ErrPriceGroupNotFound / ErrCustomerNotFound; คืนสถานะใช้งานของเป้าหมาย
+	LockTarget(ctx context.Context, companyID vo.CompanyID, d entities.PriceData) (active bool, err error)
+	// Overlap: ราคาอื่นของสินค้า + กลุ่ม/ลูกค้าเดียวกันที่ช่วงวันที่ทับ (nil = ไม่มี) — คืนวันเริ่มของราคานั้นสำหรับข้อความ
+	Overlap(ctx context.Context, companyID vo.CompanyID, d entities.PriceData, except *vo.PriceID) (*time.Time, error)
+	Get(ctx context.Context, companyID vo.CompanyID, id vo.PriceID) (dto.Price, error)
+	List(ctx context.Context, companyID vo.CompanyID, f dto.PriceFilter) (listing.Result[dto.Price], error)
+	// Lookup: ราคาที่มีผล ณ วันที่ของสินค้า — เฉพาะลูกค้ามาก่อนกลุ่ม (กลุ่มที่ใช้งานอยู่) — query เดียว
+	Lookup(ctx context.Context, companyID vo.CompanyID, customerID vo.CustomerID, date time.Time, items []vo.ItemID) ([]dto.PriceRule, error)
+}
+
 type Sequence interface {
 	NextNumber(ctx context.Context, companyID vo.CompanyID, docType vo.DocType, periodKey string) (int64, error)
 }

@@ -76,6 +76,7 @@ type MatchView struct {
 	ID        string
 	Date      time.Time
 	Auto      bool
+	Entry     bool // รายการบัญชีสร้างจากบรรทัด statement — ลบการจับคู่ = กลับรายการ
 	Statement []StatementRow
 	Book      []BookRow
 	CreatedAt time.Time
@@ -148,6 +149,20 @@ type MatchInput struct {
 	CashAccountID vo.CashAccountID
 	StatementIDs  []vo.StatementLineID
 	Book          []vo.BookKey
+}
+
+// StatementEntryInput: สร้างรายการบัญชีจากบรรทัด statement (วันที่ = วันที่ของบรรทัด) แล้วจับคู่ทันที
+type StatementEntryInput struct {
+	Actor
+	LineID      vo.StatementLineID
+	Description string
+	Lines       []entities.EntryLine
+}
+
+type StatementEntryResult struct {
+	MatchID vo.BankMatchID
+	EntryID vo.EntryID
+	EntryNo string
 }
 
 type PeriodInput struct {

@@ -54,8 +54,8 @@ export const depositsBody = (deposits: OpenDeposit[], input: DepositInput) =>
     .map((dep) => ({ deposit_id: dep.id, amount: normalizeAmount(input[dep.id] ?? '') }))
     .filter((x): x is { deposit_id: string; amount: string } => !!x.amount && toUnits(x.amount) > 0n)
 
-/** โหลดมัดจำคงเหลือของลูกค้า (เปลี่ยนลูกค้า = โหลดใหม่) */
-export function useOpenDeposits(api: string, customerId: string | null): { deposits: OpenDeposit[]; loading: boolean } {
+/** โหลดมัดจำคงเหลือของคู่ค้า (เปลี่ยนคู่ค้า = โหลดใหม่) — ขาย: customer_id, ซื้อ: supplier_id */
+export function useOpenDeposits(api: string, customerId: string | null, partyParam = 'customer_id'): { deposits: OpenDeposit[]; loading: boolean } {
   const [deposits, setDeposits] = useState<OpenDeposit[]>([])
   const [loading, setLoading] = useState(false)
   useEffect(() => {
@@ -65,14 +65,14 @@ export function useOpenDeposits(api: string, customerId: string | null): { depos
     }
     let live = true
     setLoading(true)
-    apiRequest<OpenDeposit[]>(`${api}?customer_id=${encodeURIComponent(customerId)}`)
+    apiRequest<OpenDeposit[]>(`${api}?${partyParam}=${encodeURIComponent(customerId)}`)
       .then((rows) => live && setDeposits(rows))
       .catch(() => live && setDeposits([]))
       .finally(() => live && setLoading(false))
     return () => {
       live = false
     }
-  }, [api, customerId])
+  }, [api, customerId, partyParam])
   return { deposits, loading }
 }
 
@@ -83,7 +83,10 @@ export function DepositsApply({
   input,
   onChange,
   errors,
+  labels,
 }: {
+  /** ข้อความของฝั่งซื้อ (ค่าเริ่มต้น = ฝั่งขาย) */
+  labels?: { heading: string; none: string; no: string }
   deposits: OpenDeposit[]
   loading: boolean
   hasCustomer: boolean
@@ -92,11 +95,11 @@ export function DepositsApply({
   errors: Record<string, string>
 }) {
   const t = texts.sales
-  const d = t.depositsBlock
+  const d = { ...t.depositsBlock, ...labels }
   return (
     <section aria-labelledby="sale-deposits" className="flex min-w-0 flex-col gap-3">
       <h2 id="sale-deposits" className="text-[15px] font-semibold">
-        {t.sections.deposits}
+        {labels?.heading ?? t.sections.deposits}
       </h2>
       <div className="relative overflow-x-auto rounded-(--radius-panel) border border-line bg-surface shadow-card">
         {!hasCustomer || loading || deposits.length === 0 ? (

@@ -288,6 +288,17 @@ POST /sales-invoices {"with_delivery": true}
 - ทุก module ธุรกิจ (ledger, inventory, purchasing, sales, finance + เงินสดย่อย, hr, manufacturing, assets) บังคับกฎเดียวกันใน helper การเขียนของตัวเอง (`write` / `writeWith`; ledger รวม `systemWrite` ที่ module อื่นเรียก) ผ่าน `organization.CompanySettings(ctx).Active` ใน transaction ของการเขียน — module ที่จะสร้างต่อไปต้องทำแบบเดียวกัน
 - ทุก module มี integration test `TestInactiveCompanyReadOnly` (เขียน 422 / อ่าน 200 / เปิดกลับแล้วเขียนได้)
 
+## 2.7.1 Audit log (`modules/audit`)
+
+ประวัติการเปลี่ยนแปลงบันทึกด้วย **trigger ของ PostgreSQL** (`audit_row()`, AFTER INSERT / UPDATE / DELETE FOR EACH ROW) บนตารางที่แต่ละ module ประกาศใน `AuditTables()` (`integration.AuditTable`: แถวหลัก / ค่าตั้งต่อบริษัท / ตารางลูกของเอกสาร)
+
+- ผู้ใช้: middleware `Authenticate` ใส่ผู้ใช้ลง ctx (`platform/actor`) → `database.WithinTransaction` เรียก `set_config('apexis.user_id', …, true)` ครั้งเดียวต่อทรานแซกชัน → trigger อ่านด้วย `current_setting`
+- ทรานแซกชันเดียวกับการเขียนเสมอ (trigger เป็นส่วนหนึ่งของคำสั่งเขียน) และครอบคลุม SQL ที่เขียนเองด้วย `Exec`
+- `main.go` เรียก `audit.Migrate(db, <AuditTables ของทุก module>)` หลัง migrate ทุก module: สร้างตาราง + ฟังก์ชัน, ตรวจว่าตาราง / คอลัมน์ที่ประกาศมีจริง (ไม่มี = เริ่มโปรแกรมไม่ได้), `CREATE OR REPLACE TRIGGER` (ทำซ้ำได้)
+- การอ่าน: `audit` เป็น module ปกติ (hexagonal) — repository อ่าน `audit_logs`, `domain/services.Merge` รวมแถวของทรานแซกชันเดียวกันเป็นเหตุการณ์, ชื่อผู้ใช้จาก identity (`MemberNames`)
+
+**ข้อเบี่ยงเบนจาก CLAUDE.md (ตั้งใจ):** สเปกวาง "Create Audit" เป็นขั้นหนึ่งใน use case ผ่าน repository — ที่นี่ใช้ trigger แทน เพราะ (1) ทุก module ได้ audit ครบด้วยกลไกเดียว ไม่ต้องแก้ use case หลายร้อยตัวและไม่มีการเขียนที่หลุด, (2) อยู่ในทรานแซกชันเดียวกันโดยโครงสร้าง, (3) ไม่เพิ่ม round trip ต่อแถว; ราคาคือตรรกะบันทึกอยู่ใน SQL (`infrastructure/persistence/gorm/install.go`) และบันทึกในระดับแถว — การตีความเป็นเหตุการณ์ทำตอนอ่าน
+
 ## 2.8 Domain events
 
 identity ประกาศ event (`UserRegistered`, `MemberAdded`, `MemberRolesChanged` ฯลฯ) ใน `domain/events` และ publish **หลัง commit**

@@ -58,7 +58,13 @@ export default async function Page({ params, searchParams }: Props) {
       aside={<PayRunStatus status={x.status} />}
     >
       <div className="flex flex-col gap-6">
-        <PcActions apiPath={`${hrApi.payRuns(companyId)}/${x.id}`} docNo={x.document_no} actions={actions} />
+        <PcActions
+          apiPath={`${hrApi.payRuns(companyId)}/${x.id}`}
+          docNo={x.document_no}
+          actions={actions}
+          printHref={x.status === 'cancelled' ? undefined : `${hrPage(companyId, 'pay-runs')}/${x.id}/print`}
+          prints={x.status === 'approved' ? [{ href: `${hrPage(companyId, 'pay-runs')}/${x.id}/slips`, label: t.actions.printSlips }] : []}
+        />
         <Facts
           items={[
             [f.description, x.description],

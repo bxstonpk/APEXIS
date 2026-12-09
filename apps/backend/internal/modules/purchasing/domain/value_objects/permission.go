@@ -16,14 +16,16 @@ const (
 	PermInvoiceRead    Permission = "purchasing.invoice:read"
 	PermInvoicePost    Permission = "purchasing.invoice:post" // บันทึกใบแจ้งหนี้ / ยกเลิก (ลงบัญชี)
 	// สายจ้างบริการ: ใบสั่งจ้าง -> ใบตรวจรับงาน -> ซื้อบริการ (+ บันทึกใบกำกับภาษีที่ได้รับ)
-	PermWorkOrderRead          Permission = "purchasing.work_order:read"
-	PermWorkOrderManage        Permission = "purchasing.work_order:manage"
-	PermWorkOrderApprove       Permission = "purchasing.work_order:approve"
-	PermServiceAcceptanceRead  Permission = "purchasing.service_acceptance:read"
-	PermServiceAcceptancePost  Permission = "purchasing.service_acceptance:post"
-	PermServiceInvoiceRead     Permission = "purchasing.service_invoice:read"
-	PermServiceInvoicePost     Permission = "purchasing.service_invoice:post" // ซื้อบริการ / บันทึกใบกำกับภาษีที่ได้รับ / ยกเลิก
-	PermReportRead             Permission = "purchasing.report:read"
+	PermWorkOrderRead         Permission = "purchasing.work_order:read"
+	PermWorkOrderManage       Permission = "purchasing.work_order:manage"
+	PermWorkOrderApprove      Permission = "purchasing.work_order:approve"
+	PermServiceAcceptanceRead Permission = "purchasing.service_acceptance:read"
+	PermServiceAcceptancePost Permission = "purchasing.service_acceptance:post"
+	PermServiceInvoiceRead    Permission = "purchasing.service_invoice:read"
+	PermServiceInvoicePost    Permission = "purchasing.service_invoice:post" // ซื้อบริการ / บันทึกใบกำกับภาษีที่ได้รับ / ยกเลิก
+	PermDepositRead           Permission = "purchasing.deposit:read"
+	PermDepositPost           Permission = "purchasing.deposit:post" // มัดจำจ่ายผู้ขาย / บันทึกใบกำกับภาษีของมัดจำ / ยกเลิก
+	PermReportRead            Permission = "purchasing.report:read"
 )
 
 func (p Permission) String() string { return string(p) }
@@ -48,6 +50,8 @@ var AllPermissions = []Permission{
 	PermServiceAcceptancePost,
 	PermServiceInvoiceRead,
 	PermServiceInvoicePost,
+	PermDepositRead,
+	PermDepositPost,
 	PermReportRead,
 }
 
@@ -59,6 +63,12 @@ type KindPerms struct {
 }
 
 func (k PurchaseKind) Perms() KindPerms {
+	if k == KindDeposit {
+		// มัดจำไม่มีใบสั่ง / ใบรับของตัวเอง — ใช้สิทธิ์ของสายสินค้าสำหรับส่วนนั้น
+		p := KindGoods.Perms()
+		p.InvoiceRead, p.InvoicePost = PermDepositRead, PermDepositPost
+		return p
+	}
 	if k == KindService {
 		return KindPerms{
 			OrderRead: PermWorkOrderRead, OrderManage: PermWorkOrderManage, OrderApprove: PermWorkOrderApprove,

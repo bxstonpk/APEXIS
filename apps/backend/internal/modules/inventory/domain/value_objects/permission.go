@@ -20,6 +20,8 @@ const (
 	PermSettingsManage  Permission = "inventory.settings:manage" // บัญชี / ระบบบัญชีสินค้า
 	PermClosingRead     Permission = "inventory.closing:read"
 	PermClosingPost     Permission = "inventory.closing:post" // ปรับปรุงสินค้าคงเหลือสิ้นงวด / ยกเลิก
+	PermCountRead       Permission = "inventory.count:read"
+	PermCountManage     Permission = "inventory.count:manage" // สร้าง / บันทึกยอดนับ / ลบ draft — ยืนยัน / ยกเลิกต้องมี document:post ด้วย
 )
 
 func (p Permission) String() string { return string(p) }
@@ -42,4 +44,6 @@ var AllPermissions = []Permission{
 	PermSettingsManage,
 	PermClosingRead,
 	PermClosingPost,
+	PermCountRead,
+	PermCountManage,
 }

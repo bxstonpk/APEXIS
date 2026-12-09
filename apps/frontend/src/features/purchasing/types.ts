@@ -45,10 +45,18 @@ export type PurchasingSettings = {
   purchase_returns_account_id: string | null
   undue_input_vat_account_id: string | null
   service_expense_account_id: string | null
+  deposit_account_id: string | null
 }
 
 /** สายเอกสารจัดซื้อ: goods = ซื้อสินค้า, service = จ้างบริการ (backend แยกด้วย kind) */
 export type PurchaseKind = 'goods' | 'service'
+
+/** มัดจำจ่ายผู้ขาย (kind = deposit) — API / สิทธิ์ / หน้า */
+export const depositFlow = {
+  menu: 'deposits',
+  api: (c: string) => `/companies/${c}/supplier-deposits`,
+  perms: { read: 'purchasing.deposit:read', post: 'purchasing.deposit:post' },
+} as const
 
 export type PurchaseOrderSummary = {
   kind?: PurchaseKind
@@ -110,7 +118,8 @@ export type GoodsReceipt = PostedDoc & {
   lines: { order_line_no: number; item: Ref; quantity: string; unit_cost: string; value: string; account_id: string }[]
 }
 
-export type SupplierInvoiceSummary = PostedDoc & {
+export type SupplierInvoiceSummary = Omit<PostedDoc, 'kind'> & {
+  kind?: PurchaseKind | 'deposit'
   supplier_invoice_no: string
   invoice_date: string
   due_date: string
@@ -126,7 +135,16 @@ export type SupplierInvoiceSummary = PostedDoc & {
   vat_undue?: string
   tax_invoice_no?: string
   tax_invoice_date?: string | null
+  /** มัดจำที่หักในใบนี้ (ฐาน / ภาษี) */
+  deposit_base?: string
+  deposit_vat?: string
+  /** เฉพาะใบมัดจำ: ฐานที่ถูกหักแล้ว / ยังหักได้ */
+  deposit_applied?: string | null
+  deposit_remaining?: string | null
 }
+
+/** มัดจำที่หักในใบ / เอกสารที่หักมัดจำนี้ */
+export type DepositUse = { document: Ref; amount: string; vat: string }
 
 /** ใบกำกับภาษีที่ได้รับจากผู้ขายภายหลัง (ซื้อบริการ) */
 export type ReceivedTaxInvoice = {
@@ -144,6 +162,7 @@ export type ReceivedTaxInvoice = {
 
 export type SupplierInvoice = SupplierInvoiceSummary & {
   tax_invoices?: ReceivedTaxInvoice[]
+  deposits?: DepositUse[]
   /** ภาษีตั้งต้นของใบกำกับถัดไป (0 = ไม่มีที่รอ) */
   vat_suggested?: string
   bill_from: { name: string; tax_id: string; branch_no: string; address: string }
@@ -192,7 +211,7 @@ export type InputVatRow = {
   date: string
   document_id: string
   document_no: string
-  kind: 'invoice' | 'service_invoice_with_tx' | 'tax_invoice' | 'credit_note'
+  kind: 'invoice' | 'service_invoice_with_tx' | 'tax_invoice' | 'credit_note' | 'deposit'
   tax_invoice_no: string
   tax_invoice_date: string
   reference_no: string
