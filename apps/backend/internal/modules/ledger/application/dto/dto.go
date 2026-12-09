@@ -308,6 +308,28 @@ type MonthlyIncome struct {
 	Expense vo.Money
 }
 
+// DebitLineQuery: บรรทัดเดบิตของรายการที่ผ่านแล้ว (ไม่ใช่รายการกลับ / ไม่ถูกกลับ / ไม่ใช่รายการปิดบัญชี)
+// EntryID != nil = เฉพาะบรรทัด (EntryID, LineNo)
+type DebitLineQuery struct {
+	AccountIDs []vo.AccountID
+	From, To   *time.Time
+	EntryID    *vo.EntryID
+	LineNo     int
+	Limit      int
+}
+
+type DebitLine struct {
+	EntryID      vo.EntryID
+	LineNo       int
+	EntryNo      string
+	Date         time.Time
+	Reference    string
+	Description  string
+	AccountID    vo.AccountID
+	Amount       vo.Money
+	DepartmentID *vo.DepartmentID
+}
+
 type RecentEntry struct {
 	ID          string
 	EntryNo     string

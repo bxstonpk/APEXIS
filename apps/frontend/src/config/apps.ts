@@ -1,4 +1,5 @@
 import {
+  Armchair,
   BookOpenCheck,
   Building2,
   Factory,
@@ -199,6 +200,18 @@ export const apps: readonly AppDefinition[] = [
       { path: 'replenishments', permission: 'petty_cash.replenishment:read' },
       { path: 'funds', permission: 'petty_cash.fund:read' },
       { path: 'reports', permission: 'petty_cash.report:read' },
+    ],
+  },
+  {
+    key: 'assets',
+    icon: Armchair,
+    tone: 'bg-app-assets',
+    menu: [
+      { path: 'assets', permission: 'assets.asset:read' },
+      { path: 'depreciation', permission: 'assets.asset:read' },
+      { path: 'categories', permission: 'assets.asset:read' },
+      { path: 'reports', permission: 'assets.report:read' },
+      { path: 'settings', permission: 'assets.settings:manage' },
     ],
   },
   {

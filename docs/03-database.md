@@ -172,6 +172,20 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `hr_payroll_slips` (+ `_lines`) | ใบรายคนที่แช่ยอดตอนอนุมัติ | UNIQUE (run, employee); CHECK net >= 0 AND net = gross - deductions - sso - pf - tax - loan |
 | `hr_loan_deductions` | ยอดหักเงินกู้ต่องวด (PK run, loan) | CHECK amount > 0; ยกเลิกงวด = ลบแถว |
 
+## 3.3.7 ตาราง — assets (ทรัพย์สินถาวร)
+
+| ตาราง | หลัก | constraint |
+|---|---|---|
+| `fixed_asset_settings` | ค่าตั้งต่อบริษัท (PK company_id): สมุดรายวัน, บัญชีกำไร / ขาดทุนจากการจำหน่าย | แถวนี้ถูก `SELECT … FOR UPDATE` เพื่อเรียงลำดับการลงค่าเสื่อม / จำหน่ายของบริษัท |
+| `fixed_asset_categories` | หมวด | UNIQUE (company, code); CHECK depreciable = (มีบัญชีค่าเสื่อมสะสม + ค่าเสื่อมราคา + อายุ > 0), อายุ 0–1200 |
+| `fixed_assets` | ทะเบียน — ราคาทุน / ซาก / อายุ / บัญชี (คัดลอกจากหมวดตอนขึ้นทะเบียน) / ที่มา / ค่าเสื่อมสะสม / การจำหน่าย | UNIQUE (company, asset_no); CHECK cost > 0, 0 <= salvage < cost, in_service >= acquired, ที่มา (`ledger` มี entry + line / `opening` มีวันที่ยกมา), opening <= accumulated <= cost − salvage, disposed ⇔ มีข้อมูลการจำหน่าย; index (company, source_entry_id, source_line_no) |
+| `fixed_asset_transfers` | ประวัติโอนย้าย | FK ทรัพย์สิน |
+| `fixed_asset_depreciation_runs` | ค่าเสื่อมประจำเดือน | UNIQUE (company, document_no); partial UNIQUE (company, year, month) WHERE status = 'posted'; CHECK total > 0 |
+| `fixed_asset_depreciation_lines` | ยอดต่อทรัพย์สินของแต่ละเดือน (+ แผนก ณ ตอนลง) | PK (run, asset); CHECK amount > 0 |
+| `fixed_asset_number_sequences` | ลำดับเลขที่ FA / DEP | |
+
+ยอดที่ขึ้นทะเบียนจากบรรทัดรายการบัญชีรวมกันไม่เกินยอดของบรรทัด — ตรวจภายใต้ `pg_advisory_xact_lock` ต่อบรรทัด
+
 ## 3.4 ข้อตกลงด้านข้อมูล
 
 | เรื่อง | ข้อตกลง |

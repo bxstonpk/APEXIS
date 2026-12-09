@@ -152,6 +152,40 @@ func (m *Module) AccountBalances(ctx context.Context, companyID uuid.UUID, accou
 	return out, err
 }
 
+// PostedDebitLines: บรรทัดเดบิตของรายการที่ผ่านแล้วบนบัญชีที่ขอ ในช่วงวันที่ (ล่าสุดก่อน ไม่เกิน limit) — query เดียว
+// module ทรัพย์สินถาวรใช้เลือกบรรทัดราคาทุนที่จะขึ้นทะเบียน (รายการกลับ / ถูกกลับ / ร่าง ไม่อยู่ในผล)
+func (m *Module) PostedDebitLines(ctx context.Context, companyID uuid.UUID, accountIDs []uuid.UUID, from, to *time.Time, limit int) ([]integration.LedgerDebitLine, error) {
+	ids := make([]vo.AccountID, len(accountIDs))
+	for i, id := range accountIDs {
+		ids[i] = vo.AccountID(id)
+	}
+	rows, err := m.UseCases.Reports.DebitLines(ctx, vo.CompanyID(companyID), dto.DebitLineQuery{AccountIDs: ids, From: from, To: to, Limit: limit})
+	return debitLines(rows), err
+}
+
+// PostedDebitLine: บรรทัดเดียว (entryID, lineNo) ตามเงื่อนไขเดียวกับ PostedDebitLines — found = false เมื่อไม่ตรงเงื่อนไข
+func (m *Module) PostedDebitLine(ctx context.Context, companyID, entryID uuid.UUID, lineNo int) (integration.LedgerDebitLine, bool, error) {
+	id := vo.EntryID(entryID)
+	rows, err := m.UseCases.Reports.DebitLines(ctx, vo.CompanyID(companyID), dto.DebitLineQuery{EntryID: &id, LineNo: lineNo, Limit: 1})
+	if err != nil || len(rows) == 0 {
+		return integration.LedgerDebitLine{}, false, err
+	}
+	return debitLines(rows)[0], true, nil
+}
+
+func debitLines(rows []dto.DebitLine) []integration.LedgerDebitLine {
+	out := make([]integration.LedgerDebitLine, len(rows))
+	for i, x := range rows {
+		out[i] = integration.LedgerDebitLine{EntryID: uuid.UUID(x.EntryID), LineNo: x.LineNo, EntryNo: x.EntryNo, Date: x.Date,
+			Reference: x.Reference, Description: x.Description, AccountID: uuid.UUID(x.AccountID), Amount: x.Amount}
+		if x.DepartmentID != nil {
+			d := uuid.UUID(*x.DepartmentID)
+			out[i].DepartmentID = &d
+		}
+	}
+	return out
+}
+
 // JournalUsable: สมุดรายวันมีอยู่และ active
 func (m *Module) JournalUsable(ctx context.Context, companyID, journalID uuid.UUID) (bool, error) {
 	return m.UseCases.Journals.JournalUsable(ctx, vo.CompanyID(companyID), vo.JournalID(journalID))

@@ -106,6 +106,8 @@ type ReportRepository interface {
 	EntryActivity(ctx context.Context, companyID vo.CompanyID, start, end time.Time) (drafts, posted int64, err error)
 	// RecentEntries: รายการที่มีผลล่าสุด (วันที่ / เลขที่ล่าสุดก่อน)
 	RecentEntries(ctx context.Context, companyID vo.CompanyID, limit int) ([]dto.RecentEntry, error)
+	// DebitLines: บรรทัดเดบิตของรายการที่ผ่านแล้ว (ล่าสุดก่อน) — query เดียว
+	DebitLines(ctx context.Context, companyID vo.CompanyID, q dto.DebitLineQuery) ([]dto.DebitLine, error)
 }
 
 // SettingsRepository: ค่าตั้งของ ledger (1 แถวต่อบริษัท)

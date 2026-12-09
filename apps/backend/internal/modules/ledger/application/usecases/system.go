@@ -106,6 +106,18 @@ func (uc *ReportUseCases) Balances(ctx context.Context, companyID vo.CompanyID, 
 	return out, nil
 }
 
+// DebitLines: บรรทัดเดบิตของรายการที่ผ่านแล้ว (ทรัพย์สินถาวรขึ้นทะเบียนจากบรรทัดเหล่านี้) — query เดียว
+// ไม่ตรวจสิทธิ์ของ ledger — module ผู้เรียกตรวจสิทธิ์ของตัวเองแล้ว
+func (uc *ReportUseCases) DebitLines(ctx context.Context, companyID vo.CompanyID, q dto.DebitLineQuery) ([]dto.DebitLine, error) {
+	if len(q.AccountIDs) == 0 && q.EntryID == nil {
+		return nil, nil
+	}
+	if q.Limit <= 0 || q.Limit > 500 {
+		q.Limit = 500
+	}
+	return uc.reports.DebitLines(ctx, companyID, q)
+}
+
 // JournalUsable: สมุดรายวันมีอยู่และ active (ใช้ตรวจค่าตั้งของ module อื่น)
 func (uc *JournalUseCases) JournalUsable(ctx context.Context, companyID vo.CompanyID, id vo.JournalID) (bool, error) {
 	j, err := uc.journals.FindByID(ctx, companyID, id)

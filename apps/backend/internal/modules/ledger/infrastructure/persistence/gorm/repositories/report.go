@@ -186,3 +186,57 @@ func (r *ReportRepository) RecentEntries(ctx context.Context, companyID vo.Compa
 	}
 	return out, nil
 }
+
+// DebitLines — 1 query (JOIN หัวรายการ): บรรทัดเดบิตของรายการที่ผ่านแล้ว ไม่ใช่รายการกลับ / ไม่ถูกกลับ / ไม่ใช่รายการปิดบัญชี
+// ใช้ index ของ ledger_journal_lines.account_id (หรือ PK เมื่อระบุบรรทัด)
+func (r *ReportRepository) DebitLines(ctx context.Context, companyID vo.CompanyID, q dto.DebitLineQuery) ([]dto.DebitLine, error) {
+	db := database.Conn(ctx, r.db).Table("ledger_journal_lines AS l").
+		Select(`e.id AS entry_id, l.line_no, e.entry_no, e.entry_date, e.reference,
+			COALESCE(NULLIF(l.description, ''), e.description) AS description, l.account_id, l.debit, l.department_id`).
+		Joins("JOIN ledger_journal_entries e ON e.id = l.entry_id").
+		Where("e.company_id = ? AND e.status = ? AND e.reversal_of_id IS NULL AND NOT e.is_closing AND NOT e.is_auto_reversal AND l.debit > 0",
+			uuidOf(companyID), vo.EntryPosted)
+	if q.EntryID != nil {
+		db = db.Where("l.entry_id = ? AND l.line_no = ?", uuidOf(*q.EntryID), q.LineNo)
+	}
+	if len(q.AccountIDs) > 0 {
+		ids := make([]uuid.UUID, len(q.AccountIDs))
+		for i, id := range q.AccountIDs {
+			ids[i] = uuidOf(id)
+		}
+		db = db.Where("l.account_id IN ?", ids)
+	}
+	if q.From != nil {
+		db = db.Where("e.entry_date >= ?", *q.From)
+	}
+	if q.To != nil {
+		db = db.Where("e.entry_date <= ?", *q.To)
+	}
+	var rows []struct {
+		EntryID      uuid.UUID
+		LineNo       int
+		EntryNo      *string
+		EntryDate    time.Time
+		Reference    string
+		Description  string
+		AccountID    uuid.UUID
+		Debit        decimal.Decimal
+		DepartmentID *uuid.UUID
+	}
+	if err := db.Order("e.entry_date DESC, e.entry_no DESC, l.line_no").Limit(q.Limit).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]dto.DebitLine, len(rows))
+	for i, x := range rows {
+		out[i] = dto.DebitLine{EntryID: vo.EntryID(x.EntryID), LineNo: x.LineNo, Date: gp.DateUTC(x.EntryDate), Reference: x.Reference,
+			Description: x.Description, AccountID: vo.AccountID(x.AccountID), Amount: x.Debit}
+		if x.EntryNo != nil {
+			out[i].EntryNo = *x.EntryNo
+		}
+		if x.DepartmentID != nil {
+			d := vo.DepartmentID(*x.DepartmentID)
+			out[i].DepartmentID = &d
+		}
+	}
+	return out, nil
+}

@@ -722,6 +722,34 @@ HR บันทึกงานและตั้งค้างจ่ายเ�
 | GET | `/hr-payroll-exports/pnd1?month=` | `hr.report:read` | ไฟล์ข้อความ ภ.ง.ด.1: `ลำดับ\|เลขบัตร\|คำนำหน้า\|ชื่อ\|นามสกุล\|ที่อยู่\|วันที่จ่าย (พ.ศ.)\|1\|เงินได้\|ภาษี\|1` CRLF |
 | GET | `/hr-payroll-exports/sso?month=&paid_date=` | `hr.report:read` | สปส.1-10 ความยาวคงที่ TIS-620 (record 1 หัว / 2 ผู้ประกันตน) |
 
+## 4.14 Endpoint — assets (ทรัพย์สินถาวร)
+
+ราคาทุนลงบัญชีไว้แล้วตอนซื้อ — ทะเบียนอ้างบรรทัดรายการบัญชีนั้น; module นี้ลงบัญชีเฉพาะค่าเสื่อมและการจำหน่าย
+
+| Method | Path | สิทธิ์ | หมายเหตุ |
+|---|---|---|---|
+| GET / PUT | `/fixed-asset-settings` | `assets.asset:read` / `assets.settings:manage` | `journal_id, disposal_account_id` |
+| GET / POST | `/fixed-asset-categories` | `assets.asset:read` / `assets.settings:manage` | `?q=&status=&sort=code\|name\|updated_at`; body `code, name, cost_account_id, depreciable, accumulated_account_id, expense_account_id, useful_life_months, status` |
+| GET / PUT | `/fixed-asset-categories/{categoryID}` | เหมือนบน | response มี `asset_count` |
+| GET | `/fixed-asset-sources?category_id=&from=&to=` | `assets.asset:manage` | บรรทัดเดบิตบัญชีราคาทุนของหมวดที่ยังขึ้นทะเบียนไม่ครบ: `entry_id, entry_no, line_no, date, reference, description, amount, registered, remaining, department` |
+| GET / POST | `/fixed-assets` | `assets.asset:read` / `manage` | `?q=&category_id=&department_id=&status=&sort=asset_no\|name\|acquired_on\|cost`; body `source (ledger\|opening), entry_id, line_no` (ledger) / `opening_as_of, opening_accumulated` (opening), `name, category_id, acquired_on, in_service_on (ไม่ส่ง = วันที่ได้มา), cost, salvage_value, useful_life_months, department_id, location, note` — ledger: ไม่ส่งราคาทุน / วันที่ / แผนก = ใช้ของบรรทัด |
+| GET / PUT | `/fixed-assets/{assetID}` | เหมือนบน | response มี `accumulated_depreciation, book_value, monthly_depreciation, fully_depreciated_on, has_depreciation, source, disposal, depreciation[], transfers[]`; แผนก / สถานที่เปลี่ยนผ่าน transfer; มีค่าเสื่อมแล้วแก้ข้อมูลที่มีผลต่อค่าเสื่อม = 422 |
+| POST | `/fixed-assets/{assetID}/cancel` | `manage` | เฉพาะที่ยังไม่มีค่าเสื่อม |
+| POST | `/fixed-assets/{assetID}/transfer` | `manage` | body `date, department_id, location, note` — ไม่เปลี่ยน = 422 |
+| POST | `/fixed-assets/{assetID}/dispose` | `assets.asset:dispose` | body `kind (sale\|write_off), date, reference, note` → ลงบัญชีค่าเสื่อมถึงวันจำหน่าย + ตัดราคาทุน / ค่าเสื่อมสะสม (ดู FA-09) |
+| POST | `/fixed-assets/{assetID}/cancel-disposal` | `dispose` | กลับรายการบัญชีการจำหน่าย |
+| GET | `/depreciation-runs` | `assets.asset:read` | `?year=&status=&sort=period\|created_at` |
+| GET | `/depreciation-runs/preview?year=&month=` | `assets.asset:read` | ตัวอย่างยอดต่อทรัพย์สิน (ไม่บันทึก) |
+| POST | `/depreciation-runs` | `assets.depreciation:post` | body `year, month` — เดือนที่มีแล้ว = 409; ก่อนเดือนล่าสุด / ไม่มียอด = 422 |
+| GET | `/depreciation-runs/{runID}` | `read` | มี `lines[{asset, category, amount, department}]` |
+| POST | `/depreciation-runs/{runID}/cancel` | `post` | เฉพาะเดือนล่าสุด; มีทรัพย์สินที่จำหน่ายภายหลัง = 422 |
+
+### รายงาน (`assets.report:read`) — ผ่าน `GET /reports?book=`
+
+| `book` | parameter | ผลลัพธ์ |
+|---|---|---|
+| `fixed-asset-register` | `end_date` (ไม่ส่ง = วันนี้), `category_id, q, page, page_size` | `rows` = ทรัพย์สินที่มีอยู่ ณ วันที่ + `cost, accumulated_depreciation, book_value` และ `totals` ของทุกแถว |
+
 ## Dashboard (ภาพรวมของแต่ละแอป)
 
 `GET /companies/{companyID}/dashboards/{app}?start_date=&end_date=` — ต้องส่งทั้งสองวัน (ผิด = 400 `invalid_query_parameter`), อ่านอย่างเดียวไม่ใช้ transaction, แต่ละ module ใช้ aggregate query ไม่เกิน ~5 ครั้ง
