@@ -222,3 +222,22 @@ func (m *Module) Permissions() []string {
 	}
 	return out
 }
+
+// AuditTables: ตารางของ organization ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	companies := r("organization", "organization_companies", "code")
+	companies.CompanyColumn = "id"
+	return []integration.AuditTable{
+		companies,
+		r("organization", "organization_branches", "code"),
+		r("organization", "organization_business_units", "code"),
+		r("organization", "organization_departments", "code"),
+		r("organization", "organization_cost_centers", "code"),
+		r("organization", "organization_project_sites", "code"),
+		r("organization", "organization_document_templates", "name"),
+		k("organization", "organization_document_numberings", "doc_type"),
+		r("organization", "organization_fiscal_years", "year"),
+		c("organization", "organization_fiscal_periods", "organization_fiscal_years", "fiscal_year_id", "year", "period_no"),
+	}
+}

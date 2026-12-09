@@ -196,6 +196,14 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 
 ยอดที่ขึ้นทะเบียนจากบรรทัดรายการบัญชีรวมกันไม่เกินยอดของบรรทัด — ตรวจภายใต้ `pg_advisory_xact_lock` ต่อบรรทัด
 
+## 3.3.8 ตาราง — audit (ประวัติการใช้งาน)
+
+| ตาราง | หน้าที่ | หมายเหตุ |
+|---|---|---|
+| `audit_logs` | 1 แถว = แถวข้อมูลที่ถูกเขียน 1 ครั้ง: `company_id`, `tx_id` (`txid_current()`), `at`, `user_id` (null = ระบบ), `module`, `entity_type` / `entity_id` / `label` (รายการ — ตารางลูกใช้เอกสารแม่), `action` (CHECK create / update / status / delete), `source_table`, `row_key` (เช่น line_no), `changes` jsonb `{คอลัมน์: [เดิม, ใหม่]}` | เขียนโดย trigger `audit_row()` เท่านั้น; index `(company_id, at desc)`, `(company_id, entity_type, entity_id)`, `(company_id, user_id, at desc)` |
+
+trigger `audit_row` ติดตั้งบนตารางที่ module ประกาศ (ดู 02-architecture 2.7.1) — `TG_ARGV` = module, คอลัมน์ id, คอลัมน์บริษัท, คอลัมน์ป้าย, ตารางแม่, FK ไปแม่, ป้ายของแม่, คอลัมน์คีย์ของแถว; ตารางลูกหาบริษัท / ป้ายจากแม่ (1 SELECT ด้วย PK)
+
 ## 3.4 ข้อตกลงด้านข้อมูล
 
 | เรื่อง | ข้อตกลง |

@@ -233,6 +233,7 @@ export const apps: readonly AppDefinition[] = [
       { path: 'numbering', permission: 'organization.numbering:read' },
       { path: 'templates', permission: 'organization.document_template:read' },
       { path: 'company', permission: 'organization.company:read' },
+      { path: 'audit', permission: 'audit.log:read' },
     ],
   },
   {

@@ -17,6 +17,8 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"apexis/backend/internal/platform/actor"
 )
 
 type Config struct {
@@ -84,11 +86,17 @@ type txKey struct{}
 var ErrNoTransaction = errors.New("database: operation requires a transaction from the use case")
 
 // WithinTransaction เปิด transaction ใหม่ หรือ join ของเดิมถ้า ctx มี transaction อยู่แล้ว
+// ctx มีผู้ใช้ (actor.With) = ตั้ง apexis.user_id เฉพาะ transaction นี้ (set_config ..., true) ก่อนเรียก fn — 1 round trip
 func WithinTransaction(ctx context.Context, db *gorm.DB, fn func(ctx context.Context) error) error {
 	if _, ok := ctx.Value(txKey{}).(*gorm.DB); ok {
 		return fn(ctx)
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if id, ok := actor.From(ctx); ok {
+			if err := tx.Exec("SELECT set_config('apexis.user_id', ?, true)", id.String()).Error; err != nil {
+				return err
+			}
+		}
 		return fn(context.WithValue(ctx, txKey{}, tx))
 	})
 }

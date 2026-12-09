@@ -222,3 +222,30 @@ func (m *Module) SettlePayroll(ctx context.Context, companyID, _ uuid.UUID, doc 
 func (m *Module) UnsettlePayroll(ctx context.Context, companyID, documentID uuid.UUID) error {
 	return reject(m.UseCases.PayrollFinance.Unpay(ctx, vo.CompanyID(companyID), documentID))
 }
+
+// AuditTables: ตารางของ hr ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		k("hr", "hr_settings", ""),
+		r("hr", "hr_contractors", "code"),
+		r("hr", "hr_contractor_rates", ""),
+		r("hr", "hr_work_logs", ""),
+		r("hr", "hr_jobs", ""),
+		r("hr", "hr_adjustment_types", "code"),
+		r("hr", "hr_pay_runs", "document_no"),
+		c("hr", "hr_pay_run_adjustments", "hr_pay_runs", "pay_run_id", "document_no", "line_no"),
+		r("hr", "hr_advances", "document_no"),
+		k("hr", "hr_payroll_settings", ""),
+		r("hr", "hr_employees", "code"),
+		r("hr", "hr_employee_salaries", ""),
+		c("hr", "hr_tax_allowances", "hr_employees", "employee_id", "code", "year"),
+		r("hr", "hr_leave_types", "code"),
+		r("hr", "hr_leaves", ""),
+		r("hr", "hr_time_records", ""),
+		r("hr", "hr_income_types", "code"),
+		r("hr", "hr_employee_loans", "document_no"),
+		r("hr", "hr_payroll_runs", "document_no"),
+		c("hr", "hr_payroll_lines", "hr_payroll_runs", "run_id", "document_no", "line_no"),
+	}
+}

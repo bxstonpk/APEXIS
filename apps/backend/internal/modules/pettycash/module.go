@@ -195,3 +195,15 @@ func (m *Module) InputVatRows(ctx context.Context, companyID uuid.UUID, start, e
 	}
 	return out, nil
 }
+
+// AuditTables: ตารางของ pettycash ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("pettycash", "petty_cash_funds", "code"),
+		r("pettycash", "petty_cash_vouchers", "document_no"),
+		c("pettycash", "petty_cash_voucher_lines", "petty_cash_vouchers", "voucher_id", "document_no", "line_no"),
+		r("pettycash", "petty_cash_replenishments", "document_no"),
+		k("pettycash", "petty_cash_settings", ""),
+	}
+}

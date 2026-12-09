@@ -4,6 +4,9 @@ import { appConfig, format, texts } from '@/config'
 import { appAvailableFor, appTexts, companyPath, findApp, visibleApps, type AppDefinition } from '@/config/apps'
 import { businessTypeName } from '@/config/businessTypes'
 import { NavSkeleton, PageSkeleton } from '@/features/loading/PageSkeleton'
+import { HistoryButton } from '@/features/audit/HistoryButton'
+import { auditPermission } from '@/features/audit/types'
+import { can } from '@/lib/permissions'
 import { getCompanyContext } from '@/lib/server/company'
 import { AppNav } from './AppNav'
 import { CloseAppButton } from './CloseAppButton'
@@ -77,7 +80,12 @@ async function AppShellContent({ companyId, appKey, children }: { companyId: str
       companyId={companyId}
       app={app}
       nav={<AppNav items={items} label={texts.shell.menu} />}
-      company={<span className="ml-auto hidden max-w-60 shrink-0 truncate pl-4 text-[13px] text-white/60 lg:inline">{ctx.company.name}</span>}
+      company={
+        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2 pl-2">
+          {can(ctx.permissions, auditPermission) && <HistoryButton companyId={companyId} />}
+          <span className="hidden max-w-60 truncate pl-2 text-[13px] text-white/60 lg:inline">{ctx.company.name}</span>
+        </div>
+      }
     >
       {children}
     </Frame>

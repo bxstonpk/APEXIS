@@ -107,3 +107,15 @@ func (m *Module) Permissions() []string {
 	}
 	return out
 }
+
+// AuditTables: ตารางของ assets ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		k("assets", "fixed_asset_settings", ""),
+		r("assets", "fixed_asset_categories", "code"),
+		r("assets", "fixed_assets", "asset_no"),
+		c("assets", "fixed_asset_transfers", "fixed_assets", "asset_id", "asset_no", ""),
+		r("assets", "fixed_asset_depreciation_runs", "document_no"),
+	}
+}
