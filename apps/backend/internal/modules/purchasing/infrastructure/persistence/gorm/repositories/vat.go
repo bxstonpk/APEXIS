@@ -113,7 +113,7 @@ func (r *ReportRepository) UndueInputVat(ctx context.Context, companyID vo.Compa
 		res.Items[i] = dto.UndueInputVatRow{
 			Invoice: dto.Ref{ID: x.ID.String(), Code: x.DocumentNo, Name: x.SupplierInvoiceNo}, Date: gp.DateUTC(x.PostingDate),
 			Supplier: dto.Ref{ID: x.SupplierID.String(), Code: x.SupplierCode, Name: x.SupplierName},
-			Gross: x.Gross, VatTotal: x.VatTotal, VatRecognized: x.VatRecognized, VatCredited: x.VatCredited, VatUndue: x.VatUndue,
+			Gross:    x.Gross, VatTotal: x.VatTotal, VatRecognized: x.VatRecognized, VatCredited: x.VatCredited, VatUndue: x.VatUndue,
 		}
 	}
 	if len(rows) > 0 {
@@ -190,6 +190,28 @@ func (r *ReportRepository) InputVat(ctx context.Context, companyID vo.CompanyID,
 }
 
 // VatTotals — 1 query: ยอดรวมภาษีซื้อ (ใบแจ้งหนี้ - ใบลดหนี้) ของช่วงวันที่ สำหรับสรุป ภ.พ.30
+// OnOrder — 1 query: SUM(สั่ง - รับแล้ว) ของบรรทัดใบสั่งซื้อที่อนุมัติ (ยังไม่ปิด / ยกเลิก)
+func (r *ReportRepository) OnOrder(ctx context.Context, companyID vo.CompanyID, itemIDs []vo.ItemID) (map[vo.ItemID]decimal.Decimal, error) {
+	ids := make([]uuid.UUID, len(itemIDs))
+	for i, id := range itemIDs {
+		ids[i] = uuidOf(id)
+	}
+	var rows []struct {
+		ItemID   uuid.UUID
+		Quantity decimal.Decimal
+	}
+	err := database.Conn(ctx, r.db).Table("purchasing_order_lines AS l").
+		Select("l.item_id, SUM(l.quantity - l.received_qty) AS quantity").
+		Joins("JOIN purchasing_orders AS o ON o.id = l.order_id").
+		Where("o.company_id = ? AND o.status = 'approved' AND l.item_id IN ? AND l.quantity > l.received_qty", uuidOf(companyID), ids).
+		Group("l.item_id").Scan(&rows).Error
+	out := make(map[vo.ItemID]decimal.Decimal, len(rows))
+	for _, x := range rows {
+		out[vo.ItemID(x.ItemID)] = x.Quantity
+	}
+	return out, err
+}
+
 func (r *ReportRepository) VatTotals(ctx context.Context, companyID vo.CompanyID, start, end time.Time) (dto.VatTotals, error) {
 	cte, args := inputVatRows(uuidOf(companyID), start, end, nil)
 	var t struct {

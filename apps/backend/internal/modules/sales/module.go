@@ -61,6 +61,8 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, invent
 		Inventory:    services.NewInventory(inventory),
 		Settings:     gormrepo.NewSettingsRepository(db),
 		Customers:    gormrepo.NewCustomerRepository(db),
+		PriceGroups:  gormrepo.NewPriceGroupRepository(db),
+		Prices:       gormrepo.NewPriceRepository(db),
 		Sequence:     gormrepo.NewSequenceRepository(),
 		Quotations:   gormrepo.NewQuotationRepository(db),
 		Orders:       gormrepo.NewOrderRepository(db),

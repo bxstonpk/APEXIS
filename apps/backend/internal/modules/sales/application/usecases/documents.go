@@ -373,9 +373,12 @@ func (uc *InvoiceUseCases) Create(ctx context.Context, in dto.Create[dto.SaleInp
 			}
 			lines[i] = entities.InvoiceLine{
 				OrderLineNo: h.orderLines[i], ItemID: l.ItemID, Description: l.Description, Service: item.Service, Quantity: l.Quantity,
-				UnitPrice: l.UnitPrice, Amounts: services.LineAmounts(l.Quantity, l.UnitPrice, h.terms.Vat, s.AmountDecimals), RevenueAccountID: *revenue,
-				CostLine: entities.CostLine{Cost: decimal.Zero},
+				UnitPrice: l.UnitPrice, RevenueAccountID: *revenue, CostLine: entities.CostLine{Cost: decimal.Zero},
 			}
+		}
+		discount, err := entities.PriceInvoiceLines(lines, d.Discount, h.terms.Vat, s.AmountDecimals)
+		if err != nil {
+			return err
 		}
 		stock := entities.Stock{System: system}
 		if d.Kind == vo.KindInvoice {
@@ -402,7 +405,7 @@ func (uc *InvoiceUseCases) Create(ctx context.Context, in dto.Create[dto.SaleInp
 		}
 		state := entities.InvoiceState{
 			CompanyID: in.CompanyID, Kind: d.Kind, CustomerID: h.customerID, BillTo: billTo, Date: d.Date,
-			Reference: d.Reference, Description: d.Description, Vat: h.terms.Vat, Stock: stock, Lines: lines, Deposits: deposits,
+			Reference: d.Reference, Description: d.Description, Vat: h.terms.Vat, Discount: discount, Stock: stock, Lines: lines, Deposits: deposits,
 			Posting: entities.Posting{DocumentNo: no, FiscalYear: period.FiscalYear, PeriodID: period.ID, By: in.UserID, At: uc.now()},
 		}
 		if h.order != nil {

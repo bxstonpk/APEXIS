@@ -207,3 +207,41 @@ func (l *Ledger) DebitLine(ctx context.Context, companyID vo.CompanyID, entryID 
 	x, found, err := l.ledger.PostedDebitLine(ctx, uuid.UUID(companyID), uuid.UUID(entryID), lineNo)
 	return toLine(x), found, err
 }
+
+// ---------- purchasing ----------
+
+type PurchasingAccess interface {
+	PurchaseDocuments(ctx context.Context, companyID uuid.UUID, entryIDs []uuid.UUID) ([]integration.PurchaseEntryDoc, error)
+}
+
+var _ ports.Purchasing = (*Purchasing)(nil)
+
+// Purchasing: ไม่มี module จัดซื้อ (nil) = ไม่มีเอกสารซื้อ
+type Purchasing struct{ src PurchasingAccess }
+
+func NewPurchasing(p PurchasingAccess) *Purchasing { return &Purchasing{src: p} }
+
+func (p *Purchasing) Documents(ctx context.Context, companyID vo.CompanyID, entryIDs []vo.EntryID) (map[vo.EntryID]ports.PurchaseDoc, error) {
+	out := map[vo.EntryID]ports.PurchaseDoc{}
+	if p.src == nil || len(entryIDs) == 0 {
+		return out, nil
+	}
+	docs, err := p.src.PurchaseDocuments(ctx, uuid.UUID(companyID), toUUIDs(entryIDs))
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range docs {
+		id := vo.EntryID(d.EntryID)
+		if _, dup := out[id]; dup {
+			continue // ใบรับสินค้ามาก่อนใบแจ้งหนี้ของรายการเดียวกันไม่เกิด — กันไว้: ใช้เอกสารแรก
+		}
+		doc := ports.PurchaseDoc{EntryID: id, Type: d.Type, ID: d.ID.String(), DocumentNo: d.DocumentNo,
+			Supplier: ports.Ref{Code: d.Supplier.Code, Name: d.Supplier.Name}, Items: make([]ports.PurchaseItem, len(d.Items))}
+		for i, x := range d.Items {
+			doc.Items[i] = ports.PurchaseItem{AccountID: vo.AccountID(x.AccountID), Item: ports.Ref{Code: x.Item.Code, Name: x.Item.Name},
+				Description: x.Description, Quantity: x.Quantity, Amount: x.Amount}
+		}
+		out[id] = doc
+	}
+	return out, nil
+}

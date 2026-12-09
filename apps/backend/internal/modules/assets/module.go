@@ -7,7 +7,8 @@
 //   - จำหน่าย: Dr ค่าเสื่อมถึงวันจำหน่าย, Dr ค่าเสื่อมสะสม, Dr กำไร (ขาดทุน) จากการจำหน่าย (มูลค่าตามบัญชี) / Cr ราคาทุน
 //     รายได้จากการขายออกใบกำกับภาษีในระบบขาย (เงินรับในการเงิน) เครดิตบัญชีกำไร (ขาดทุน) จากการจำหน่ายบัญชีเดียวกัน
 //
-// พึ่งพา module อื่นผ่าน interface เท่านั้น: identity (สิทธิ์), organization (บริษัท / งวด / เลขที่ / แผนก), ledger (บัญชี / ลงรายการ)
+// พึ่งพา module อื่นผ่าน interface เท่านั้น: identity (สิทธิ์), organization (บริษัท / งวด / เลขที่ / แผนก), ledger (บัญชี / ลงรายการ),
+// purchasing (เอกสารซื้อของบรรทัดที่มา — แสดงในรายการรอขึ้นทะเบียน)
 package assets
 
 import (
@@ -38,6 +39,7 @@ type Identity interface {
 type (
 	Organization = services.OrganizationAccess
 	Ledger       = services.LedgerAccess
+	Purchasing   = services.PurchasingAccess
 )
 
 type Module struct {
@@ -46,13 +48,15 @@ type Module struct {
 	handler  *handlers.Handler
 }
 
-func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger) *Module {
+// purchasing = nil ได้ (ไม่แสดงเอกสารซื้อของบรรทัดที่มา)
+func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, purchasing Purchasing) *Module {
 	org.RegisterDocumentTypes(DocumentTypes()...)
 	uc := usecases.New(usecases.Deps{
 		Tx:         gp.NewTransactionManager(db),
 		Auth:       services.NewIdentity(identity),
 		Org:        services.NewOrganization(org),
 		Ledger:     services.NewLedger(ledger),
+		Purchasing: services.NewPurchasing(purchasing),
 		Settings:   gormrepo.NewSettingsRepository(db),
 		Categories: gormrepo.NewCategoryRepository(db),
 		Assets:     gormrepo.NewAssetRepository(db),

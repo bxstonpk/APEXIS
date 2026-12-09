@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"apexis/backend/internal/modules/sales/domain/services"
 	vo "apexis/backend/internal/modules/sales/domain/value_objects"
 	"apexis/backend/internal/platform/listing"
 )
@@ -69,6 +70,7 @@ type SaleInput struct {
 	PriceIncludesVat bool
 	VatRate          *vo.Money
 	Lines            []SaleLineInput
+	Discount         services.Discount // ส่วนลดท้ายบิลของใบนี้ (อ้างใบสั่งขาย: หน้าจอเติมให้ตามสัดส่วนของใบสั่งขาย)
 	Date             time.Time
 	WarehouseID      *vo.WarehouseID
 	Reference        string
@@ -133,10 +135,11 @@ var (
 )
 
 type CustomerFilter struct {
-	Search   string
-	Statuses []vo.Status
-	Sort     []listing.Sort
-	Page     listing.Page
+	Search       string
+	Statuses     []vo.Status
+	PriceGroupID *vo.PriceGroupID
+	Sort         []listing.Sort
+	Page         listing.Page
 }
 
 // DocumentFilter: ?q=&status=&customer_id=&order_id=&item_id=&start_date=&end_date=&sort=&page=&page_size=
@@ -223,6 +226,7 @@ type Customer struct {
 	PaymentTermDays int
 	TaxType         string
 	CreditLimit     *vo.Money
+	PriceGroup      *Ref
 	Status          string
 	Branches        []CustomerBranch // สาขาเพิ่มเติม — เฉพาะ Get (รายการไม่โหลด)
 }
@@ -248,12 +252,20 @@ type SalesDocSummary struct {
 	Status           string
 }
 
+// Discount คือส่วนลดท้ายบิล: Kind none | percent | amount, Value = ร้อยละ / ยอดที่ตั้ง, Amount = ยอดส่วนลดจริง
+type Discount struct {
+	Kind   string
+	Value  vo.Money
+	Amount vo.Money
+}
+
 type SalesLine struct {
 	LineNo      int
 	Item        Ref
 	Description string
 	Quantity    vo.Quantity
 	UnitPrice   vo.Money
+	Discount    vo.Money // ส่วนลดท้ายบิลที่กระจายมาบรรทัดนี้
 	Amounts     Totals
 	Delivered   vo.Quantity // เฉพาะใบสั่งขาย
 	Invoiced    vo.Quantity
@@ -266,6 +278,7 @@ type Quotation struct {
 	PaymentTermDays int
 	OrderID         *string
 	CreatedBy       string
+	Discount        Discount
 	Lines           []SalesLine
 }
 
@@ -279,6 +292,7 @@ type Order struct {
 	ApprovedAt      *time.Time
 	ClosedAt        *time.Time
 	CancelledAt     *time.Time
+	Discount        Discount
 	Lines           []SalesLine
 	Warnings        []string // เช่น เกินวงเงินเครดิต (ตอนอนุมัติ — ไม่บันทึก)
 }
@@ -310,6 +324,7 @@ type InvoiceLine struct {
 	Service          bool
 	Quantity         vo.Quantity
 	UnitPrice        vo.Money
+	Discount         vo.Money
 	Amounts          Totals
 	RevenueAccountID string
 	Cost             vo.Money
@@ -405,6 +420,7 @@ type Invoice struct {
 	PriceIncludesVat bool
 	Reference        string
 	Description      string
+	Discount         Discount
 	Lines            []InvoiceLine
 	DepositsApplied  []DepositApplied
 	VatRecognitions  []VatRecognition

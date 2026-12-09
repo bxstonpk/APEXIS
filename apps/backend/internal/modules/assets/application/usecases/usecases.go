@@ -25,6 +25,7 @@ type Deps struct {
 	Auth       ports.Authorizer
 	Org        ports.Organization
 	Ledger     ports.Ledger
+	Purchasing ports.Purchasing
 	Settings   repositories.SettingsRepository
 	Categories repositories.CategoryRepository
 	Assets     repositories.AssetRepository
@@ -46,7 +47,7 @@ func New(d Deps) *UseCases {
 	if d.Clock == nil {
 		d.Clock = func() time.Time { return time.Now().UTC() }
 	}
-	b := base{tx: d.Tx, auth: d.Auth, org: d.Org, ledger: d.Ledger, settings: d.Settings, categories: d.Categories, assets: d.Assets,
+	b := base{tx: d.Tx, auth: d.Auth, org: d.Org, ledger: d.Ledger, purchasing: d.Purchasing, settings: d.Settings, categories: d.Categories, assets: d.Assets,
 		runs: d.Runs, seq: d.Sequence, now: d.Clock}
 	return &UseCases{
 		Settings:   &SettingsUseCases{base: b},
@@ -62,6 +63,7 @@ type base struct {
 	auth       ports.Authorizer
 	org        ports.Organization
 	ledger     ports.Ledger
+	purchasing ports.Purchasing
 	settings   repositories.SettingsRepository
 	categories repositories.CategoryRepository
 	assets     repositories.AssetRepository

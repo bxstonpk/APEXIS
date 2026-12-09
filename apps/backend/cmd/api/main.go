@@ -141,6 +141,8 @@ func run(logger *slog.Logger) error {
 	inventoryModule.RegisterRoutes(mux)
 	purchasingModule := purchasing.New(db, identityModule, organizationModule, ledgerModule, inventoryModule)
 	purchasingModule.RegisterRoutes(mux)
+	// รายงานจุดสั่งซื้อของคลังใช้จำนวนค้างรับของใบสั่งซื้อ (จัดซื้อพึ่งพา inventory จึงผูกภายหลัง)
+	inventoryModule.UsePurchasing(purchasingModule)
 	salesModule := sales.New(db, identityModule, organizationModule, ledgerModule, inventoryModule)
 	salesModule.RegisterRoutes(mux)
 	// เงินสดย่อย: บันทึกเอกสาร (กองทุน / ใบสำคัญจ่าย / คำขอเบิกชดเชย) — การเงินเป็นคนจ่ายคำขอ
@@ -156,7 +158,7 @@ func run(logger *slog.Logger) error {
 	manufacturingModule := manufacturing.New(db, identityModule, organizationModule, ledgerModule, inventoryModule)
 	manufacturingModule.RegisterRoutes(mux)
 	// ทรัพย์สินถาวร: ขึ้นทะเบียนจากบรรทัดบัญชีราคาทุนที่ผ่านแล้ว / ยกมา, ค่าเสื่อมประจำเดือน, โอนย้าย, ขาย / ตัดจำหน่าย
-	assetsModule := assets.New(db, identityModule, organizationModule, ledgerModule)
+	assetsModule := assets.New(db, identityModule, organizationModule, ledgerModule, purchasingModule)
 	assetsModule.RegisterRoutes(mux)
 	// ประวัติการเปลี่ยนแปลงข้อมูลของทุก module (อ่านอย่างเดียว)
 	auditModule := audit.New(db, identityModule)

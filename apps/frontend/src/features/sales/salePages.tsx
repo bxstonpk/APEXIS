@@ -16,7 +16,7 @@ import { PrintToolbar } from './PrintToolbar'
 import { SaleForm } from './SaleForm'
 import { TaxInvoiceAction } from './TaxInvoiceAction'
 import { DOC_QUERY_KEYS, perms, SALE_MENU, saleApi, salesApi, salesPage, type Invoice, type Order, type SaleKind } from './types'
-import { dateText, EntryLink, Facts, LinesTable } from './Views'
+import { activeDiscount, dateText, discountLabel, EntryLink, Facts, lineBase, LinesTable } from './Views'
 
 /**
  * หน้าของเอกสารขาย (server) — ขายสินค้า (invoices: ซื้อขาย / ผลิต) / ใบแจ้งหนี้ค่าบริการ (service-invoices: บริการ / ก่อสร้าง)
@@ -76,6 +76,7 @@ export async function SaleNewPage({ companyId, kind, orderId }: { companyId: str
             items: salesApi.items(companyId),
             warehouses: salesApi.warehouses(companyId),
             openDeposits: `${salesApi.deposits(companyId)}/open`,
+            prices: salesApi.prices(companyId),
           }}
         />
       )}
@@ -160,7 +161,7 @@ export async function SaleViewPage({ companyId, kind, docId, sp }: { companyId: 
             description: l.description,
             quantity: l.quantity,
             unitPrice: l.unit_price,
-            amount: inv.price_includes_vat ? l.amounts.gross : l.amounts.net,
+            amount: lineBase(l, inv.price_includes_vat),
             extra:
               toUnits(l.credited_amount) > 0n ? (
                 <span className="mt-1 block text-[12px] text-ink-muted">
@@ -170,6 +171,7 @@ export async function SaleViewPage({ companyId, kind, docId, sp }: { companyId: 
               ) : undefined,
           }))}
           totals={inv.totals}
+          discount={inv.discount}
           vatRate={inv.vat_rate}
           inclusive={inv.price_includes_vat}
         />
@@ -264,8 +266,10 @@ export async function SalePrintPage({ companyId, kind, docId, as }: { companyId:
   const depositTotal = deposits.reduce((s, d) => s + toUnits(d.amount) + toUnits(d.vat), 0n)
   // หักมัดจำ (รวม VAT ของมัดจำ) แล้วแสดงยอดที่ต้องชำระ — จำนวนเงินตัวอักษร = ยอดที่ต้องชำระ
   const payable = unitsToDecimal(toUnits(inv.totals.gross) - depositTotal)
+  const disc = activeDiscount(inv.discount)
   const totals: PrintTotal[] = [
-    { label: p.subtotal, value: inv.totals.net },
+    ...(disc ? [{ label: p.subtotal, value: disc.subtotal }, { label: discountLabel(disc), value: `-${disc.amount}` }] : []),
+    { label: disc ? p.afterDiscount : p.subtotal, value: inv.totals.net },
     ...(vat ? [{ label: format(p.vat, { rate: inv.vat_rate }), value: inv.totals.vat }] : []),
     { label: p.grand, value: inv.totals.gross, strong: depositTotal === 0n },
     ...deposits.map((d) => ({ label: format(p.lessDeposit, { no: d.deposit.document_no }), value: unitsToDecimal(-(toUnits(d.amount) + toUnits(d.vat))) })),
@@ -296,7 +300,7 @@ export async function SalePrintPage({ companyId, kind, docId, as }: { companyId:
           detail: l.description || undefined,
           quantity: l.quantity,
           unitPrice: l.unit_price,
-          amount: inv.price_includes_vat ? l.amounts.gross : l.amounts.net,
+          amount: lineBase(l, inv.price_includes_vat),
         }))}
         totals={totals}
         amountInWords={payable}

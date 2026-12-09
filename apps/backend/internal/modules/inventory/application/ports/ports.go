@@ -45,6 +45,12 @@ type Organization interface {
 	DocumentFormat(ctx context.Context, companyID vo.CompanyID, docType string) (numbering.Format, error)
 }
 
+// Purchasing คือสิ่งที่ inventory ต้องการจากจัดซื้อ (ผูกหลังสร้าง module — ไม่ผูก = ไม่มีค้างรับ)
+type Purchasing interface {
+	// OnOrder: จำนวนสั่งซื้อค้างรับ (ใบสั่งซื้อที่อนุมัติ) ต่อสินค้า — สินค้าที่ไม่มีค้างรับไม่อยู่ใน map
+	OnOrder(ctx context.Context, companyID vo.CompanyID, itemIDs []vo.ItemID) (map[vo.ItemID]vo.Quantity, error)
+}
+
 // Ledger คือสิ่งที่ inventory ต้องการจาก ledger module (เข้าร่วม transaction ใน ctx)
 // error กฎบัญชีของ ledger ถูกห่อเป็น integration.ErrRejected
 type Ledger interface {

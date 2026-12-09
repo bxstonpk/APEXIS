@@ -101,7 +101,8 @@ type CustomerData struct {
 	AddressDetail   thaiaddress.Address // ที่อยู่ตามแบบสรรพากร — Address = ข้อความที่ประกอบจากช่องเหล่านี้
 	PaymentTermDays int
 	TaxType         vo.TaxType
-	CreditLimit     *vo.Money // nil = ไม่จำกัด
+	CreditLimit     *vo.Money        // nil = ไม่จำกัด
+	PriceGroupID    *vo.PriceGroupID // กลุ่มราคา (nil = ไม่มี) — use case ตรวจว่ามีอยู่และใช้งาน
 	Status          vo.Status
 	Branches        []CustomerBranch // สาขาเพิ่มเติม (ไม่รวมสาขาหลัก)
 }
@@ -187,6 +188,7 @@ func normalizeCustomer(d CustomerData, amountDecimals int) (CustomerData, error)
 		v := *l
 		out.CreditLimit = &v
 	}
+	out.PriceGroupID = d.PriceGroupID
 	if out.Status, err = vo.ParseStatus(string(d.Status)); err != nil {
 		return CustomerData{}, err
 	}
@@ -218,18 +220,30 @@ type Terms struct {
 	PaymentTermDays int
 }
 
-// Priced คือบรรทัดที่ผ่านการตรวจ + ยอดต่อบรรทัด / ยอดรวม
+// Priced คือบรรทัดที่ผ่านการตรวจ + ยอดต่อบรรทัด (หลังหักส่วนลดท้ายบิลที่กระจายแล้ว) / ยอดรวม
+//
+//	Subtotal: ยอดก่อนส่วนลด (จำนวน × ราคา ตามราคาในเอกสาร); DiscountTotal = ผลรวมของ LineDiscounts
 type Priced struct {
-	Lines   []LineData
-	Amounts []services.Amounts
-	Totals  services.Amounts
+	Lines         []LineData
+	Amounts       []services.Amounts
+	LineDiscounts []vo.Money
+	Discount      services.Discount
+	Subtotal      vo.Money
+	DiscountTotal vo.Money
+	Totals        services.Amounts
 }
 
-func price(lines []LineData, terms Terms, dec Decimals) (Priced, error) {
+func price(lines []LineData, terms Terms, discount services.Discount, dec Decimals) (Priced, error) {
 	if len(lines) == 0 || len(lines) > MaxLines {
 		return Priced{}, fmt.Errorf("%w: a document must have 1 to %d lines", domain.ErrInvalidLine, MaxLines)
 	}
-	out := Priced{Lines: make([]LineData, len(lines)), Amounts: make([]services.Amounts, len(lines)), Totals: services.ZeroAmounts()}
+	discount, err := discount.Validate(dec.Amount)
+	if err != nil {
+		return Priced{}, err
+	}
+	out := Priced{Lines: make([]LineData, len(lines)), Amounts: make([]services.Amounts, len(lines)), Totals: services.ZeroAmounts(),
+		Discount: discount, Subtotal: decimal.Zero}
+	bases := make([]vo.Money, len(lines))
 	for i, l := range lines {
 		bad := func(msg string) error { return fmt.Errorf("%w: line %d %s", domain.ErrInvalidLine, i+1, msg) }
 		switch {
@@ -245,7 +259,14 @@ func price(lines []LineData, terms Terms, dec Decimals) (Priced, error) {
 			return Priced{}, bad("description is too long")
 		}
 		out.Lines[i] = LineData{ItemID: l.ItemID, Description: desc, Quantity: l.Quantity, UnitPrice: l.UnitPrice}
-		out.Amounts[i] = services.LineAmounts(l.Quantity, l.UnitPrice, terms.Vat, dec.Amount)
+		bases[i] = l.Quantity.Mul(l.UnitPrice).Round(int32(dec.Amount))
+		out.Subtotal = out.Subtotal.Add(bases[i])
+	}
+	if out.LineDiscounts, out.DiscountTotal, err = services.AllocateDiscount(bases, discount, dec.Amount); err != nil {
+		return Priced{}, err
+	}
+	for i := range bases {
+		out.Amounts[i] = services.BaseAmounts(bases[i].Sub(out.LineDiscounts[i]), terms.Vat, dec.Amount)
 		out.Totals = out.Totals.Add(out.Amounts[i])
 	}
 	return out, nil

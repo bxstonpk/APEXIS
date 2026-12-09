@@ -5,7 +5,7 @@ import { texts } from '@/config'
 import { visibleApps } from '@/config/apps'
 import { AssetActions, ConfirmActions } from './Actions'
 import { AssetForm, CategoryForm, sourceLabel } from './Forms'
-import { nextPeriod, periodText, yearOptions, type Asset, type Category, type SourceLine } from './types'
+import { nextPeriod, periodText, sourceDefaults, yearOptions, type Asset, type Category, type SourceLine } from './types'
 
 const refresh = vi.fn()
 const push = vi.fn()
@@ -94,6 +94,8 @@ describe('แอปทรัพย์สิน', () => {
   it('เมนูตามสิทธิ์', () => {
     const app = visibleApps(['assets.asset:read']).find((a) => a.key === 'assets')
     expect(app?.menu.map((m) => m.path)).toEqual(['assets', 'depreciation', 'categories'])
+    const manager = visibleApps(['assets.asset:read', 'assets.asset:manage']).find((a) => a.key === 'assets')
+    expect(manager?.menu.map((m) => m.path)).toContain('pending')
     expect(visibleApps(['finance.payment:read']).map((a) => a.key)).not.toContain('assets')
   })
 })
@@ -113,11 +115,46 @@ describe('sourceLabel', () => {
       registered: '20000',
       remaining: '30000',
       department: null,
+      document: null,
     }
     const label = sourceLabel(line)
     expect(label).toContain('JV-0001 #2')
     expect(label).toContain('PI-0009')
     expect(label).toContain('30,000.00')
+  })
+})
+
+const notebooks: SourceLine = {
+  entry_id: 'e9',
+  entry_no: 'JV-0009',
+  line_no: 1,
+  date: '2026-11-05',
+  reference: 'RC2026-000004',
+  description: 'Goods receipt',
+  account: category.cost_account,
+  category: ref('c1', 'EQUIPMENT', 'อุปกรณ์'),
+  amount: '90000',
+  registered: '30000',
+  remaining: '60000',
+  department: ref('d1', 'ADM', 'บริหาร'),
+  document: {
+    type: 'goods_receipt',
+    id: 'r1',
+    document_no: 'RC2026-000004',
+    supplier: ref('s1', 'S001', 'บริษัท ไอทีซัพพลาย จำกัด'),
+    items: [{ item: ref('i1', 'FA-NB', 'โน้ตบุ๊ก'), description: '', quantity: '3', amount: '90000' }],
+  },
+}
+
+describe('sourceDefaults', () => {
+  it('สินค้าเดียวหลายชิ้น = ชื่อสินค้า + ราคาต่อชิ้น; หลายสินค้า / ไม่มีเอกสาร = คำอธิบาย + คงเหลือ', () => {
+    expect(sourceDefaults(notebooks)).toEqual({ name: 'โน้ตบุ๊ก', cost: '30000' })
+    expect(sourceLabel(notebooks)).toContain('บริษัท ไอทีซัพพลาย จำกัด RC2026-000004')
+    const two = { ...notebooks, document: { ...notebooks.document!, items: [...notebooks.document!.items, notebooks.document!.items[0]!] } }
+    expect(sourceDefaults(two)).toEqual({ name: 'Goods receipt', cost: '60000' })
+    expect(sourceDefaults({ ...notebooks, document: null })).toEqual({ name: 'Goods receipt', cost: '60000' })
+    const last = { ...notebooks, remaining: '20000' }
+    expect(sourceDefaults(last).cost).toBe('20000')
   })
 })
 
@@ -225,6 +262,20 @@ describe('AssetForm', () => {
     expect(screen.getByLabelText(new RegExp(t.fields.cost))).toBeDisabled()
     expect(screen.getByLabelText(new RegExp(t.fields.life.replace(/[()]/g, '\\$&')))).toBeDisabled()
     expect(screen.getByLabelText(new RegExp(t.fields.name))).toBeEnabled()
+  })
+
+  it('มาจากรอขึ้นทะเบียน: เลือกหมวด + รายการซื้อ แล้วเติมชื่อ / ราคาต่อชิ้น / แผนก ให้ → POST', async () => {
+    const fetch = vi.fn(async (url: string) => (String(url).includes('/src') ? ok([notebooks]) : ok({ id: 'x9' })))
+    vi.stubGlobal('fetch', fetch)
+    render(<AssetForm {...props} initialSource={{ categoryId: 'c1', entryId: 'e9', lineNo: 1 }} />)
+    expect(await screen.findByDisplayValue('โน้ตบุ๊ก')).toBeInTheDocument()
+    expect(screen.getByLabelText(new RegExp(t.fields.cost))).toHaveValue('30000')
+    expect(screen.getByLabelText(new RegExp(t.fields.life.replace(/[()]/g, '\\$&')))).toHaveValue('60')
+    await userEvent.click(screen.getByRole('button', { name: texts.common.save }))
+    const post = (fetch.mock.calls as unknown as [string, RequestInit][]).find(([, i]) => i?.method === 'POST')!
+    expect(JSON.parse(post[1].body as string)).toMatchObject({
+      source: 'ledger', entry_id: 'e9', line_no: 1, category_id: 'c1', name: 'โน้ตบุ๊ก', cost: '30000', acquired_on: '2026-11-05', department_id: 'd1',
+    })
   })
 
   it('แก้ไข: ส่งข้อมูลทรัพย์สิน (PUT)', async () => {
