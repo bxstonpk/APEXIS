@@ -209,6 +209,7 @@ export const apps: readonly AppDefinition[] = [
     tone: 'bg-app-assets',
     menu: [
       { path: 'assets', permission: 'assets.asset:read' },
+      { path: 'pending', permission: 'assets.asset:manage' },
       { path: 'depreciation', permission: 'assets.asset:read' },
       { path: 'categories', permission: 'assets.asset:read' },
       { path: 'reports', permission: 'assets.report:read' },

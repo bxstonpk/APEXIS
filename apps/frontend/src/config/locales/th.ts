@@ -207,7 +207,7 @@ export const th = {
     },
     assets: {
       name: 'ทรัพย์สิน',
-      menu: { assets: 'ทะเบียนทรัพย์สิน', depreciation: 'ค่าเสื่อมราคา', categories: 'หมวดทรัพย์สิน', reports: 'รายงาน', settings: 'ตั้งค่า' },
+      menu: { assets: 'ทะเบียนทรัพย์สิน', pending: 'รอขึ้นทะเบียน', depreciation: 'ค่าเสื่อมราคา', categories: 'หมวดทรัพย์สิน', reports: 'รายงาน', settings: 'ตั้งค่า' },
     },
     accounting: {
       name: 'บัญชี',
@@ -2205,6 +2205,18 @@ export const th = {
       history: { title: 'ประวัติค่าเสื่อมราคา', empty: 'ยังไม่มีการลงบัญชีค่าเสื่อม', run: 'เลขที่', date: 'วันที่', amount: 'ค่าเสื่อม', entry: 'รายการบัญชี' },
       transfers: { title: 'ประวัติการโอนย้าย', date: 'วันที่', department: 'แผนก', location: 'สถานที่', note: 'หมายเหตุ' },
       sourceText: { entry: 'รายการบัญชี {no} บรรทัด {line}', opening: 'ยอดยกมา ณ {date}' },
+    },
+    pending: {
+      pageTitle: 'รอขึ้นทะเบียน',
+      heading: 'รายการซื้อรอขึ้นทะเบียน',
+      from: 'ตั้งแต่วันที่',
+      to: 'ถึงวันที่',
+      columns: { date: 'วันที่', document: 'เอกสาร', items: 'รายการ', category: 'หมวด', amount: 'ยอดซื้อ', registered: 'ขึ้นทะเบียนแล้ว', remaining: 'คงเหลือ' },
+      docTypes: { goods_receipt: 'ใบรับสินค้า', supplier_invoice: 'ใบแจ้งหนี้ซื้อ', service_invoice: 'ซื้อบริการ' } as Record<string, string>,
+      entry: 'รายการบัญชี {no}',
+      register: 'ขึ้นทะเบียน',
+      registerLabel: 'ขึ้นทะเบียน {what}',
+      empty: 'ไม่มีรายการซื้อรอขึ้นทะเบียน',
     },
     categories: {
       pageTitle: 'หมวดทรัพย์สิน',

@@ -175,6 +175,23 @@ type SourceLine struct {
 	Registered  vo.Money
 	Remaining   vo.Money
 	Department  *Ref
+	Document    *SourceDocument
+}
+
+// SourceDocument: เอกสารซื้อของบรรทัดที่มา — Items เฉพาะบรรทัดที่ลงบัญชีราคาทุนเดียวกับบรรทัดที่มา
+type SourceDocument struct {
+	Type       string
+	ID         string
+	DocumentNo string
+	Supplier   Ref
+	Items      []SourceItem
+}
+
+type SourceItem struct {
+	Item        Ref
+	Description string
+	Quantity    vo.Money
+	Amount      vo.Money
 }
 
 type SourceFilter struct {

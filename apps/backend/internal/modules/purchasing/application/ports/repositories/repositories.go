@@ -143,4 +143,6 @@ type ReportRepository interface {
 	VatTotals(ctx context.Context, companyID vo.CompanyID, start, end time.Time) (dto.VatTotals, error)
 	// UndueInputVat: ซื้อบริการที่ภาษีซื้อยังรอใบกำกับ ณ วันที่ — แบ่งหน้าใน DB พร้อมยอดรวม
 	UndueInputVat(ctx context.Context, companyID vo.CompanyID, f dto.UndueInputVatFilter) (listing.Result[dto.UndueInputVatRow], dto.UndueInputVatRow, error)
+	// EntryDocuments: เอกสารซื้อที่ลงรายการบัญชีที่ขอ พร้อมบรรทัดที่ลงเดบิตบัญชีของสินค้า — query เดียว
+	EntryDocuments(ctx context.Context, companyID vo.CompanyID, entryIDs []vo.EntryID) ([]dto.EntryDocument, error)
 }

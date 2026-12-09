@@ -73,6 +73,26 @@ type LedgerDebitLine struct {
 	DepartmentID *uuid.UUID
 }
 
+// PurchaseEntryDoc: เอกสารซื้อที่ลงรายการบัญชี EntryID (ใบรับสินค้า / ใบแจ้งหนี้ / ซื้อบริการ)
+// ทรัพย์สินถาวรแสดงผู้ขาย / เลขที่ และใช้บรรทัดสินค้าเติมชื่อ / ราคาทุนตอนขึ้นทะเบียน
+type PurchaseEntryDoc struct {
+	EntryID    uuid.UUID
+	Type       string // goods_receipt / supplier_invoice / service_invoice
+	ID         uuid.UUID
+	DocumentNo string
+	Supplier   Ref
+	Items      []PurchaseEntryItem
+}
+
+// PurchaseEntryItem: บรรทัดของเอกสารซื้อที่ลงเดบิตบัญชี AccountID
+type PurchaseEntryItem struct {
+	AccountID   uuid.UUID
+	Item        Ref
+	Description string
+	Quantity    decimal.Decimal
+	Amount      decimal.Decimal
+}
+
 // LedgerLineKey: บรรทัดของรายการบัญชี (entry, line_no)
 type LedgerLineKey struct {
 	EntryID uuid.UUID

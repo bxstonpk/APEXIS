@@ -202,6 +202,23 @@ type SourceLine struct {
 	Registered  string `json:"registered"`
 	Remaining   string `json:"remaining"`
 	Department  *Ref   `json:"department"`
+	// Document: เอกสารซื้อ (null = ไม่ได้มาจากจัดซื้อ)
+	Document *SourceDocument `json:"document"`
+}
+
+type SourceDocument struct {
+	Type       string       `json:"type"`
+	ID         string       `json:"id"`
+	DocumentNo string       `json:"document_no"`
+	Supplier   Ref          `json:"supplier"`
+	Items      []SourceItem `json:"items"`
+}
+
+type SourceItem struct {
+	Item        Ref    `json:"item"`
+	Description string `json:"description"`
+	Quantity    string `json:"quantity"`
+	Amount      string `json:"amount"`
 }
 
 func FromSources(rows []dto.SourceLine) httpx.Data[[]SourceLine] {
@@ -210,6 +227,13 @@ func FromSources(rows []dto.SourceLine) httpx.Data[[]SourceLine] {
 		out[i] = SourceLine{EntryID: x.EntryID, EntryNo: x.EntryNo, LineNo: x.LineNo, Date: date(x.Date), Reference: x.Reference,
 			Description: x.Description, Account: ref(x.Account), Category: ref(x.Category), Amount: str(x.Amount), Registered: str(x.Registered),
 			Remaining: str(x.Remaining), Department: optRef(x.Department)}
+		if d := x.Document; d != nil {
+			sd := &SourceDocument{Type: d.Type, ID: d.ID, DocumentNo: d.DocumentNo, Supplier: ref(d.Supplier), Items: make([]SourceItem, len(d.Items))}
+			for j, it := range d.Items {
+				sd.Items[j] = SourceItem{Item: ref(it.Item), Description: it.Description, Quantity: str(it.Quantity), Amount: str(it.Amount)}
+			}
+			out[i].Document = sd
+		}
 	}
 	return httpx.Data[[]SourceLine]{Data: out}
 }

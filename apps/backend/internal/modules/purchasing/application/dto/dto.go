@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	vo "apexis/backend/internal/modules/purchasing/domain/value_objects"
 	"apexis/backend/internal/platform/listing"
@@ -634,4 +635,23 @@ type OpenInvoice struct {
 	Net               vo.Money
 	Gross             vo.Money
 	Outstanding       vo.Money
+}
+
+// EntryDocument: เอกสารซื้อที่ลงรายการบัญชีนั้น (ใบรับสินค้า / ใบแจ้งหนี้ / ซื้อบริการ) — ทรัพย์สินถาวรใช้แสดงที่มาของบรรทัดราคาทุน
+type EntryDocument struct {
+	EntryID    vo.EntryID
+	Type       string // goods_receipt / supplier_invoice / service_invoice
+	ID         string
+	DocumentNo string
+	Supplier   Ref
+	Items      []EntryItem
+}
+
+// EntryItem: บรรทัดของเอกสารที่ลงเดบิตบัญชี AccountID (ใบรับ = มูลค่ารับ, ใบแจ้งหนี้ = ส่วนต่างราคา / ค่าบริการ)
+type EntryItem struct {
+	AccountID   vo.AccountID
+	Item        Ref
+	Description string
+	Quantity    decimal.Decimal
+	Amount      decimal.Decimal
 }
