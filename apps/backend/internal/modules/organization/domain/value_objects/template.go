@@ -56,6 +56,9 @@ var TemplateDocTypes = []string{
 	"manufacturing.production_order",
 	"petty_cash.voucher",
 	"petty_cash.replenishment",
+	"hr.pay_run",
+	"hr.contractor_slip",
+	"hr.payslip",
 }
 
 func ParseTemplateDocType(s string) (string, error) {

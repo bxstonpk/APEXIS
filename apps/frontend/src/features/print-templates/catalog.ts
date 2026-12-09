@@ -3,7 +3,7 @@ import type { Payment } from '@/features/finance/types'
 import { whtCertificateData } from '@/features/finance/WhtCertificate'
 import type { Letterhead } from '@/features/sales/types'
 import { familyOf, type PrintFamily } from './builtin'
-import { documentPrintData } from './data'
+import { documentPrintData, slipPrintData } from './data'
 import type { TemplateDocType } from './types'
 import { texts } from '@/config'
 
@@ -104,6 +104,16 @@ export const VARIABLES: Record<PrintFamily, Variable[]> = {
     { path: 'base', label: 'รวมมูลค่า' },
     { path: 'tax', label: 'รวมภาษี' },
   ],
+  payslip: [
+    ...COMPANY,
+    { path: 'title', label: 'ชื่อเอกสาร' },
+    { path: 'document_no', label: 'เลขที่เอกสาร' },
+    { path: 'period', label: 'งวด' },
+    { path: 'slips', label: 'สลิปรายคน (name, info, earnings, deductions, total_earnings, total_deductions, net, net_in_words, note)', each: true },
+    { path: 'labels.earnings', label: 'ป้าย "รายได้"' },
+    { path: 'labels.deductions', label: 'ป้าย "รายการหัก"' },
+    { path: 'labels.net', label: 'ป้าย "รับสุทธิ"' },
+  ],
 }
 
 /** ตัวช่วยที่ใช้ได้ในแม่แบบ */
@@ -178,6 +188,23 @@ export function sampleData(docType: TemplateDocType): Record<string, unknown> {
         rows: [{ seq: 1, date: '2026-11-10', document_no: 'IV2026-000001', party_name: 'บริษัท ลูกค้า จำกัด', tax_id: '0105561000011', branch_no: '00000', base: '10000', tax: '700' }],
         base: '10000', tax: '700',
       } as never)
+    case 'payslip':
+      return slipPrintData({
+        letterhead: SAMPLE_LETTERHEAD,
+        title: texts.printTemplates.docTypes[docType] ?? '',
+        docNo: docType === 'hr.payslip' ? 'PR2026-000001' : 'LP2026-000001',
+        period: '1 พ.ย. 2569 – 15 พ.ย. 2569',
+        slips: [
+          {
+            name: 'C001 นายสมชาย ใจดี',
+            info: [['เลขประจำตัวผู้เสียภาษี', '1100000000001'], ['วันทำงาน', '12']],
+            earnings: [['ค่าแรง', '6000'], ['ค่าล่วงเวลา', '450']],
+            deductions: [['หักเงินเบิก', '1000'], ['ภาษีหัก ณ ที่จ่าย', '193.50']],
+            net: '5256.50',
+            note: 'โอนเข้าบัญชี KBANK 111-1-11111-1',
+          },
+        ],
+      })
     default:
       return documentPrintData({
         letterhead: SAMPLE_LETTERHEAD,

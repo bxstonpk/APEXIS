@@ -11,7 +11,14 @@ import { showToast } from '@/lib/toast'
 /** การกระทำของเอกสาร: POST {apiPath}/{path} หลังยืนยัน — ปุ่มยกเลิกสีแดงอยู่ซ้าย, ปุ่มหลักอยู่ขวาสุด */
 export type PcAction = { path: string; label: string; confirm: string; primary?: boolean; danger?: boolean }
 
-export function PcActions({ apiPath, docNo, actions, printHref }: { apiPath: string; docNo: string; actions: PcAction[]; printHref?: string }) {
+export function PcActions({ apiPath, docNo, actions, printHref, prints = [] }: {
+  apiPath: string
+  docNo: string
+  actions: PcAction[]
+  printHref?: string
+  /** ปุ่มพิมพ์เพิ่ม (เช่น ใบรายคน) */
+  prints?: { href: string; label: string }[]
+}) {
   const router = useRouter()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -43,7 +50,7 @@ export function PcActions({ apiPath, docNo, actions, printHref }: { apiPath: str
       {a.label}
     </Button>
   )
-  if (!actions.length && !printHref) return null
+  if (!actions.length && !printHref && !prints.length) return null
   return (
     <div className="flex flex-col gap-3 print:hidden">
       {error && <Alert tone="error">{error}</Alert>}
@@ -56,6 +63,12 @@ export function PcActions({ apiPath, docNo, actions, printHref }: { apiPath: str
               {texts.pettyCash.vouchers.actions.print}
             </ButtonLink>
           )}
+          {prints.map((p) => (
+            <ButtonLink key={p.href} href={p.href} variant="secondary">
+              <Printer aria-hidden />
+              {p.label}
+            </ButtonLink>
+          ))}
           {actions.filter((a) => !a.danger).map(button)}
         </div>
       </div>
