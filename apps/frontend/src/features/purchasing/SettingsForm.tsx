@@ -20,6 +20,7 @@ type AccountKey =
   | 'price_variance_account_id'
   | 'purchase_returns_account_id'
   | 'service_expense_account_id'
+  | 'deposit_account_id'
 
 /** ค่าตั้งการจัดซื้อ — อัตรา VAT (ใช้เมื่อผู้ขายจด VAT) + สมุด / บัญชีที่ลงรายการ */
 export function PurchasingSettingsForm({
@@ -87,6 +88,7 @@ export function PurchasingSettingsForm({
         {account('price_variance_account_id', f.priceVariance, 'expense')}
         {account('purchase_returns_account_id', f.purchaseReturns, 'expense')}
         {account('service_expense_account_id', f.serviceExpense, 'expense')}
+        {account('deposit_account_id', f.deposit, 'asset')}
       </FormSection>
       {canManage && (
         <FormBar>

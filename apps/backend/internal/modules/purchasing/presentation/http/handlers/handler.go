@@ -114,13 +114,19 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	{Err: domain.ErrServiceDocumentGoodsLine, Status: rejected},
 	{Err: domain.ErrReturnOnServiceInvoice, Status: rejected},
 	{Err: domain.ErrNoTaxInvoiceToRecord, Status: rejected},
+	{Err: domain.ErrDepositNotUsable, Status: rejected},
+	{Err: domain.ErrDepositNotPaid, Status: rejected},
+	{Err: domain.ErrDepositOverApplied, Status: rejected},
+	{Err: domain.ErrDepositExceedsAmount, Status: rejected},
+	{Err: domain.ErrDepositApplied, Status: rejected},
 	// กฎของ inventory / ledger (สต็อก, งวด, บัญชี) — ข้อความมาจาก domain error ของ module นั้น
 	{Err: integration.ErrRejected, Status: rejected},
 }, requests.ErrValidation, thaiaddress.ErrInvalidAddress, domain.ErrDuplicateBranch, domain.ErrTaxIDExists, domain.ErrBranchNotFound, domain.ErrInvalidLine, domain.ErrItemNotFound, domain.ErrItemInactive, domain.ErrOverReceipt,
 	domain.ErrOverInvoice, domain.ErrReceiptInvoiced, domain.ErrSettingsMissing, domain.ErrAccountInvalid, integration.ErrRejected,
 	domain.ErrOverPayment,
 	domain.ErrInvoiceNotPayable, domain.ErrInactiveRef, domain.ErrOverCredit, domain.ErrOverRecognition, domain.ErrCreditExceedsUndueVat,
-	domain.ErrGoodsDocumentServiceLine, domain.ErrServiceDocumentGoodsLine, domain.ErrCreditNotFound, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed)
+	domain.ErrGoodsDocumentServiceLine, domain.ErrServiceDocumentGoodsLine, domain.ErrCreditNotFound, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed,
+	domain.ErrDepositNotUsable, domain.ErrDepositNotPaid, domain.ErrDepositOverApplied)
 
 // serve: อ่าน actor (user + {companyID}) -> fn -> เขียน response (fn คืน body ที่ห่อ envelope แล้ว หรือ nil สำหรับ 204)
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, status int, fn func(a dto.Actor) (any, error)) {

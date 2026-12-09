@@ -56,6 +56,7 @@ func SettingsToModel(companyID vo.CompanyID, s entities.Settings) models.Setting
 		InputVatAccountID: OptUUID(s.InputVatAccountID), PriceVarianceAccountID: OptUUID(s.PriceVarianceAccountID),
 		PurchaseReturnsAccountID: OptUUID(s.PurchaseReturnsAccountID), UndueInputVatAccountID: OptUUID(s.UndueInputVatAccountID),
 		ServiceExpenseAccountID: OptUUID(s.ServiceExpenseAccountID),
+		DepositAccountID:        OptUUID(s.DepositAccountID),
 	}
 }
 
@@ -67,6 +68,7 @@ func SettingsToEntity(m models.SettingsModel) entities.Settings {
 		PurchaseReturnsAccountID: OptID[vo.AccountID](m.PurchaseReturnsAccountID),
 		UndueInputVatAccountID:   OptID[vo.AccountID](m.UndueInputVatAccountID),
 		ServiceExpenseAccountID:  OptID[vo.AccountID](m.ServiceExpenseAccountID),
+		DepositAccountID:         OptID[vo.AccountID](m.DepositAccountID),
 	}
 }
 
@@ -246,11 +248,13 @@ func InvoiceToModel(inv *entities.Invoice) models.InvoiceModel {
 		TotalNet: s.Totals.Net, TotalVat: s.Totals.Vat, TotalGross: s.Totals.Gross, PaidAmount: s.Paid,
 		TaxInvoiceReceived: s.TaxInvoiceReceived, VatRecognized: s.Deferral.VatRecognized, BaseRecognized: s.Deferral.BaseRecognized,
 		VatCredited: s.Deferral.VatCredited, BaseCredited: s.Deferral.BaseCredited,
+		DepositApplied: s.Applied, DepositAppliedVat: s.AppliedVat,
 		Kind: string(vo.KindOrDefault(string(s.Kind))), TaxInvoiceNo: s.TaxInvoiceNo, TaxInvoiceDate: s.TaxInvoiceDate,
 		EntryID: OptUUID(s.Posting.EntryID), EntryNo: s.Posting.EntryNo, Status: string(s.Status),
 		CreatedBy: uuid.UUID(s.Posting.By), PostedAt: s.Posting.At,
 	}
 	m.CancelledBy, m.CancelledAt = cancellation(s.Cancellation)
+	m.DepositBase, m.DepositVat = inv.DepositTotals()
 	m.Lines = make([]models.InvoiceLineModel, len(s.Lines))
 	for i, l := range s.Lines {
 		m.Lines[i] = models.InvoiceLineModel{
@@ -262,7 +266,23 @@ func InvoiceToModel(inv *entities.Invoice) models.InvoiceModel {
 	return m
 }
 
-func InvoiceToEntity(m models.InvoiceModel) *entities.Invoice {
+// DepositUseRow คือมัดจำที่หัก + เลขที่ของมัดจำ (JOIN ตอนโหลด)
+type DepositUseRow struct {
+	models.DepositUseModel
+	DepositNo string
+}
+
+func DepositUsesToModel(inv *entities.Invoice) []models.DepositUseModel {
+	s := inv.State()
+	out := make([]models.DepositUseModel, len(s.Deposits))
+	for i, d := range s.Deposits {
+		out[i] = models.DepositUseModel{InvoiceID: uuid.UUID(s.ID), Position: i + 1, DepositID: uuid.UUID(d.DepositID), Amount: d.Amount, Vat: d.Vat}
+	}
+	return out
+}
+
+// InvoiceToEntity: deposits = มัดจำที่หัก (nil = ไม่ได้โหลด — ใช้ยอดรวม deposit_base / deposit_vat ของหัวเอกสารแทน)
+func InvoiceToEntity(m models.InvoiceModel, deposits []DepositUseRow) *entities.Invoice {
 	s := entities.InvoiceState{
 		ID: vo.InvoiceID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), OrderID: vo.OrderID(m.OrderID), SupplierID: vo.SupplierID(m.SupplierID),
 		SupplierInvoiceNo: m.SupplierInvoiceNo, InvoiceDate: DateUTC(m.InvoiceDate), Date: DateUTC(m.PostingDate),
@@ -272,7 +292,8 @@ func InvoiceToEntity(m models.InvoiceModel) *entities.Invoice {
 		Totals:   services.Amounts{Net: m.TotalNet, Vat: m.TotalVat, Gross: m.TotalGross}, Paid: m.PaidAmount,
 		TaxInvoiceReceived: m.TaxInvoiceReceived, Kind: vo.KindOrDefault(m.Kind), TaxInvoiceNo: m.TaxInvoiceNo, TaxInvoiceDate: optDate(m.TaxInvoiceDate),
 		Deferral: entities.VatDeferral{VatRecognized: m.VatRecognized, BaseRecognized: m.BaseRecognized, VatCredited: m.VatCredited, BaseCredited: m.BaseCredited},
-		Status:   vo.DocStatus(m.Status), Lines: make([]entities.InvoiceLine, len(m.Lines)),
+		Applied:  m.DepositApplied, AppliedVat: m.DepositAppliedVat,
+		Status: vo.DocStatus(m.Status), Lines: make([]entities.InvoiceLine, len(m.Lines)),
 		Posting: entities.Posting{
 			DocumentNo: m.DocumentNo, FiscalYear: m.FiscalYear, PeriodID: vo.FiscalPeriodID(m.FiscalPeriodID),
 			EntryID: OptID[vo.EntryID](m.EntryID), EntryNo: m.EntryNo, By: vo.UserID(m.CreatedBy), At: m.PostedAt,
@@ -285,6 +306,12 @@ func InvoiceToEntity(m models.InvoiceModel) *entities.Invoice {
 			Amounts: services.Amounts{Net: l.Net, Vat: l.Vat, Gross: l.Gross}, Cleared: l.Cleared,
 			VarianceAccountID: OptID[vo.AccountID](l.VarianceAccountID),
 		}
+	}
+	for _, d := range deposits {
+		s.Deposits = append(s.Deposits, entities.DepositUse{DepositID: vo.InvoiceID(d.DepositID), DepositNo: d.DepositNo, Amount: d.Amount, Vat: d.Vat})
+	}
+	if deposits == nil && !m.DepositBase.Add(m.DepositVat).IsZero() {
+		s.Deposits = []entities.DepositUse{{Amount: m.DepositBase, Vat: m.DepositVat}}
 	}
 	return entities.RehydrateInvoice(s)
 }

@@ -79,6 +79,10 @@ type InvoiceRepository interface {
 	SavePaid(ctx context.Context, invoices []*entities.Invoice) error
 	// SaveVat เขียนภาษีซื้อยังไม่ถึงกำหนดที่ได้รับใบกำกับ / ลดหนี้แล้วของใบ — statement เดียว
 	SaveVat(ctx context.Context, i *entities.Invoice) error
+	// SaveApplied: ยอดที่ถูกหักของใบมัดจำ
+	SaveApplied(ctx context.Context, i *entities.Invoice) error
+	// OpenDeposits: มัดจำของผู้ขายที่จ่ายครบแล้วและยังหักได้
+	OpenDeposits(ctx context.Context, companyID vo.CompanyID, supplierID vo.SupplierID) ([]dto.OpenDeposit, error)
 	Get(ctx context.Context, companyID vo.CompanyID, id vo.InvoiceID) (dto.Invoice, error)
 	List(ctx context.Context, companyID vo.CompanyID, f dto.DocumentFilter) (listing.Result[dto.InvoiceSummary], error)
 	// Open: ใบแจ้งหนี้ที่ยังค้างจ่ายของผู้ขาย เรียงวันครบกำหนด — query เดียว

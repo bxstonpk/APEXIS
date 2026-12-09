@@ -71,6 +71,46 @@ type InvoiceInput struct {
 	// ซื้อบริการ: ใบกำกับภาษีที่ผู้ขายออกมาพร้อมใบแจ้งหนี้ (ว่าง = ยังไม่ได้รับ — ภาษีซื้อยังไม่ถึงกำหนด)
 	TaxInvoiceNo   string
 	TaxInvoiceDate *time.Time
+	Deposits       []DepositInput // มัดจำที่หัก
+}
+
+// DepositInput: หักมัดจำ Amount (ฐานก่อน VAT) จากมัดจำ DepositID
+type DepositInput struct {
+	DepositID vo.InvoiceID
+	Amount    vo.Money
+}
+
+// DepositDocInput: POST /supplier-deposits — มัดจำตามใบสั่งซื้อ / ใบสั่งจ้างที่อนุมัติแล้ว (ผู้ขาย / VAT ตามใบสั่ง)
+// Amount ตาม PriceIncludesVat (รวม / แยก VAT); TaxInvoiceNo ว่าง = ยังไม่ได้รับใบกำกับ (ภาษีซื้อยังไม่ถึงกำหนด)
+type DepositDocInput struct {
+	OrderID           vo.OrderID
+	SupplierInvoiceNo string
+	InvoiceDate       time.Time
+	Date              time.Time
+	Amount            vo.Money
+	PriceIncludesVat  bool
+	Description       string
+	TaxInvoiceNo      string
+	TaxInvoiceDate    *time.Time
+}
+
+// OpenDeposit คือมัดจำที่จ่ายครบแล้วและยังหักได้ (ฐานก่อน VAT)
+type OpenDeposit struct {
+	ID         string
+	DocumentNo string
+	Order      Ref
+	Date       time.Time
+	VatRate    vo.Money
+	Base       vo.Money
+	Vat        vo.Money
+	Remaining  vo.Money
+}
+
+// DepositApplied คือมัดจำที่หักในเอกสาร / เอกสารที่หักมัดจำนี้
+type DepositApplied struct {
+	Document Ref // Code = เลขที่
+	Amount   vo.Money
+	Vat      vo.Money
 }
 
 // DirectLine คือบรรทัดของซื้อตรงไม่ผ่านใบสั่ง
@@ -97,6 +137,7 @@ type DirectInvoiceInput struct {
 	Lines             []DirectLine
 	TaxInvoiceNo      string
 	TaxInvoiceDate    *time.Time
+	Deposits          []DepositInput
 }
 
 // CreditNoteLineInput: บรรทัดใบลดหนี้ อ้าง line_no ของใบแจ้งหนี้เดิม
@@ -242,6 +283,7 @@ type Settings struct {
 	PurchaseReturnsAccountID *string
 	UndueInputVatAccountID   *string
 	ServiceExpenseAccountID  *string
+	DepositAccountID         *string
 }
 
 type Supplier struct {
@@ -366,6 +408,11 @@ type InvoiceSummary struct {
 	// ซื้อบริการที่ได้รับใบกำกับพร้อมใบแจ้งหนี้
 	TaxInvoiceNo   string
 	TaxInvoiceDate *time.Time
+	// มัดจำ: DepositBase / DepositVat = มัดจำที่หักในใบนี้; DepositApplied / DepositRemaining = ฐานที่ถูกหักแล้ว / ยังหักได้ (เฉพาะใบมัดจำ)
+	DepositBase      vo.Money
+	DepositVat       vo.Money
+	DepositApplied   *vo.Money
+	DepositRemaining *vo.Money
 }
 
 // TaxInvoiceRecord คือใบกำกับภาษีที่ได้รับจากผู้ขายภายหลังใบแจ้งหนี้ (แถวของ purchasing_tax_invoices)
@@ -389,6 +436,7 @@ type TaxInvoiceRecord struct {
 
 // TaxInvoiceInput: POST /supplier-invoices/{id}/tax-invoices — Vat nil = ค่าตั้งต้นตามยอดจ่าย; Date nil = วันที่ในใบกำกับ
 type TaxInvoiceInput struct {
+	Kind           vo.PurchaseKind // service | deposit
 	InvoiceID      vo.InvoiceID
 	TaxInvoiceNo   string
 	TaxInvoiceDate time.Time
@@ -398,6 +446,7 @@ type TaxInvoiceInput struct {
 
 // TaxInvoiceRef: PATCH /supplier-invoices/{id}/tax-invoices/{taxInvoiceID}
 type TaxInvoiceRef struct {
+	Kind      vo.PurchaseKind
 	InvoiceID vo.InvoiceID
 	ID        uuid.UUID
 }
@@ -534,6 +583,7 @@ type Invoice struct {
 	CreatedBy        string
 	Lines            []InvoiceLine
 	TaxInvoices      []TaxInvoiceRecord // ใบกำกับที่ได้รับภายหลัง (รวมที่ยกเลิก เรียงวันที่)
+	Deposits         []DepositApplied   // ซื้อสินค้า / บริการ: มัดจำที่หัก; มัดจำ: เอกสารที่หักมัดจำนี้ (ยังไม่ยกเลิก)
 	DefaultVat       vo.Money           // ภาษีซื้อตั้งต้นของใบกำกับถัดไป (0 = ไม่มีที่รอ)
 }
 
