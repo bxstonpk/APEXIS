@@ -423,7 +423,7 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
   - `POST /supplier-deposits {order_id, date, invoice_no?, invoice_date?, amount, tax_invoice_no?, tax_invoice_date?, description?}` — ไม่มีบรรทัด; ยอด VAT ตามเงื่อนไขใบสั่ง; ครบกำหนด = วันที่ลงบัญชี; ต้องตั้ง `deposit_account_id` ก่อน
   - ซื้อสินค้า / ซื้อบริการ (รวมซื้อตรง) รับ `deposits: [{deposit_id, amount}]` (ฐานก่อน VAT, ห้ามซ้ำ) — response มี `deposits [{document {id, document_no}, amount, vat}]` (มัดจำ: ใบที่หัก; ใบแจ้งหนี้: มัดจำที่หัก), แถวรายการมี `deposit_base`, `deposit_vat`, มัดจำมี `deposit_applied`, `deposit_remaining`
   - error 422: `deposit_not_usable`, `deposit_not_paid`, `deposit_over_applied`, `deposit_exceeds_amount`, `deposit_applied`
-- ใบลดหนี้ผู้ขายใช้ได้ทั้ง 2 สาย- ใบลดหนี้ผู้ขายใช้ได้ทั้ง 2 สาย (`invoice_kind`, `vat_kind`); ซื้อบริการลดได้เฉพาะลดราคา — ภาษีที่ยังไม่ถึงกำหนดลดที่บัญชีภาษีซื้อยังไม่ถึงกำหนด
+- ใบลดหนี้ผู้ขายใช้ได้ทั้ง 2 สาย (`invoice_kind`, `vat_kind`); ซื้อบริการลดได้เฉพาะลดราคา — ภาษีที่ยังไม่ถึงกำหนดลดที่บัญชีภาษีซื้อยังไม่ถึงกำหนด
 - ค่าตั้ง: `undue_input_vat_account_id` (1107020000), `service_expense_account_id` (ค่าเริ่มต้นตามประเภทธุรกิจ)
 - รายงาน: `input-vat` (`kind`: invoice / service_invoice_with_tx / tax_invoice / credit_note — นับเฉพาะที่ได้รับใบกำกับแล้ว), `undue-input-vat?end_date=`, `outstanding-work-orders`; การเงินจ่ายเงินเห็นใบค้างจ่าย `kind` goods / service
 
