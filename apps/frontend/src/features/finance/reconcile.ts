@@ -27,7 +27,8 @@ export type BookRow = {
   match: MatchRef | null
 }
 
-export type MatchView = { id: string; date: string; auto: boolean; statement: StatementRow[]; book: BookRow[]; created_at: string }
+/** entry = รายการบัญชีสร้างจากบรรทัดธนาคาร (ยกเลิกจับคู่ = กลับรายการ) */
+export type MatchView = { id: string; date: string; auto: boolean; entry: boolean; statement: StatementRow[]; book: BookRow[]; created_at: string }
 
 export type AccountRef = { id: string; code: string; name: string; bank_name: string; account_no: string }
 
@@ -115,6 +116,7 @@ export const reconApi = {
   imports: (c: string) => `/companies/${c}/bank-statement-imports`,
   format: (c: string, account: string) => `/companies/${c}/bank-import-formats/${account}`,
   matches: (c: string) => `/companies/${c}/bank-matches`,
+  entries: (c: string, line: string) => `/companies/${c}/bank-statement-lines/${line}/entries`,
   cashAccounts: (c: string) => `/companies/${c}/cash-accounts`,
 }
 
@@ -143,6 +145,45 @@ export function selectionTotals(statement: readonly StatementRow[], book: readon
 export function canMatch(statement: readonly StatementRow[], book: readonly BookRow[]): boolean {
   const t = selectionTotals(statement, book)
   return t.count >= 2 && t.difference === 0n
+}
+
+// ---------- บันทึกบัญชีจากรายการธนาคาร ----------
+
+export type PostLine = { key: string; account: { id: string; code: string; name: string } | null; debit: string; credit: string }
+
+/** บรรทัดเริ่มต้น: ฝั่งตรงข้ามธนาคารเต็มจำนวน (เงินออก = เดบิต, เงินเข้า = เครดิต) */
+export function initialPostLine(amount: string, key = 'l1'): PostLine {
+  const units = toUnits(amount)
+  const abs = fromUnits(units < 0n ? -units : units)
+  return { key, account: null, debit: units < 0n ? abs : '', credit: units < 0n ? '' : abs }
+}
+
+const units = (v: string) => {
+  const n = normalizeAmount(v)
+  return n ? toUnits(n) : 0n
+}
+
+/** ผลต่าง (หน่วยย่อย): ธนาคาร (+ เดบิต / − เครดิต) + เดบิต − เครดิตของบรรทัดที่กรอก — 0 = สมดุล */
+export function postDifference(amount: string, lines: readonly PostLine[]): bigint {
+  return lines.reduce((acc, l) => acc + units(l.debit) - units(l.credit), toUnits(amount))
+}
+
+/** บรรทัดที่ถูกต้อง: มีบัญชี + กรอกเดบิตหรือเครดิตด้านเดียวมากกว่า 0 */
+export function postLineValid(l: PostLine): { account: boolean; amount: boolean } {
+  const d = units(l.debit)
+  const c = units(l.credit)
+  return { account: l.account !== null, amount: d >= 0n && c >= 0n && (d > 0n) !== (c > 0n) }
+}
+
+export function postBody(description: string, lines: readonly PostLine[]) {
+  return {
+    description: description.trim(),
+    lines: lines.map((l) => ({
+      account_id: l.account?.id,
+      debit: units(l.debit) > 0n ? normalizeAmount(l.debit) : null,
+      credit: units(l.credit) > 0n ? normalizeAmount(l.credit) : null,
+    })),
+  }
 }
 
 // ---------- อ่านไฟล์ CSV ----------

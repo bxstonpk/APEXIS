@@ -613,6 +613,7 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 | GET / POST | `/bank-statement-imports?cash_account_id=` | read / manage | POST `{cash_account_id, file_name, format?, lines[]}` (ไม่เกิน 20,000 บรรทัด) → `{import, imported, skipped}`; `format` บันทึกเป็นรูปแบบของบัญชี |
 | DELETE | `/bank-statement-imports/{id}` | manage | มีบรรทัดที่จับคู่ / อยู่ในเดือนที่ปิด = 422 |
 | GET | `/bank-import-formats/{cashAccountID}` | read | `null` = ยังไม่เคยบันทึก |
+| POST | `/bank-statement-lines/{id}/entries` | manage | `{description?, lines[{account_id, debit?, credit?}]}` — สร้างรายการบัญชี (บัญชีธนาคารบรรทัดแรก) แล้วจับคู่ทันที → `{match_id, entry_id, entry_no}`; ไม่สมดุล = 422 `statement entry unbalanced`, บรรทัดผิด = 400, จับคู่แล้ว = 409; การจับคู่มี `entry: true` — `DELETE /bank-matches/{id}` ของการจับคู่นี้กลับรายการด้วย |
 | POST / DELETE | `/bank-matches` `/bank-matches/{id}` | manage | `{cash_account_id, statement_line_ids[], book_lines[{entry_id, line_no}]}` — ยอดไม่เท่า = 422, จับคู่ซ้ำ = 409 |
 
 - ทุกการเขียนล็อกแถวทะเบียนธนาคาร (`SELECT … FOR UPDATE`) ใน transaction เดียว — การนำเข้า / จับคู่ / ปิดเดือนของบัญชีเดียวกันจึงเรียงกัน
