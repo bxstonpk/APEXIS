@@ -318,6 +318,32 @@ type DebitLineQuery struct {
 	Limit      int
 }
 
+// AccountLineQuery: ดู integration.LedgerAccountLineQuery
+type AccountLineQuery struct {
+	AccountID   vo.AccountID
+	From        *time.Time
+	To          time.Time
+	PostedAfter *time.Time
+	Keys        []LineKey
+	KeysOnly    bool
+}
+
+type LineKey struct {
+	EntryID vo.EntryID
+	LineNo  int
+}
+
+type AccountLine struct {
+	EntryID      vo.EntryID
+	LineNo       int
+	EntryNo      string
+	Date         time.Time
+	Reference    string
+	Description  string
+	Amount       vo.Money // เดบิต - เครดิต
+	ReversalOfID *vo.EntryID
+}
+
 type DebitLine struct {
 	EntryID      vo.EntryID
 	LineNo       int

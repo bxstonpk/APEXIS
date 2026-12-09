@@ -83,6 +83,7 @@ func New(db *gorm.DB, identity Identity, org Organization, ledger Ledger, receiv
 		Transfers:   gormrepo.NewTransferRepository(db),
 		Reports:     gormrepo.NewReportRepository(db),
 		TaxFilings:  gormrepo.NewTaxFilingRepository(db),
+		Bank:        gormrepo.NewBankRepository(db),
 	})
 	return &Module{UseCases: uc, identity: identity, handler: handlers.NewHandler(uc, identity.CurrentUserID)}
 }

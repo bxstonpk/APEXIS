@@ -61,6 +61,30 @@ type Ledger interface {
 	Reverse(ctx context.Context, companyID vo.CompanyID, userID vo.UserID, id vo.EntryID, date time.Time, description string) error
 	// Balances: ยอด (เดบิต - เครดิต) สะสมถึง asOf ของบัญชีแยกประเภท — เรียกครั้งเดียวทุกบัญชี
 	Balances(ctx context.Context, companyID vo.CompanyID, ids []vo.GLAccountID, asOf time.Time) (map[vo.GLAccountID]vo.Money, error)
+	// BankLines: บรรทัดรายการที่ผ่านแล้วของบัญชีธนาคาร (กระทบยอด) เรียงวันที่ — query เดียว
+	BankLines(ctx context.Context, companyID vo.CompanyID, q BankLineQuery) ([]LedgerLine, error)
+}
+
+// BankLineQuery: บรรทัดที่วันที่ <= To และ (วันที่ >= From หรือผ่านหลัง PostedAfter หรืออยู่ใน Keys); From nil = ทุกวันที่
+// KeysOnly = เฉพาะ Keys
+type BankLineQuery struct {
+	GLAccountID vo.GLAccountID
+	From        *time.Time
+	To          time.Time
+	PostedAfter *time.Time
+	Keys        []vo.BookKey
+	KeysOnly    bool
+}
+
+// LedgerLine: Amount = เดบิต − เครดิต; ReversalOf = รายการนี้กลับรายการใด
+type LedgerLine struct {
+	Key         vo.BookKey
+	EntryNo     string
+	Date        time.Time
+	Reference   string
+	Description string
+	Amount      vo.Money
+	ReversalOf  *vo.EntryID
 }
 
 // ---------- ลูกหนี้ / เจ้าหนี้ (sales / purchasing) ----------

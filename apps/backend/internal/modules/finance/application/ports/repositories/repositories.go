@@ -103,3 +103,52 @@ type TaxFilingRepository interface {
 	// Active: บันทึกที่ยังไม่ยกเลิกของแบบ / เดือน (nil = ยังไม่ยื่น)
 	Active(ctx context.Context, companyID vo.CompanyID, form vo.TaxForm, month vo.TaxMonth) (*entities.TaxFiling, error)
 }
+
+// BankRepository: กระทบยอดธนาคาร — บรรทัด statement / การนำเข้า / การจับคู่ / เอกสารกระทบยอด
+type BankRepository interface {
+	// LockAccount: SELECT ... FOR UPDATE ทะเบียนธนาคาร — เรียงลำดับงานกระทบยอดของบัญชีเดียวกัน
+	LockAccount(ctx context.Context, companyID vo.CompanyID, id vo.CashAccountID) (*entities.CashAccount, error)
+
+	// Format: found = false เมื่อยังไม่เคยบันทึก
+	Format(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID) (dto.ImportFormat, bool, error)
+	SaveFormat(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, f dto.ImportFormat) error
+
+	CreateImport(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, id vo.StatementImportID, fileName string, lines, skipped int,
+		by vo.UserID, at time.Time) error
+	// ImportInfo: ทะเบียน / วันที่แรกสุด / มีบรรทัดที่จับคู่แล้วหรือไม่
+	ImportInfo(ctx context.Context, companyID vo.CompanyID, id vo.StatementImportID) (account vo.CashAccountID, first *time.Time, matched bool, err error)
+	DeleteImport(ctx context.Context, companyID vo.CompanyID, id vo.StatementImportID) error
+	Imports(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID) ([]dto.StatementImport, error)
+
+	CreateStatementLines(ctx context.Context, lines []*entities.StatementLine) error
+	// FindStatementLine: matched = อยู่ในการจับคู่แล้ว
+	FindStatementLine(ctx context.Context, companyID vo.CompanyID, id vo.StatementLineID) (*entities.StatementLine, bool, error)
+	UpdateStatementLine(ctx context.Context, l *entities.StatementLine) error
+	DeleteStatementLine(ctx context.Context, companyID vo.CompanyID, id vo.StatementLineID) error
+	// StatementLines: บรรทัดของทะเบียนตาม id พร้อมการจับคู่ (ไม่พบ = ไม่อยู่ในผล)
+	StatementLines(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, ids []vo.StatementLineID) ([]dto.StatementRow, error)
+	// StatementData: บรรทัดของทะเบียนช่วงวันที่ (ตรวจบรรทัดซ้ำตอนนำเข้า)
+	StatementData(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, from, to time.Time) ([]entities.StatementLineData, error)
+	// OutstandingStatement: บรรทัดถึงวันที่ end ที่ยังไม่จับคู่ หรือจับคู่ด้วยการจับคู่ที่ลงวันที่หลัง end
+	OutstandingStatement(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, end time.Time) ([]dto.StatementRow, error)
+	// StatementBalance: ผลรวมบรรทัดถึง end + ยอดคงเหลือตามไฟล์ของบรรทัดล่าสุดที่มี
+	StatementBalance(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, end time.Time) (vo.Money, *vo.Money, error)
+
+	// CreateMatch: บรรทัดที่จับคู่แล้ว = domain.ErrLineMatched
+	CreateMatch(ctx context.Context, m *entities.Match, book []dto.BookRow) error
+	// FindMatch: คืนทะเบียน + วันที่ของการจับคู่
+	FindMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) (vo.CashAccountID, time.Time, error)
+	DeleteMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) error
+	// BookMatches: การจับคู่ของบรรทัดบัญชีที่ขอ (บรรทัดที่ยังไม่จับคู่ไม่อยู่ในผล)
+	BookMatches(ctx context.Context, companyID vo.CompanyID, keys []vo.BookKey) (map[vo.BookKey]dto.MatchRef, error)
+	// Matches: การจับคู่ของทะเบียนที่ลงวันที่ในช่วง (from nil = ตั้งแต่แรก) พร้อมบรรทัด
+	Matches(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, from *time.Time, to time.Time) ([]dto.MatchView, error)
+
+	// LatestClosed: เอกสารกระทบยอดเดือนล่าสุดที่ปิดอยู่ของทะเบียน พร้อมรายการค้าง (ไม่มี = nil)
+	LatestClosed(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID) (*entities.Reconciliation, error)
+	CreateReconciliation(ctx context.Context, r *entities.Reconciliation) error
+	UpdateReconStatus(ctx context.Context, r *entities.Reconciliation) error
+	FindReconciliation(ctx context.Context, companyID vo.CompanyID, id vo.ReconciliationID) (*entities.Reconciliation, error)
+	GetReconciliation(ctx context.Context, companyID vo.CompanyID, id vo.ReconciliationID) (dto.Reconciliation, error)
+	ListReconciliations(ctx context.Context, companyID vo.CompanyID, f dto.ReconFilter) (listing.Result[dto.ReconSummary], error)
+}

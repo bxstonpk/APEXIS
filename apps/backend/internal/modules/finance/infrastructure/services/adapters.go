@@ -86,6 +86,7 @@ type LedgerAccess interface {
 	AccountIDsByCode(ctx context.Context, companyID uuid.UUID, codes []string) (map[string]uuid.UUID, error)
 	JournalIDsByCode(ctx context.Context, companyID uuid.UUID, codes []string) (map[string]uuid.UUID, error)
 	AccountBalances(ctx context.Context, companyID uuid.UUID, accountIDs []uuid.UUID, asOf time.Time) (map[uuid.UUID]decimal.Decimal, error)
+	BankLines(ctx context.Context, companyID uuid.UUID, q integration.LedgerAccountLineQuery) ([]integration.LedgerAccountLine, error)
 }
 
 var _ ports.Ledger = (*Ledger)(nil)
@@ -118,6 +119,28 @@ func (l *Ledger) Balances(ctx context.Context, companyID vo.CompanyID, ids []vo.
 		out[vo.GLAccountID(id)] = v
 	}
 	return out, err
+}
+
+func (l *Ledger) BankLines(ctx context.Context, companyID vo.CompanyID, q ports.BankLineQuery) ([]ports.LedgerLine, error) {
+	in := integration.LedgerAccountLineQuery{AccountID: uuid.UUID(q.GLAccountID), From: q.From, To: q.To, PostedAfter: q.PostedAfter,
+		KeysOnly: q.KeysOnly}
+	for _, k := range q.Keys {
+		in.Keys = append(in.Keys, integration.LedgerLineKey{EntryID: uuid.UUID(k.EntryID), LineNo: k.LineNo})
+	}
+	rows, err := l.ledger.BankLines(ctx, uuid.UUID(companyID), in)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ports.LedgerLine, len(rows))
+	for i, r := range rows {
+		out[i] = ports.LedgerLine{Key: vo.BookKey{EntryID: vo.EntryID(r.EntryID), LineNo: r.LineNo}, EntryNo: r.EntryNo, Date: r.Date,
+			Reference: r.Reference, Description: r.Description, Amount: r.Amount}
+		if r.ReversalOfID != nil {
+			id := vo.EntryID(*r.ReversalOfID)
+			out[i].ReversalOf = &id
+		}
+	}
+	return out, nil
 }
 
 func (l *Ledger) JournalUsable(ctx context.Context, companyID vo.CompanyID, id vo.JournalID) (bool, error) {

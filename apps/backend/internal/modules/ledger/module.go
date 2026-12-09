@@ -173,6 +173,26 @@ func (m *Module) PostedDebitLine(ctx context.Context, companyID, entryID uuid.UU
 	return debitLines(rows)[0], true, nil
 }
 
+// BankLines: บรรทัดของรายการที่ผ่านแล้ว (รวมรายการกลับ) บนบัญชีเดียว — ใช้กระทบยอดธนาคาร (ดู integration.LedgerAccountLineQuery)
+func (m *Module) BankLines(ctx context.Context, companyID uuid.UUID, q integration.LedgerAccountLineQuery) ([]integration.LedgerAccountLine, error) {
+	in := dto.AccountLineQuery{AccountID: vo.AccountID(q.AccountID), From: q.From, To: q.To, PostedAfter: q.PostedAfter, KeysOnly: q.KeysOnly,
+		Keys: make([]dto.LineKey, len(q.Keys))}
+	for i, k := range q.Keys {
+		in.Keys[i] = dto.LineKey{EntryID: vo.EntryID(k.EntryID), LineNo: k.LineNo}
+	}
+	rows, err := m.UseCases.Reports.BankLines(ctx, vo.CompanyID(companyID), in)
+	out := make([]integration.LedgerAccountLine, len(rows))
+	for i, x := range rows {
+		out[i] = integration.LedgerAccountLine{EntryID: uuid.UUID(x.EntryID), LineNo: x.LineNo, EntryNo: x.EntryNo, Date: x.Date,
+			Reference: x.Reference, Description: x.Description, Amount: x.Amount}
+		if x.ReversalOfID != nil {
+			r := uuid.UUID(*x.ReversalOfID)
+			out[i].ReversalOfID = &r
+		}
+	}
+	return out, err
+}
+
 func debitLines(rows []dto.DebitLine) []integration.LedgerDebitLine {
 	out := make([]integration.LedgerDebitLine, len(rows))
 	for i, x := range rows {
