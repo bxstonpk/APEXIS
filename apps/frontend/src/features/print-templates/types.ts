@@ -14,6 +14,7 @@ export const TEMPLATE_DOC_TYPES = [
   'sales.credit_note',
   'purchasing.order',
   'purchasing.work_order',
+  'purchasing.deposit',
   'finance.receipt',
   'finance.wht_certificate',
   'finance.pnd3',

@@ -18,6 +18,7 @@ const SAMPLE_DOC: Partial<Record<TemplateDocType, { no: string; info: [string, s
   'sales.credit_note': { no: 'CN2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['อ้างอิง', 'IV2026-000001']] },
   'purchasing.order': { no: 'PO2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['กำหนดส่ง', '3 ธ.ค. 2569']], party: 'ผู้ขาย', signatures: ['ผู้ขาย', 'ผู้มีอำนาจลงนาม'] },
   'purchasing.work_order': { no: 'WO2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['กำหนดเสร็จ', '10 ธ.ค. 2569']], party: 'ผู้รับจ้าง', signatures: ['ผู้รับจ้าง', 'ผู้มีอำนาจลงนาม'] },
+  'purchasing.deposit': { no: 'PD2026-000001', info: [['วันที่', '26 พ.ย. 2569'], ['ใบสั่งซื้อ', 'PO2026-000001']], party: 'ผู้ขาย', signatures: ['ผู้จัดทำ', 'ผู้มีอำนาจลงนาม'] },
   'finance.receipt': { no: 'RV2026-000001', info: [['วันที่', '26 พ.ย. 2569']], signatures: ['ผู้จ่ายเงิน', 'ผู้รับเงิน'] },
 }
 
