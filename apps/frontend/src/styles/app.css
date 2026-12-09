@@ -89,6 +89,14 @@
   }
 }
 
+/* หน้าต่างด้านขวา (ประวัติ) เลื่อนเข้าจากขอบขวา */
+@keyframes drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
 @layer base {
   html,
   body {

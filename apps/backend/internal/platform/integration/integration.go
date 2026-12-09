@@ -362,3 +362,32 @@ type NewCompany struct {
 // CompanyCreatedHook ตั้งค่าเริ่มต้นของ module ให้บริษัทใหม่ — ทำงานใน transaction เดียวกับการสร้างบริษัท (ctx)
 // คืน error = rollback การสร้างบริษัททั้งหมด
 type CompanyCreatedHook func(ctx context.Context, c NewCompany) error
+
+// AuditTable: ตารางที่ module ให้บันทึก audit log — module audit ติดตั้ง trigger ของฐานข้อมูลให้ทุกตาราง
+// (ทุก INSERT / UPDATE / DELETE บันทึกในทรานแซกชันเดียวกับการเขียน รวมถึง SQL ที่เขียนเอง)
+//   - แถวหลัก (AuditRoot): เอกสาร / ทะเบียน — entity = แถวนั้น
+//   - ค่าตั้งต่อบริษัท (AuditCompany): entity = บริษัท (IDColumn = company_id)
+//   - ตารางลูก (AuditChild): บรรทัดของเอกสาร — บันทึกเป็นการเปลี่ยนแปลงของเอกสารแม่ (entity = แม่, KeyColumn = คีย์ของแถว)
+type AuditTable struct {
+	Module        string
+	Table         string
+	IDColumn      string // ว่าง = id
+	CompanyColumn string // ว่าง = company_id (ตารางลูกใช้ company_id ของแม่)
+	LabelColumn   string // คอลัมน์ที่แสดงแทนรายการ เช่น document_no / code (ว่าง = ไม่มี)
+	ParentTable   string
+	ParentColumn  string // FK ของแถวลูกไปแม่ (id ของแม่)
+	ParentLabel   string // คอลัมน์ป้ายของแม่
+	KeyColumn     string // คีย์ของแถว เช่น line_no (ว่าง = ไม่มี)
+}
+
+func AuditRoot(module, table, label string) AuditTable {
+	return AuditTable{Module: module, Table: table, LabelColumn: label}
+}
+
+func AuditCompany(module, table, key string) AuditTable {
+	return AuditTable{Module: module, Table: table, IDColumn: "company_id", KeyColumn: key}
+}
+
+func AuditChild(module, table, parentTable, parentColumn, parentLabel, key string) AuditTable {
+	return AuditTable{Module: module, Table: table, ParentTable: parentTable, ParentColumn: parentColumn, ParentLabel: parentLabel, KeyColumn: key}
+}

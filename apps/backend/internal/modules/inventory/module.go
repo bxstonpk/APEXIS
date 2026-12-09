@@ -238,3 +238,19 @@ func (m *Module) Permissions() []string {
 	}
 	return out
 }
+
+// AuditTables: ตารางของ inventory ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("inventory", "inventory_uoms", "code"),
+		r("inventory", "inventory_item_categories", "code"),
+		r("inventory", "inventory_items", "code"),
+		r("inventory", "inventory_warehouses", "code"),
+		r("inventory", "inventory_documents", "document_no"),
+		c("inventory", "inventory_document_lines", "inventory_documents", "document_id", "document_no", "line_no"),
+		k("inventory", "inventory_settings", ""),
+		k("inventory", "inventory_accounting_systems", "from_year"),
+		r("inventory", "inventory_period_closings", "entry_no"),
+	}
+}

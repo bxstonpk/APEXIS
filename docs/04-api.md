@@ -769,6 +769,15 @@ HR บันทึกงานและตั้งค้างจ่ายเ�
 |---|---|---|
 | `fixed-asset-register` | `end_date` (ไม่ส่ง = วันนี้), `category_id, q, page, page_size` | `rows` = ทรัพย์สินที่มีอยู่ ณ วันที่ + `cost, accumulated_depreciation, book_value` และ `totals` ของทุกแถว |
 
+## 4.15 Endpoint — audit (ประวัติการใช้งาน)
+
+`GET /companies/{companyID}/audit-events?module=&entity_type=&entity_id=&user_id=&action=&from=&to=&q=&page=&page_size=` — `audit.log:read`
+
+- เหตุการณ์ = การเปลี่ยนแปลงของรายการหนึ่งในทรานแซกชันเดียว ล่าสุดก่อน; `from` / `to` เป็นวันตามเวลาไทย; `q` ค้นหาป้าย (เลขที่ / รหัส); `action` ตรงกับชนิดของเหตุการณ์
+- `data[]`: `at`, `user` (`{id, name}`; null = ระบบ; name ว่าง = ไม่ได้เป็นสมาชิกแล้ว), `module`, `entity_type` (ชื่อตาราง), `entity_id`, `label`, `action`, `changes[]` (`{field, before, after}` — ค่าเป็น JSON ตามที่เก็บ), `lines[]` (`{table, key, action, changes[]}` — บรรทัดของเอกสาร)
+- 3 คิวรี: หัวเหตุการณ์ (GROUP BY + แบ่งหน้า + `COUNT(*) OVER ()`), แถวของเหตุการณ์ในหน้า, ชื่อผู้ใช้ — แยกเพราะแบ่งหน้าตามเหตุการณ์ ไม่ใช่ตามแถว
+- 400 ตัวกรองผิดรูปแบบ, 403 ไม่มีสิทธิ์
+
 ## Dashboard (ภาพรวมของแต่ละแอป)
 
 `GET /companies/{companyID}/dashboards/{app}?start_date=&end_date=` — ต้องส่งทั้งสองวัน (ผิด = 400 `invalid_query_parameter`), อ่านอย่างเดียวไม่ใช้ transaction, แต่ละ module ใช้ aggregate query ไม่เกิน ~5 ครั้ง

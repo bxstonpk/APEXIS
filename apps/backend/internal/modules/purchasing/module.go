@@ -218,3 +218,22 @@ func (m *Module) InputVatRows(ctx context.Context, companyID uuid.UUID, start, e
 	}
 	return out, nil
 }
+
+// AuditTables: ตารางของ purchasing ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("purchasing", "purchasing_suppliers", "code"),
+		c("purchasing", "purchasing_supplier_branches", "purchasing_suppliers", "supplier_id", "code", "branch_no"),
+		r("purchasing", "purchasing_orders", "order_no"),
+		c("purchasing", "purchasing_order_lines", "purchasing_orders", "order_id", "order_no", "line_no"),
+		r("purchasing", "purchasing_receipts", "document_no"),
+		c("purchasing", "purchasing_receipt_lines", "purchasing_receipts", "receipt_id", "document_no", "line_no"),
+		r("purchasing", "purchasing_invoices", "document_no"),
+		c("purchasing", "purchasing_invoice_lines", "purchasing_invoices", "invoice_id", "document_no", "line_no"),
+		r("purchasing", "purchasing_credit_notes", "document_no"),
+		c("purchasing", "purchasing_credit_note_lines", "purchasing_credit_notes", "credit_note_id", "document_no", "line_no"),
+		r("purchasing", "purchasing_tax_invoices", "tax_invoice_no"),
+		k("purchasing", "purchasing_settings", ""),
+	}
+}

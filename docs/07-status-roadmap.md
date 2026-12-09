@@ -153,11 +153,17 @@
     - ledger: public API `BankLines` + `integration.LedgerAccountLine` (บรรทัดของบัญชีเดียว พร้อม reversal_of_id)
     - frontend: เมนู "กระทบยอดธนาคาร" ในแอปการเงิน — ประวัติ, หน้ากระทบยอด (สรุปสองฝั่ง, เลือกบรรทัดสองตาราง → จับคู่, จับคู่อัตโนมัติ, เพิ่มรายการ, ปิดกระทบยอด), นำเข้าไฟล์ (เลือกคอลัมน์ + ตัวอย่าง), เอกสารที่ปิด (พิมพ์ / เปิดใหม่)
     - ยังไม่ทำ: รูปแบบไฟล์สำเร็จรูปตามธนาคาร, OFX / MT940, สร้างรายการบัญชีจากรายการธนาคาร (ค่าธรรมเนียม / ดอกเบี้ย), ตั้งกฎจับคู่
+42. **ประวัติการใช้งาน (audit log) (ข4)** (2026-12-09, branch `feat/audit-log`) — ดู 01-requirements AUD-01–05
+    - module ใหม่ `audit`: trigger `audit_row()` บน 103 ตารางของทุก module (แต่ละ module ประกาศ `AuditTables()`), ตาราง `audit_logs`, `GET /audit-events`
+    - platform: `platform/actor` + `database.WithinTransaction` ตั้ง `apexis.user_id` ต่อทรานแซกชัน; identity middleware ใส่ผู้ใช้ลง ctx
+    - frontend: ปุ่ม "ประวัติ" ในแถบแอป (หน้ารายละเอียดทุกแอป) เปิดหน้าต่างด้านขวา; เมนู "ประวัติการใช้งาน" ในแอปองค์กร (กรอง + กดชื่อรายการ / ผู้ใช้เพื่อกรอง)
+    - ต้องเพิ่มใน `AuditTables()` หลัง merge: ตารางราคาขาย (PR #22), ใบตรวจนับ `inventory_counts` / `inventory_count_lines` (PR #23)
 
 ## 7.3 ข้อเบี่ยงเบนจากสเปก / การตัดสินใจที่ควรรู้
 
 | เรื่อง | สิ่งที่ทำ | เหตุผล |
 |---|---|---|
+| audit log | บันทึกด้วย trigger ของ PostgreSQL แทน AuditRepository ในทุก use case (เบี่ยงจาก CLAUDE.md) | กลไกเดียวครบทุก module / ทรานแซกชันเดียวกันโดยโครงสร้าง / ไม่เพิ่ม round trip — ดู 02-architecture 2.7.1 |
 | `domain/events`, `infrastructure/services` | มีโฟลเดอร์ที่ไม่อยู่ในผังของสเปก | event ของ identity และ adapter (bcrypt, JWT, identity) ไม่เข้ากับโฟลเดอร์อื่น |
 | ชื่อ package `domain/errors` | `domainerrors` (import เป็น `domain`) | กันชนกับ `errors` ของ standard library |
 | FK ข้าม module | `identity_roles` / `identity_memberships` เก็บ `company_id` โดยไม่มี FK ไป `organization_companies` | ให้ module แยก schema ได้; บริษัทกับ owner ถูกสร้างใน transaction เดียวกันเสมอ |
@@ -204,7 +210,7 @@
 | 2 | ยืนยันกฎ "บริษัท inactive = อ่านอย่างเดียว" |
 | 3 | CI (vet + unit + integration กับ Postgres) และ Dockerfile |
 | 4 | Versioned migration แทน AutoMigrate |
-| 5 | Audit log ร่วม (platform) — ใช้ transaction เดียวกับการเขียน |
+| 5 | ~~Audit log ร่วม (platform) — ใช้ transaction เดียวกับการเขียน~~ (ทำแล้ว 2026-12-09 — trigger ของฐานข้อมูล) |
 | 6 | frontend ต่อ: แอปผู้ใช้และสิทธิ์, บัญชี (ผังบัญชี / รายการบัญชี / รายงาน `?book=`), แล้ว คลังสินค้า / จัดซื้อ / ขาย ตามแม่แบบเดียวกัน |
 | 7 | ledger ต่อ: ~~การปิดบัญชีสิ้นปี, งบตามแบบกรมพัฒนาธุรกิจการค้า, รายการปรับปรุง~~ (ทำแล้ว 2026-11-28); ต่อ: หมายเหตุประกอบงบ / ส่งงบ e-Filing, ตารางยอดสะสมรายงวด (ถ้ารายงานช้าเมื่อข้อมูลโต) |
 | 8 | ~~ภาษีปิดเดือน: รายงานภาษีซื้อ, สรุป ภ.พ.30, 50 ทวิ, ใบลดหนี้ขาย / ซื้อ~~ (ทำแล้ว 2026-11-26); ~~คืนเงินลูกค้า / รับเงินคืนจากผู้ขาย, หักกลบเครดิต, รับ / จ่ายเกินยอด~~ (ทำแล้ว 2026-12-05); ~~กระทบยอดธนาคาร~~ (ทำแล้ว 2026-12-09) |
