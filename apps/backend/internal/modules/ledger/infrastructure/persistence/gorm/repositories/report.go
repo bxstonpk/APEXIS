@@ -240,3 +240,66 @@ func (r *ReportRepository) DebitLines(ctx context.Context, companyID vo.CompanyI
 	}
 	return out, nil
 }
+
+// BankLines: บรรทัดของบัญชีเดียว (รายการที่ผ่านแล้ว รวมรายการกลับ) — เงื่อนไขดู dto.AccountLineQuery
+func (r *ReportRepository) BankLines(ctx context.Context, companyID vo.CompanyID, q dto.AccountLineQuery) ([]dto.AccountLine, error) {
+	db := database.Conn(ctx, r.db).Table("ledger_journal_lines AS l").
+		Select(`e.id AS entry_id, l.line_no, e.entry_no, e.entry_date, e.reference,
+			COALESCE(NULLIF(l.description, ''), e.description) AS description, l.debit - l.credit AS amount, e.reversal_of_id`).
+		Joins("JOIN ledger_journal_entries e ON e.id = l.entry_id").
+		Where("e.company_id = ? AND e.status IN ? AND l.account_id = ?", uuidOf(companyID), affecting, uuidOf(q.AccountID))
+	keys := make([]string, 0, len(q.Keys))
+	var keyArgs []any
+	for _, k := range q.Keys {
+		keys = append(keys, "(?::uuid, ?::int)")
+		keyArgs = append(keyArgs, uuidOf(k.EntryID), k.LineNo)
+	}
+	keyCond := ""
+	if len(keys) > 0 {
+		keyCond = "(l.entry_id, l.line_no) IN (" + strings.Join(keys, ", ") + ")"
+	}
+	if q.KeysOnly {
+		db = db.Where(keyCond, keyArgs...)
+	} else {
+		db = db.Where("e.entry_date <= ?", q.To)
+		if q.From != nil {
+			conds := []string{"e.entry_date >= ?"}
+			args := []any{*q.From}
+			if q.PostedAfter != nil {
+				conds = append(conds, "e.posted_at > ?")
+				args = append(args, *q.PostedAfter)
+			}
+			if keyCond != "" {
+				conds = append(conds, keyCond)
+				args = append(args, keyArgs...)
+			}
+			db = db.Where("("+strings.Join(conds, " OR ")+")", args...)
+		}
+	}
+	var rows []struct {
+		EntryID      uuid.UUID
+		LineNo       int
+		EntryNo      *string
+		EntryDate    time.Time
+		Reference    string
+		Description  string
+		Amount       decimal.Decimal
+		ReversalOfID *uuid.UUID
+	}
+	if err := db.Order("e.entry_date, e.entry_no, l.line_no").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]dto.AccountLine, len(rows))
+	for i, x := range rows {
+		out[i] = dto.AccountLine{EntryID: vo.EntryID(x.EntryID), LineNo: x.LineNo, Date: gp.DateUTC(x.EntryDate), Reference: x.Reference,
+			Description: x.Description, Amount: x.Amount}
+		if x.EntryNo != nil {
+			out[i].EntryNo = *x.EntryNo
+		}
+		if x.ReversalOfID != nil {
+			id := vo.EntryID(*x.ReversalOfID)
+			out[i].ReversalOfID = &id
+		}
+	}
+	return out, nil
+}

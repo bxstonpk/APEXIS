@@ -267,5 +267,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&ReceiptModel{}, &ReceiptLineModel{}, &ReceiptMethodModel{},
 		&PaymentModel{}, &PaymentLineModel{}, &PaymentMethodModel{},
 		&TransferModel{}, &SequenceModel{}, &TaxFilingModel{},
+		&BankImportModel{}, &BankStatementModel{}, &BankFormatModel{},
+		&BankMatchModel{}, &BankMatchStmtModel{}, &BankMatchBookModel{},
+		&BankReconModel{}, &BankReconItemModel{},
 	)
 }

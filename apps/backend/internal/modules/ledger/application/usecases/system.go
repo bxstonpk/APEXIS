@@ -118,6 +118,14 @@ func (uc *ReportUseCases) DebitLines(ctx context.Context, companyID vo.CompanyID
 	return uc.reports.DebitLines(ctx, companyID, q)
 }
 
+// BankLines: บรรทัดของบัญชีเดียวสำหรับกระทบยอดธนาคาร — ไม่ตรวจสิทธิ์ของ ledger (module ผู้เรียกตรวจแล้ว)
+func (uc *ReportUseCases) BankLines(ctx context.Context, companyID vo.CompanyID, q dto.AccountLineQuery) ([]dto.AccountLine, error) {
+	if q.KeysOnly && len(q.Keys) == 0 {
+		return nil, nil
+	}
+	return uc.reports.BankLines(ctx, companyID, q)
+}
+
 // JournalUsable: สมุดรายวันมีอยู่และ active (ใช้ตรวจค่าตั้งของ module อื่น)
 func (uc *JournalUseCases) JournalUsable(ctx context.Context, companyID vo.CompanyID, id vo.JournalID) (bool, error) {
 	j, err := uc.journals.FindByID(ctx, companyID, id)

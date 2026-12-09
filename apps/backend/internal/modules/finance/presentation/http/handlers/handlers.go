@@ -74,11 +74,29 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	{Err: domain.ErrInvalidTaxFiling, Status: http.StatusBadRequest},
 	{Err: domain.ErrTaxFilingNotFound, Status: http.StatusNotFound},
 	{Err: domain.ErrTaxFilingExists, Status: http.StatusConflict},
+	{Err: domain.ErrInvalidStatement, Status: http.StatusBadRequest},
+	{Err: domain.ErrInvalidMatch, Status: http.StatusBadRequest},
+	{Err: domain.ErrInvalidPeriod, Status: http.StatusBadRequest},
+	{Err: domain.ErrStatementNotFound, Status: http.StatusNotFound},
+	{Err: domain.ErrImportNotFound, Status: http.StatusNotFound},
+	{Err: domain.ErrMatchNotFound, Status: http.StatusNotFound},
+	{Err: domain.ErrReconcileNotFound, Status: http.StatusNotFound},
+	{Err: domain.ErrBookLineNotFound, Status: http.StatusNotFound},
+	{Err: domain.ErrLineMatched, Status: http.StatusConflict},
+	{Err: domain.ErrNotBankAccount, Status: http.StatusUnprocessableEntity},
+	{Err: domain.ErrMatchUnbalanced, Status: http.StatusUnprocessableEntity},
+	{Err: domain.ErrMonthReconciled, Status: http.StatusUnprocessableEntity},
+	{Err: domain.ErrMonthNotNext, Status: http.StatusUnprocessableEntity},
+	{Err: domain.ErrStatementBalance, Status: http.StatusUnprocessableEntity},
+	{Err: domain.ErrReconcileNotLatest, Status: http.StatusUnprocessableEntity},
+	{Err: domain.ErrReconcileUnbalanced, Status: http.StatusUnprocessableEntity},
+	{Err: domain.ErrImportHasMatches, Status: http.StatusUnprocessableEntity},
 	// กฎของ sales / purchasing / ledger (ยอดค้าง, ค่าตั้งบัญชีคุม, งวด) — ข้อความมาจาก module นั้น
 	{Err: integration.ErrRejected, Status: http.StatusUnprocessableEntity},
 }, requests.ErrValidation, listing.ErrInvalidQuery, integration.ErrRejected, domain.ErrInvalidReceipt, domain.ErrInvalidPayment,
 	domain.ErrInvalidTransfer, domain.ErrCashAccountNotFound, domain.ErrWhtTypeNotFound, domain.ErrAccountInvalid, domain.ErrSettingsMissing,
-	domain.ErrInactiveRef, domain.ErrInvalidTaxFiling)
+	domain.ErrInactiveRef, domain.ErrInvalidTaxFiling, domain.ErrInvalidStatement, domain.ErrInvalidMatch, domain.ErrStatementNotFound,
+	domain.ErrMonthNotNext, domain.ErrStatementBalance, domain.ErrMonthReconciled)
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, status int, fn func(a dto.Actor) (any, error)) {
 	userID, ok := h.currentUser(r.Context())

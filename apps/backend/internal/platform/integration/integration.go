@@ -73,6 +73,36 @@ type LedgerDebitLine struct {
 	DepartmentID *uuid.UUID
 }
 
+// LedgerLineKey: บรรทัดของรายการบัญชี (entry, line_no)
+type LedgerLineKey struct {
+	EntryID uuid.UUID
+	LineNo  int
+}
+
+// LedgerAccountLineQuery: บรรทัดของรายการที่ผ่านแล้ว (รวมรายการกลับ) บนบัญชีเดียว ที่ลงวันที่ไม่เกิน To
+// และเข้าเงื่อนไขอย่างน้อยหนึ่งข้อ: วันที่ >= From (From nil = ทุกวันที่), ผ่านหลัง PostedAfter, หรืออยู่ใน Keys
+// KeysOnly = เฉพาะบรรทัดใน Keys (ไม่จำกัดวันที่)
+type LedgerAccountLineQuery struct {
+	AccountID   uuid.UUID
+	From        *time.Time
+	To          time.Time
+	PostedAfter *time.Time
+	Keys        []LedgerLineKey
+	KeysOnly    bool
+}
+
+// LedgerAccountLine: Amount = เดบิต - เครดิต; ReversalOfID = รายการนี้กลับรายการใด
+type LedgerAccountLine struct {
+	EntryID      uuid.UUID
+	LineNo       int
+	EntryNo      string
+	Date         time.Time
+	Reference    string
+	Description  string
+	Amount       decimal.Decimal
+	ReversalOfID *uuid.UUID
+}
+
 // ---------- เงินสดย่อย (pettycash) ----------
 
 // PettyCashVoucher: ใบสำคัญจ่ายที่ module อื่นออกจากกองทุน (อนุมัติทันที) เช่นเงินเบิกล่วงหน้าของผู้รับเหมา (hr)

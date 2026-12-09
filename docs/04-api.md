@@ -576,6 +576,25 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 - **ไฟล์ส่งออกใบแนบ** — 1 บรรทัด / 1 บรรทัดใบจ่าย, ไม่มีหัวคอลัมน์, ขึ้นบรรทัด CRLF, จำนวนเงินทศนิยม 2 ตำแหน่ง:
   `ลำดับที่|เลขประจำตัวผู้เสียภาษี|สาขา|ชื่อ|ที่อยู่|วันที่จ่าย (วว/ดด/ปปปป พ.ศ.)|ประเภทเงินได้ (40_1 … 3_tres / other)|อัตรา|จำนวนเงินที่จ่าย|ภาษีที่หัก|เงื่อนไข (1 = หัก ณ ที่จ่าย)`
 
+### กระทบยอดธนาคาร (`finance.reconciliation:read` / `:manage`)
+
+| Method | Path | สิทธิ์ | หมายเหตุ |
+|---|---|---|---|
+| GET | `/bank-reconciliations/workspace?cash_account_id=&period=YYYY-MM` | read | ไม่ระบุ `period` = เดือนถัดจากเดือนที่ปิดล่าสุด (ไม่เคยปิด = เดือนปัจจุบัน); เดือนที่ปิดแล้ว = 422 — `{cash_account, period, end_date, latest, last_imported_balance, totals, statement[], book[], matches[]}`; `statement` / `book` = รายการค้าง ณ สิ้นเดือน (`match` ไม่ใช่ null = จับคู่ในเดือนหลัง) |
+| POST | `/bank-reconciliations/auto-match` | manage | `{cash_account_id, period}` → `{matched}` |
+| POST | `/bank-reconciliations` | manage | ปิดกระทบยอด `{cash_account_id, period, statement_balance}` → เอกสาร (201) |
+| GET | `/bank-reconciliations?cash_account_id=&year=&status=&sort=period\|closed_at&page=&page_size=` | read | รายการเอกสาร + `cash_account`, `totals`, `item_count` |
+| GET | `/bank-reconciliations/{id}` | read | + `items[]` (side `book` / `statement`) |
+| POST | `/bank-reconciliations/{id}/reopen` | manage | เฉพาะเดือนล่าสุดที่ปิด |
+| POST / PUT / DELETE | `/bank-statement-lines` `/bank-statement-lines/{id}` | manage | `{cash_account_id, date, amount, description?, reference?, balance?}` — บรรทัดที่จับคู่แล้ว = 409; อยู่ในเดือนที่ปิด = 422 |
+| GET / POST | `/bank-statement-imports?cash_account_id=` | read / manage | POST `{cash_account_id, file_name, format?, lines[]}` (ไม่เกิน 20,000 บรรทัด) → `{import, imported, skipped}`; `format` บันทึกเป็นรูปแบบของบัญชี |
+| DELETE | `/bank-statement-imports/{id}` | manage | มีบรรทัดที่จับคู่ / อยู่ในเดือนที่ปิด = 422 |
+| GET | `/bank-import-formats/{cashAccountID}` | read | `null` = ยังไม่เคยบันทึก |
+| POST / DELETE | `/bank-matches` `/bank-matches/{id}` | manage | `{cash_account_id, statement_line_ids[], book_lines[{entry_id, line_no}]}` — ยอดไม่เท่า = 422, จับคู่ซ้ำ = 409 |
+
+- ทุกการเขียนล็อกแถวทะเบียนธนาคาร (`SELECT … FOR UPDATE`) ใน transaction เดียว — การนำเข้า / จับคู่ / ปิดเดือนของบัญชีเดียวกันจึงเรียงกัน
+- query หน้ากระทบยอด: ฝั่งบัญชี 1 query (ledger public API `BankLines`: บรรทัดถึงสิ้นเดือนที่ลงวันที่หลังเดือนที่ปิดล่าสุด OR ผ่านหลังเวลาปิด OR อยู่ในรายการค้างของเอกสารล่าสุด), การจับคู่ของบรรทัดเหล่านั้น 1 query ต่อ 5,000 บรรทัด, รายการธนาคารค้าง 1 query, การจับคู่ของเดือน 2 query (บรรทัดธนาคาร / บรรทัดบัญชีเป็น one-to-many แยกกัน), ยอดบัญชี 1 query, ยอดธนาคาร 1 query
+
 ### สิทธิ์เดิม
 
 ตอนเริ่มโปรแกรม `identity.RenamePermissions` แปลงสิทธิ์ของบทบาทเดิม (ทำซ้ำได้): `cashbank.account:*` → `finance.cash_account:*`, `sales.receipt:*` → `finance.receipt:*`,

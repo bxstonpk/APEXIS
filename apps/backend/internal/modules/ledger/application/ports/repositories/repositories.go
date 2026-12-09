@@ -108,6 +108,8 @@ type ReportRepository interface {
 	RecentEntries(ctx context.Context, companyID vo.CompanyID, limit int) ([]dto.RecentEntry, error)
 	// DebitLines: บรรทัดเดบิตของรายการที่ผ่านแล้ว (ล่าสุดก่อน) — query เดียว
 	DebitLines(ctx context.Context, companyID vo.CompanyID, q dto.DebitLineQuery) ([]dto.DebitLine, error)
+	// BankLines: บรรทัดของรายการที่ผ่านแล้วบนบัญชีเดียว (กระทบยอดธนาคาร) เรียงวันที่ — query เดียว
+	BankLines(ctx context.Context, companyID vo.CompanyID, q dto.AccountLineQuery) ([]dto.AccountLine, error)
 }
 
 // SettingsRepository: ค่าตั้งของ ledger (1 แถวต่อบริษัท)

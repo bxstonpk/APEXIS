@@ -41,6 +41,7 @@ type Deps struct {
 	Transfers   repositories.TransferRepository
 	Reports     repositories.ReportRepository
 	TaxFilings  repositories.TaxFilingRepository
+	Bank        repositories.BankRepository
 	Clock       func() time.Time // optional
 }
 
@@ -53,6 +54,7 @@ type UseCases struct {
 	Transfers *TransferUseCases
 	Reports   *ReportUseCases
 	Tax       *TaxUseCases
+	Reconcile *ReconcileUseCases
 }
 
 func New(d Deps) *UseCases {
@@ -69,6 +71,7 @@ func New(d Deps) *UseCases {
 		Transfers: &TransferUseCases{base: b, transfers: d.Transfers},
 		Reports:   &ReportUseCases{base: b, reports: d.Reports, vat: d.Vat},
 		Tax:       &TaxUseCases{base: b, reports: d.Reports, filings: d.TaxFilings, payments: d.Payments, vat: d.Vat},
+		Reconcile: &ReconcileUseCases{base: b, bank: d.Bank},
 	}
 }
 

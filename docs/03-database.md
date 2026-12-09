@@ -136,6 +136,11 @@ ledger_journal_lines ─► ledger_journal_entries ─► ledger_journals ◄─
 | `finance_payments` (+ `_lines`, `_methods`) | เหมือนใบรับ (kind เพิ่ม customer_refund, excess = จ่ายเกินยอด) + party_tax_type; บรรทัดมี wht_type_id, wht_rate, wht_base, wht (ณ วันจ่าย), supplier_invoice_no | CHECK paid = amount - wht; FK ประเภทภาษี RESTRICT |
 | `finance_transfers` | id, document_no, doc_date, from / to_account_id, from / to_gl_account_id, amount, reference, status, entry_id/no | CHECK from <> to, amount > 0 |
 | `finance_number_sequences` | company_id, doc_type, period_key, last_no | PK `(company_id, doc_type, period_key)` |
+| `finance_bank_statement_imports` | id, company_id, cash_account_id, file_name, lines, skipped, created_by/at | ลบไฟล์ = ลบบรรทัด (FK CASCADE) |
+| `finance_bank_statement_lines` | id, company_id, cash_account_id, import_id (null = กรอกเอง), date, description, reference, amount (+ เข้า / − ออก), balance, row_no | CHECK amount <> 0; index (company_id, cash_account_id, date) |
+| `finance_bank_import_formats` | company_id + cash_account_id (PK), encoding, delimiter, skip_rows, คอลัมน์ต่าง ๆ, amount_mode | CHECK amount_mode IN (split, signed) |
+| `finance_bank_matches` (+ `_match_statement_lines`, `_match_book_lines`) | id, cash_account_id, date (วันที่ล่าสุดของบรรทัด), auto / statement_line_id / entry_id + line_no + รายละเอียด ณ ตอนจับคู่ | PK statement_line_id และ PK (company_id, entry_id, line_no) = บรรทัดหนึ่งจับคู่ได้ครั้งเดียว; FK บรรทัดธนาคาร RESTRICT |
+| `finance_bank_reconciliations` (+ `_items`) | id, cash_account_id, year, month, status (closed / reopened), statement_balance, book_balance, deposits_in_transit, payments_outstanding, bank_credits, bank_debits, closed_*, reopened_* / รายการค้าง (side, entry_id + line_no หรือ statement_line_id, date, amount) | partial UNIQUE (company, cash_account, year, month) WHERE status = 'closed'; CHECK ยอดธนาคารหลังปรับ = ยอดบัญชีหลังปรับ |
 
 - ตารางเดิม `sales_receipts*`, `purchasing_payments*`, `purchasing_wht_types` และคอลัมน์ภาษีหัก ณ ที่จ่ายของค่าตั้งขาย / จัดซื้อถูกลบตอน migrate (ข้อมูลทดสอบเดิมไม่ย้าย — ตัดสินใจ 2026-11-23)
 

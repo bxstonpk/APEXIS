@@ -23,7 +23,10 @@ var (
 	ErrInvalidTransfer   = errors.New("invalid transfer") // detailed
 	ErrInvalidTaxForm    = errors.New("form must be pnd3, pnd53 or pp30")
 	ErrInvalidMonth      = errors.New("month must be YYYY-MM")
-	ErrInvalidTaxFiling  = errors.New("invalid tax filing") // detailed
+	ErrInvalidTaxFiling  = errors.New("invalid tax filing")     // detailed
+	ErrInvalidStatement  = errors.New("invalid statement line") // detailed
+	ErrInvalidMatch      = errors.New("invalid match")          // detailed
+	ErrInvalidPeriod     = errors.New("invalid period")
 )
 
 // 404
@@ -34,6 +37,11 @@ var (
 	ErrTransferNotFound    = errors.New("transfer not found")
 	ErrWhtTypeNotFound     = errors.New("withholding tax type not found") // detailed
 	ErrTaxFilingNotFound   = errors.New("tax filing not found")
+	ErrStatementNotFound   = errors.New("statement line not found") // detailed
+	ErrImportNotFound      = errors.New("statement import not found")
+	ErrMatchNotFound       = errors.New("match not found")
+	ErrReconcileNotFound   = errors.New("bank reconciliation not found")
+	ErrBookLineNotFound    = errors.New("ledger line not found on the bank account") // detailed
 )
 
 // 409
@@ -41,6 +49,7 @@ var (
 	ErrCodeExists      = errors.New("code already exists")
 	ErrDocumentNoUsed  = errors.New("document number is already used (check the document number format)")
 	ErrTaxFilingExists = errors.New("this form is already filed for the month (cancel the filing first)")
+	ErrLineMatched     = errors.New("line is already matched") // detailed
 )
 
 // 422
@@ -54,6 +63,15 @@ var (
 	ErrNoFiscalPeriod     = errors.New("no fiscal period covers the date")
 	ErrPeriodClosed       = errors.New("fiscal period is closed")
 	ErrPayeeTaxIDRequired = errors.New("withholding tax requires the payee tax id and tax type")
+
+	ErrNotBankAccount      = errors.New("bank reconciliation needs a bank account")
+	ErrMatchUnbalanced     = errors.New("statement and ledger amounts of the match are not equal")
+	ErrMonthReconciled     = errors.New("the month is already reconciled (reopen it first)")
+	ErrMonthNotNext        = errors.New("reconcile the month after the latest reconciled month") // detailed
+	ErrStatementBalance    = errors.New("statement balance does not equal the statement lines")  // detailed
+	ErrReconcileNotLatest  = errors.New("only the latest reconciliation can be reopened")
+	ErrReconcileUnbalanced = errors.New("reconciliation does not balance — refresh and try again")
+	ErrImportHasMatches    = errors.New("lines of the import are matched or reconciled")
 )
 
 var ErrForbidden = errors.New("permission denied")

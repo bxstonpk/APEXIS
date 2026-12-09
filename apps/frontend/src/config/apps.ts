@@ -155,6 +155,7 @@ export const apps: readonly AppDefinition[] = [
       { path: 'cash-accounts', permission: 'finance.cash_account:read' },
       { path: 'reports', permission: 'finance.report:read' },
       { path: 'tax-filings', permission: 'finance.report:read' },
+      { path: 'reconciliations', permission: 'finance.reconciliation:read' },
       { path: 'wht-types', permission: 'finance.settings:read' },
       { path: 'settings', permission: 'finance.settings:read' },
     ],
