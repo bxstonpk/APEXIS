@@ -5,6 +5,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"apexis/backend/internal/modules/purchasing/application/dto"
 	"apexis/backend/internal/modules/purchasing/application/ports/repositories"
 	vo "apexis/backend/internal/modules/purchasing/domain/value_objects"
@@ -59,6 +61,14 @@ func (uc *ReportUseCases) UndueInputVat(ctx context.Context, in dto.List[dto.Und
 // VatTotals: ยอดรวมภาษีซื้อของช่วงวันที่ — ไม่ตรวจสิทธิ์ (finance เรียกหลังตรวจ finance.report:read แล้ว)
 func (uc *ReportUseCases) VatTotals(ctx context.Context, companyID vo.CompanyID, start, end time.Time) (dto.VatTotals, error) {
 	return uc.reports.VatTotals(ctx, companyID, start, end)
+}
+
+// OnOrder: จำนวนค้างรับของใบสั่งซื้อที่อนุมัติแล้ว ต่อสินค้า — ไม่ตรวจสิทธิ์ (inventory ตรวจ inventory.report:read แล้ว)
+func (uc *ReportUseCases) OnOrder(ctx context.Context, companyID vo.CompanyID, itemIDs []vo.ItemID) (map[vo.ItemID]decimal.Decimal, error) {
+	if len(itemIDs) == 0 {
+		return map[vo.ItemID]decimal.Decimal{}, nil
+	}
+	return uc.reports.OnOrder(ctx, companyID, itemIDs)
 }
 
 // VatRowsLimit: จำนวนแถวสูงสุดของรายงานภาษีซื้อ 1 เดือนที่ finance พิมพ์ประกอบ ภ.พ.30 (ไม่แบ่งหน้า)

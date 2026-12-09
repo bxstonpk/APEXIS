@@ -29,6 +29,7 @@ var (
 	ErrDocumentNotFound  = errors.New("stock document not found")
 	ErrBranchNotFound    = errors.New("branch not found")
 	ErrClosingNotFound   = errors.New("inventory period closing not found")
+	ErrCountNotFound     = errors.New("stock count not found")
 )
 
 // ขัดแย้งกับข้อมูลที่มีอยู่ (409)
@@ -58,6 +59,10 @@ var (
 	ErrNotPeriodic       = errors.New("period-end inventory adjustment is only for the periodic system")
 	ErrSettingsMissing   = errors.New("inventory settings are incomplete") // detailed
 	ErrInventoryClosed   = errors.New("inventory of the period is already closed (cancel the period-end adjustment first)")
+	ErrCountNotDraft     = errors.New("only draft stock counts can be changed")
+	ErrCountNotConfirmed = errors.New("only confirmed stock counts can be cancelled")
+	ErrNothingCounted    = errors.New("no counted quantity has been entered")
+	ErrCountCostRequired = errors.New("unit cost is required for a counted surplus of an item without previous cost") // detailed
 )
 
 // สิทธิ์ (403)
@@ -84,6 +89,7 @@ var all = []error{
 	ErrDocumentNotFound,
 	ErrBranchNotFound,
 	ErrClosingNotFound,
+	ErrCountNotFound,
 	ErrCodeExists,
 	ErrInUse,
 	ErrClosingExists,
@@ -105,6 +111,10 @@ var all = []error{
 	ErrNotPeriodic,
 	ErrSettingsMissing,
 	ErrInventoryClosed,
+	ErrCountNotDraft,
+	ErrCountNotConfirmed,
+	ErrNothingCounted,
+	ErrCountCostRequired,
 	ErrForbidden,
 }
 

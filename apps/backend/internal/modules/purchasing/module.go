@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 
 	"apexis/backend/internal/modules/purchasing/application/dto"
@@ -196,6 +197,24 @@ func (m *Module) InputVat(ctx context.Context, companyID uuid.UUID, start, end t
 		return integration.VatTotals{}, reject(err)
 	}
 	return integration.VatTotals{Base: t.Base, Tax: t.Tax, Documents: t.Documents}, nil
+}
+
+// OnOrderQuantities: จำนวนสั่งซื้อค้างรับ (ใบสั่งซื้อที่อนุมัติ) ต่อสินค้า — inventory ใช้ในรายงานจุดสั่งซื้อ
+// ไม่ตรวจสิทธิ์ (inventory ตรวจ inventory.report:read แล้ว); สินค้าที่ไม่มีค้างรับไม่อยู่ใน map
+func (m *Module) OnOrderQuantities(ctx context.Context, companyID uuid.UUID, itemIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	ids := make([]vo.ItemID, len(itemIDs))
+	for i, id := range itemIDs {
+		ids[i] = vo.ItemID(id)
+	}
+	q, err := m.UseCases.Reports.OnOrder(ctx, vo.CompanyID(companyID), ids)
+	if err != nil {
+		return nil, reject(err)
+	}
+	out := make(map[uuid.UUID]decimal.Decimal, len(q))
+	for id, n := range q {
+		out[uuid.UUID(id)] = n
+	}
+	return out, nil
 }
 
 // InputVatRows: แถวภาษีซื้อของช่วงวันที่ — finance พิมพ์รายงานภาษีซื้อตามแบบกรมสรรพากรประกอบ ภ.พ.30

@@ -335,6 +335,21 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 | `stock-on-hand` | `end_date` (บังคับ = ณ วันที่), `warehouse_id, item_id, category_id, q, sort` (item_code, item_name, warehouse_code, quantity, value), `page, page_size` | แถวต่อสินค้า × คลัง: จำนวน + มูลค่า; `total_value` = มูลค่ารวมทุกแถวที่ตรงเงื่อนไข; `meta` แบ่งหน้า |
 | `stock-card` | `item_id, start_date, end_date` (บังคับ), `warehouse_id` (ไม่ส่ง = ทุกคลัง), `page, page_size` | ยอดยกมา + การเคลื่อนไหว (± จำนวน / มูลค่า) พร้อมยอดสะสม; `meta` แบ่งหน้า |
 
+| `reorder` | `end_date` (บังคับ = ณ วันที่), `category_id, q, all` (`true` = ทุกสินค้าที่ตั้งจุดสั่งซื้อ), `sort` (item_code, item_name, gap), `page, page_size` | แถวต่อสินค้า: `reorder_point, on_hand` (ทุกคลัง), `on_order` (ค้างรับตามใบสั่งซื้อที่อนุมัติ), `shortage` |
+
+### ใบตรวจนับสต็อก
+
+| Method | Path | Permission | หมายเหตุ |
+|---|---|---|---|
+| GET | `/stock-counts` | `inventory.count:read` | `?q=&status=draft,confirmed,cancelled&warehouse_id=&start_date=&end_date=&sort=date\|count_no\|created_at` — แถวมี `line_count, counted_count, difference_count, adjustment` |
+| POST | `/stock-counts` | `inventory.count:manage` | `{"warehouse_id", "date", "description", "category_id", "all_items"}` → 201 พร้อมรายการสินค้า + ยอดตามระบบ; เกิน 500 รายการ = 422 |
+| GET | `/stock-counts/{countID}` | `inventory.count:read` | พร้อมบรรทัด (`system_quantity, counted_quantity, difference, unit_cost, note`) |
+| PUT | `/stock-counts/{countID}` | `inventory.count:manage` | `{"description", "lines": [{"item_id", "counted_quantity", "unit_cost", "note"}]}` แทนที่ทั้งก้อน (เฉพาะ draft) |
+| PATCH | `/stock-counts/{countID}` | `inventory.count:manage` + `inventory.document:post` | `{"status": "confirmed"}` ออกเลขที่ + ใบปรับปรุง (ผ่านแล้ว) / `{"status": "cancelled"}` ยกเลิกใบปรับปรุงด้วย |
+| DELETE | `/stock-counts/{countID}` | `inventory.count:manage` | เฉพาะ draft — 204 |
+
+- 404 `stock_count_not_found`; 422 `only_draft_stock_counts_can_be_changed`, `only_confirmed_stock_counts_can_be_cancelled`, `no_counted_quantity_has_been_entered`, `unit_cost_is_required_for_a_counted_surplus_of_an_item_without_previous_cost` (`details` = รหัสสินค้า)
+
 ### ค่าตั้งบัญชีสินค้า / ปรับปรุงสิ้นงวด
 
 | Method | Path | สิทธิ์ | หมายเหตุ |
