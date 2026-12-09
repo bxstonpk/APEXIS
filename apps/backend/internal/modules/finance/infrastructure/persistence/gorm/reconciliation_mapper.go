@@ -36,7 +36,15 @@ func dateOnly(t time.Time) time.Time {
 
 func MatchToModel(m *entities.Match) models.BankMatchModel {
 	return models.BankMatchModel{ID: uuid.UUID(m.ID), CompanyID: uuid.UUID(m.CompanyID), CashAccountID: uuid.UUID(m.CashAccountID), Date: m.Date,
-		Auto: m.Auto, CreatedBy: uuid.UUID(m.CreatedBy), CreatedAt: m.CreatedAt}
+		Auto: m.Auto, EntryID: optEntry(m.EntryID), CreatedBy: uuid.UUID(m.CreatedBy), CreatedAt: m.CreatedAt}
+}
+
+func optEntry(id *vo.EntryID) *uuid.UUID {
+	if id == nil {
+		return nil
+	}
+	u := uuid.UUID(*id)
+	return &u
 }
 
 func ReconToModel(r *entities.Reconciliation) models.BankReconModel {

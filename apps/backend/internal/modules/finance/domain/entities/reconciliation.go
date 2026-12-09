@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	domain "apexis/backend/internal/modules/finance/domain/errors"
+	"apexis/backend/internal/modules/finance/domain/services"
 	vo "apexis/backend/internal/modules/finance/domain/value_objects"
 )
 
@@ -113,6 +114,7 @@ type Match struct {
 	Book          []MatchBook
 	Date          time.Time // วันที่ล่าสุดของบรรทัดในการจับคู่
 	Auto          bool
+	EntryID       *vo.EntryID // รายการบัญชีที่สร้างจากบรรทัด statement (ลบการจับคู่ = กลับรายการ)
 	CreatedBy     vo.UserID
 	CreatedAt     time.Time
 }
@@ -154,6 +156,54 @@ func NewMatch(companyID vo.CompanyID, account vo.CashAccountID, stmt []MatchStat
 	}
 	return &Match{ID: vo.NewID[vo.BankMatchID](), CompanyID: companyID, CashAccountID: account, Statement: stmt, Book: book, Date: date,
 		Auto: auto, CreatedBy: by, CreatedAt: at}, nil
+}
+
+// ---------- รายการบัญชีจากบรรทัด statement ----------
+
+// EntryLine: บรรทัดฝั่งตรงข้ามบัญชีธนาคาร (ค่าธรรมเนียม / ดอกเบี้ยรับ / ภาษีถูกหัก ณ ที่จ่าย ฯลฯ) — ด้านเดียวต่อบรรทัด
+type EntryLine struct {
+	AccountID vo.GLAccountID
+	Debit     vo.Money
+	Credit    vo.Money
+}
+
+// maxEntryLines: จำนวนบรรทัดที่กรอกได้ต่อรายการ
+const maxEntryLines = 20
+
+func invalidEntry(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{domain.ErrInvalidStatementEntry}, args...)...)
+}
+
+// StatementEntry สร้างบรรทัดรายการบัญชีของบรรทัด statement: บัญชีธนาคารเป็นบรรทัดแรก (เงินเข้า = เดบิต, เงินออก = เครดิต)
+// ตามด้วยบรรทัดที่กรอก — ผลรวมบรรทัดที่กรอกต้องหักล้างยอดธนาคารพอดี และห้ามใช้บัญชีธนาคารเอง
+func StatementEntry(amount vo.Money, bankGL vo.GLAccountID, lines []EntryLine, decimals int) ([]services.JournalLine, error) {
+	if len(lines) == 0 {
+		return nil, invalidEntry("at least one line is required")
+	}
+	if len(lines) > maxEntryLines {
+		return nil, invalidEntry("at most %d lines", maxEntryLines)
+	}
+	j := services.NewJournal()
+	j.Debit(bankGL, amount)
+	var net decimal.Decimal
+	for i, l := range lines {
+		if l.AccountID == bankGL {
+			return nil, invalidEntry("line %d: use another account than the bank account", i+1)
+		}
+		if l.Debit.IsNegative() || l.Credit.IsNegative() || l.Debit.IsPositive() == l.Credit.IsPositive() {
+			return nil, invalidEntry("line %d: enter either a debit or a credit greater than 0", i+1)
+		}
+		if !l.Debit.Equal(l.Debit.Round(int32(decimals))) || !l.Credit.Equal(l.Credit.Round(int32(decimals))) {
+			return nil, invalidEntry("line %d: amount has more than %d decimal places", i+1, decimals)
+		}
+		j.Debit(l.AccountID, l.Debit)
+		j.Credit(l.AccountID, l.Credit)
+		net = net.Add(l.Debit).Sub(l.Credit)
+	}
+	if !net.Add(amount).IsZero() {
+		return nil, fmt.Errorf("%w: debit and credit differ by %s", domain.ErrStatementEntryUnbalanced, net.Add(amount).Abs().StringFixed(int32(decimals)))
+	}
+	return j.Lines(), nil
 }
 
 // ---------- กระทบยอดรายเดือน ----------

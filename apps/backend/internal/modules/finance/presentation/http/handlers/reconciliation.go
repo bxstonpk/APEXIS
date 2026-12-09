@@ -106,6 +106,24 @@ func registerReconRoutes(handle func(string, http.HandlerFunc), base string, h *
 		})
 	})
 
+	handle("POST "+base+"/bank-statement-lines/{lineID}/entries", func(w http.ResponseWriter, r *http.Request) {
+		h.serve(w, r, http.StatusCreated, func(a dto.Actor) (any, error) {
+			id, err := vo.ParseID[vo.StatementLineID](r.PathValue("lineID"))
+			if err != nil {
+				return nil, err
+			}
+			var req requests.StatementEntry
+			if err := decode(w, r, &req); err != nil {
+				return nil, err
+			}
+			in, err := req.ToInput(a, id)
+			if err != nil {
+				return nil, err
+			}
+			res, err := uc.CreateStatementEntry(r.Context(), in)
+			return one(responses.FromStatementEntry(res), err)
+		})
+	})
 	handle("POST "+base+"/bank-matches", func(w http.ResponseWriter, r *http.Request) {
 		h.serve(w, r, http.StatusCreated, func(a dto.Actor) (any, error) {
 			var req requests.Match
