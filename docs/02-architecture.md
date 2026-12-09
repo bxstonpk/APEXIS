@@ -285,7 +285,8 @@ POST /sales-invoices {"with_delivery": true}
 - identity ไม่ตรวจสถานะบริษัท
 - organization บังคับใน `base.write`: ทุกการเขียนข้อมูลของบริษัท อ่าน `status` ของบริษัทใน transaction เดียวกัน ถ้า `inactive` → `422 company is inactive (read-only)`
 - การอ่านไม่ถูกกระทบ; `PUT /companies/{id}` ไม่ผ่านกฎนี้เพื่อให้เปิดใช้งานกลับได้
-- ledger, inventory และ purchasing บังคับกฎเดียวกันผ่าน `organization.CompanySettings` ใน transaction ของการเขียน — module ที่จะสร้างต่อไปต้องทำแบบเดียวกัน
+- ทุก module ธุรกิจ (ledger, inventory, purchasing, sales, finance + เงินสดย่อย, hr, manufacturing, assets) บังคับกฎเดียวกันใน helper การเขียนของตัวเอง (`write` / `writeWith`; ledger รวม `systemWrite` ที่ module อื่นเรียก) ผ่าน `organization.CompanySettings(ctx).Active` ใน transaction ของการเขียน — module ที่จะสร้างต่อไปต้องทำแบบเดียวกัน
+- ทุก module มี integration test `TestInactiveCompanyReadOnly` (เขียน 422 / อ่าน 200 / เปิดกลับแล้วเขียนได้)
 
 ## 2.8 Domain events
 
