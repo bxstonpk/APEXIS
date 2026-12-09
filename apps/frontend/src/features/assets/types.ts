@@ -101,6 +101,53 @@ export type SourceLine = {
   registered: string
   remaining: string
   department: Ref | null
+  /** เอกสารซื้อของรายการ (null = ไม่ได้มาจากจัดซื้อ) — items เฉพาะบรรทัดที่ลงบัญชีราคาทุนเดียวกัน */
+  document: SourceDocument | null
+}
+
+export type SourceDocument = {
+  type: 'goods_receipt' | 'supplier_invoice' | 'service_invoice'
+  id: string
+  document_no: string
+  supplier: Ref
+  items: { item: Ref; description: string; quantity: string; amount: string }[]
+}
+
+const PURCHASE_DOC_PAGES: Record<SourceDocument['type'], string> = {
+  goods_receipt: 'receipts',
+  supplier_invoice: 'invoices',
+  service_invoice: 'service-invoices',
+}
+
+/** สิทธิ์อ่านเอกสารซื้อแต่ละชนิด */
+export const PURCHASE_DOC_PERMS: Record<SourceDocument['type'], string> = {
+  goods_receipt: 'purchasing.receipt:read',
+  supplier_invoice: 'purchasing.invoice:read',
+  service_invoice: 'purchasing.service_invoice:read',
+}
+
+/** ลิงก์เอกสารซื้อ (ไม่มีสิทธิ์อ่านเอกสารชนิดนั้น = null แสดงเลขที่อย่างเดียว) */
+export function purchaseDocHref(c: string, d: SourceDocument, canRead: boolean): string | null {
+  return canRead ? `${companyPath(c, 'purchasing', PURCHASE_DOC_PAGES[d.type])}/${d.id}` : null
+}
+
+/**
+ * ค่าเริ่มต้นของทรัพย์สินจากรายการซื้อ: ชื่อ = สินค้าบรรทัดเดียวของเอกสาร (ไม่มี = คำอธิบายรายการ);
+ * ราคาทุน = ราคาต่อหน่วยเมื่อซื้อหลายชิ้น (ขึ้นทะเบียนทีละชิ้น) ไม่เกินยอดคงเหลือ
+ */
+export function sourceDefaults(l: SourceLine): { name: string; cost: string } {
+  const items = l.document?.items ?? []
+  const one = items.length === 1 ? items[0]! : null
+  const name = one ? one.description || one.item.name : l.description
+  let cost = l.remaining
+  if (one) {
+    const qty = Number(one.quantity)
+    if (Number.isInteger(qty) && qty > 1) {
+      const unit = normalizeAmount((Number(one.amount) / qty).toFixed(6).replace(/\.?0+$/, ''))
+      if (unit && toUnits(unit) > 0n && toUnits(unit) < toUnits(l.remaining)) cost = unit
+    }
+  }
+  return { name, cost }
 }
 
 export type RunStatus = 'posted' | 'cancelled'
@@ -125,6 +172,7 @@ export type Run = RunRow & { lines: RunLine[] }
 
 export type RunPreview = { year: number; month: number; date: string; total: string; lines: RunLine[] }
 
+export const PENDING_QUERY_KEYS = ['category_id', 'from', 'to'] as const
 export const ASSET_QUERY_KEYS = ['q', 'category_id', 'department_id', 'status', 'sort', 'page', 'page_size'] as const
 export const CATEGORY_QUERY_KEYS = ['q', 'status', 'sort', 'page', 'page_size'] as const
 export const RUN_QUERY_KEYS = ['year', 'status', 'sort', 'page', 'page_size'] as const

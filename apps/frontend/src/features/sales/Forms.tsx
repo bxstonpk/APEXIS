@@ -28,9 +28,12 @@ export function CustomerForm({
   listHref,
   canManage,
   item,
+  priceGroupsApi,
 }: {
   apiPath: string
   lookupApi: string
+  /** /price-groups — ไม่ส่ง (ไม่มีสิทธิ์ดูกลุ่มราคา) = ไม่แสดงช่อง แต่คงกลุ่มเดิมไว้ */
+  priceGroupsApi?: string
   /** path หน้าลูกค้า (ลิงก์ไปรหัสเดิมเมื่อเลขผู้เสียภาษีซ้ำ) */
   customersPath: string
   listHref: string
@@ -51,6 +54,7 @@ export function CustomerForm({
     credit_limit: item?.credit_limit ?? '',
     status: item?.status ?? 'active',
   })
+  const [priceGroup, setPriceGroup] = useState<Ref | null>(item?.price_group ?? null)
   const [address, setAddress] = useState<ThaiAddress>(() => cleanAddress(item?.address_detail))
   const [branches, setBranches] = useState<BranchDraft[]>(() => branchesFrom(item?.branches))
   const [branchErrs, setBranchErrs] = useState<Record<number, string>>({})
@@ -95,6 +99,7 @@ export function CustomerForm({
       payment_term_days: term,
       tax_type: v.tax_type,
       credit_limit: credit,
+      price_group_id: priceGroup?.id ?? null,
       status: v.status,
       branches: branchesPayload(branches),
     })
@@ -160,6 +165,17 @@ export function CustomerForm({
           className="[&_input]:text-right [&_input]:tabular-nums"
           onChange={(e) => set('credit_limit', e.target.value)}
         />
+        {priceGroupsApi && (
+          <ReferenceSelect
+            label={f.priceGroup}
+            source={priceGroupsApi}
+            params={{ status: 'active' }}
+            value={priceGroup}
+            onChange={setPriceGroup}
+            disabled={readOnly}
+            texts={texts.reference}
+          />
+        )}
       </FormSection>
       <FormActions
         listHref={listHref}

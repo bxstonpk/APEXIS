@@ -104,3 +104,17 @@ func (m *Module) Permissions() []string {
 	}
 	return out
 }
+
+// AuditTables: ตารางของ manufacturing ที่บันทึก audit log (module audit ติดตั้ง trigger ให้ — ดู integration.AuditTable)
+func AuditTables() []integration.AuditTable {
+	r, c, k := integration.AuditRoot, integration.AuditChild, integration.AuditCompany
+	return []integration.AuditTable{
+		r("manufacturing", "manufacturing_boms", "code"),
+		c("manufacturing", "manufacturing_bom_components", "manufacturing_boms", "bom_id", "code", "line_no"),
+		c("manufacturing", "manufacturing_bom_conversions", "manufacturing_boms", "bom_id", "code", "line_no"),
+		r("manufacturing", "manufacturing_orders", "document_no"),
+		c("manufacturing", "manufacturing_order_materials", "manufacturing_orders", "order_id", "document_no", "line_no"),
+		c("manufacturing", "manufacturing_order_conversions", "manufacturing_orders", "order_id", "document_no", "line_no"),
+		k("manufacturing", "manufacturing_settings", ""),
+	}
+}

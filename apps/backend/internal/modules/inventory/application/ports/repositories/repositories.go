@@ -83,6 +83,27 @@ type StockRepository interface {
 	StockCardLines(ctx context.Context, companyID vo.CompanyID, f dto.StockCardFilter) ([]dto.StockCardLine, int64, error)
 	// ValueByItem: มูลค่าสต็อกรวมทุกคลัง ณ วันที่ asOf ต่อสินค้า (เฉพาะที่ไม่เป็นศูนย์) — query เดียว
 	ValueByItem(ctx context.Context, companyID vo.CompanyID, asOf time.Time) ([]dto.ItemStockValue, error)
+
+	// Balances: คงเหลือของสินค้าในคลัง ณ สิ้นวัน asOf — query เดียว (ยอดศูนย์ / ไม่มีการเคลื่อนไหวไม่อยู่ใน map)
+	Balances(ctx context.Context, companyID vo.CompanyID, warehouseID vo.WarehouseID, asOf time.Time, itemIDs []vo.ItemID) (map[vo.ItemID]vo.Quantity, error)
+	// CountItems: สินค้า stock ที่ active สำหรับใบตรวจนับ เรียงตามรหัส ไม่เกิน limit — all = false เฉพาะที่คงเหลือในคลังไม่เป็นศูนย์
+	CountItems(ctx context.Context, companyID vo.CompanyID, warehouseID vo.WarehouseID, asOf time.Time, categoryID *vo.CategoryID, all bool, limit int) ([]vo.ItemID, error)
+	// LastCosts: ต้นทุนต่อหน่วยของชั้นต้นทุนล่าสุดที่ลงวันที่ไม่เกิน asOf (คลังนี้ก่อน แล้วคลังอื่น) — query เดียว
+	LastCosts(ctx context.Context, companyID vo.CompanyID, warehouseID vo.WarehouseID, asOf time.Time, itemIDs []vo.ItemID) (map[vo.ItemID]vo.Money, error)
+	// Reorder: สินค้าที่ตั้งจุดสั่งซื้อ + คงเหลือทุกคลัง ณ AsOf (OnOrder / Shortage ยังไม่เติม) — แบ่งหน้าใน DB
+	Reorder(ctx context.Context, companyID vo.CompanyID, f dto.ReorderFilter) (listing.Result[dto.ReorderRow], error)
+}
+
+type CountRepository interface {
+	// Create / Update เขียนหัว + บรรทัด — ต้องอยู่ใน transaction (Update เฉพาะ draft: คำอธิบาย + แทนที่บรรทัด)
+	Create(ctx context.Context, c *entities.Count) error
+	Update(ctx context.Context, c *entities.Count) error
+	// UpdateStatus เขียนสถานะ / เลขที่ / ใบปรับปรุง / ข้อมูลการยืนยัน-ยกเลิก
+	UpdateStatus(ctx context.Context, c *entities.Count) error
+	Delete(ctx context.Context, companyID vo.CompanyID, id vo.CountID) error // ลบจริง (เฉพาะ draft)
+	FindForUpdate(ctx context.Context, companyID vo.CompanyID, id vo.CountID) (*entities.Count, error)
+	Get(ctx context.Context, companyID vo.CompanyID, id vo.CountID) (dto.Count, error)
+	List(ctx context.Context, companyID vo.CompanyID, f dto.CountFilter) (listing.Result[dto.CountSummary], error)
 }
 
 type Lock int

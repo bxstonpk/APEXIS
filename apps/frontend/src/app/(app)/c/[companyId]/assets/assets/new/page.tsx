@@ -6,11 +6,16 @@ import { faApi, faPage, faPerms } from '@/features/assets/types'
 import { FormPage, NoPermission } from '@/features/organization/pages'
 import { can } from '@/lib/permissions'
 import { getCompanyContext } from '@/lib/server/company'
+import { param, type SearchParams } from '@/lib/url'
 
 export const metadata: Metadata = { title: texts.assets.assets.newTitle }
 
-export default async function Page({ params }: { params: Promise<{ companyId: string }> }) {
+/** ขึ้นทะเบียน — ?entry_id=&line_no=&category_id= (จากหน้ารอขึ้นทะเบียน) = เลือกรายการซื้อนั้นไว้ให้ */
+export default async function Page({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<SearchParams> }) {
   const { companyId } = await params
+  const sp = await searchParams
+  const entryId = param(sp, 'entry_id')
+  const lineNo = Number(param(sp, 'line_no'))
   const ctx = await getCompanyContext(companyId)
   if (!ctx) return null
   if (!can(ctx.permissions, faPerms.assetManage)) return <NoPermission />
@@ -25,6 +30,7 @@ export default async function Page({ params }: { params: Promise<{ companyId: st
         listHref={path}
         categories={await loadCategories(companyId, true)}
         canManage
+        initialSource={entryId && lineNo > 0 ? { categoryId: param(sp, 'category_id'), entryId, lineNo } : undefined}
       />
     </FormPage>
   )

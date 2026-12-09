@@ -234,7 +234,7 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(
 		&UomModel{}, &CategoryModel{}, &WarehouseModel{}, &ItemModel{},
 		&DocumentModel{}, &DocumentLineModel{}, &LayerModel{}, &MovementModel{}, &AllocationModel{}, &SequenceModel{},
-		&SettingsModel{}, &SystemModel{}, &ClosingModel{},
+		&SettingsModel{}, &SystemModel{}, &ClosingModel{}, &CountModel{}, &CountLineModel{},
 	); err != nil {
 		return err
 	}

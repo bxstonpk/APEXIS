@@ -49,6 +49,14 @@ type Ref struct {
 
 func ref(r dto.Ref) Ref { return Ref{ID: r.ID, Code: r.Code, Name: r.Name, Type: r.Type} }
 
+func optRef(r *dto.Ref) *Ref {
+	if r == nil {
+		return nil
+	}
+	out := ref(*r)
+	return &out
+}
+
 type Totals struct {
 	Net   string `json:"net"`
 	Vat   string `json:"vat"`
@@ -98,6 +106,7 @@ type Customer struct {
 	PaymentTermDays int              `json:"payment_term_days"`
 	TaxType         string           `json:"tax_type"`
 	CreditLimit     *string          `json:"credit_limit"`
+	PriceGroup      *Ref             `json:"price_group"`
 	Status          string           `json:"status"`
 	Branches        []Branch         `json:"branches,omitempty"` // เฉพาะ GET รายตัว
 }
@@ -105,7 +114,7 @@ type Customer struct {
 func FromCustomer(c dto.Customer) Customer {
 	return Customer{
 		ID: c.ID, Code: c.Code, Name: c.Name, TaxID: c.TaxID, BranchNo: c.BranchNo, Address: c.Address, AddressDetail: thaiaddress.ToJSON(c.AddressDetail),
-		PaymentTermDays: c.PaymentTermDays, TaxType: c.TaxType, CreditLimit: optStr(c.CreditLimit), Status: c.Status,
+		PaymentTermDays: c.PaymentTermDays, TaxType: c.TaxType, CreditLimit: optStr(c.CreditLimit), Status: c.Status, PriceGroup: optRef(c.PriceGroup),
 		Branches: branchList(c.Branches),
 	}
 }
@@ -156,7 +165,29 @@ type SalesLine struct {
 	Description string `json:"description"`
 	Quantity    string `json:"quantity"`
 	UnitPrice   string `json:"unit_price"`
+	Discount    string `json:"discount"` // ส่วนลดท้ายบิลที่กระจายมาบรรทัดนี้
 	Amounts     Totals `json:"amounts"`
+}
+
+// Discount คือส่วนลดท้ายบิล: kind none | percent | amount, value = ร้อยละ / ยอดที่ตั้ง, amount = ยอดส่วนลดจริง,
+// subtotal = ยอดก่อนส่วนลด (ตามราคาในเอกสาร — รวม VAT เมื่อ price_includes_vat)
+type Discount struct {
+	Kind     string `json:"kind"`
+	Value    string `json:"value"`
+	Amount   string `json:"amount"`
+	Subtotal string `json:"subtotal"`
+}
+
+func discount(d dto.Discount, t dto.Totals, inclusive bool) Discount {
+	after := t.Net
+	if inclusive {
+		after = t.Gross
+	}
+	kind := d.Kind
+	if kind == "" {
+		kind = "none"
+	}
+	return Discount{Kind: kind, Value: str(d.Value), Amount: str(d.Amount), Subtotal: str(after.Add(d.Amount))}
 }
 
 type OrderLine struct {
@@ -166,7 +197,8 @@ type OrderLine struct {
 }
 
 func salesLine(l dto.SalesLine) SalesLine {
-	return SalesLine{LineNo: l.LineNo, Item: ref(l.Item), Description: l.Description, Quantity: str(l.Quantity), UnitPrice: str(l.UnitPrice), Amounts: totals(l.Amounts)}
+	return SalesLine{LineNo: l.LineNo, Item: ref(l.Item), Description: l.Description, Quantity: str(l.Quantity), UnitPrice: str(l.UnitPrice),
+		Discount: str(l.Discount), Amounts: totals(l.Amounts)}
 }
 
 type Quotation struct {
@@ -176,6 +208,7 @@ type Quotation struct {
 	PaymentTermDays int         `json:"payment_term_days"`
 	OrderID         *string     `json:"order_id"`
 	CreatedBy       string      `json:"created_by"`
+	Discount        Discount    `json:"discount"`
 	Lines           []SalesLine `json:"lines"`
 }
 
@@ -183,6 +216,7 @@ func FromQuotation(q dto.Quotation) Quotation {
 	out := Quotation{
 		SalesDocSummary: FromSalesDocSummary(q.SalesDocSummary), ValidUntil: date(q.ValidUntil), Description: q.Description,
 		PaymentTermDays: q.PaymentTermDays, OrderID: q.OrderID, CreatedBy: q.CreatedBy, Lines: make([]SalesLine, len(q.Lines)),
+		Discount: discount(q.Discount, q.Totals, q.PriceIncludesVat),
 	}
 	for i, l := range q.Lines {
 		out.Lines[i] = salesLine(l)
@@ -200,6 +234,7 @@ type Order struct {
 	ApprovedAt      *time.Time  `json:"approved_at"`
 	ClosedAt        *time.Time  `json:"closed_at"`
 	CancelledAt     *time.Time  `json:"cancelled_at"`
+	Discount        Discount    `json:"discount"`
 	Lines           []OrderLine `json:"lines"`
 	Warnings        []string    `json:"warnings"` // เช่น เกินวงเงินเครดิต (ตอนอนุมัติ)
 }
@@ -209,6 +244,7 @@ func FromOrder(o dto.Order) Order {
 		SalesDocSummary: FromSalesDocSummary(o.SalesDocSummary), QuotationID: o.QuotationID, DeliveryDate: optDate(o.DeliveryDate),
 		Description: o.Description, PaymentTermDays: o.PaymentTermDays, CreatedBy: o.CreatedBy, ApprovedAt: o.ApprovedAt,
 		ClosedAt: o.ClosedAt, CancelledAt: o.CancelledAt, Lines: make([]OrderLine, len(o.Lines)), Warnings: o.Warnings,
+		Discount: discount(o.Discount, o.Totals, o.PriceIncludesVat),
 	}
 	if out.Warnings == nil {
 		out.Warnings = []string{}
@@ -315,6 +351,7 @@ type InvoiceLine struct {
 	Service          bool   `json:"service"`
 	Quantity         string `json:"quantity"`
 	UnitPrice        string `json:"unit_price"`
+	Discount         string `json:"discount"`
 	Amounts          Totals `json:"amounts"`
 	RevenueAccountID string `json:"revenue_account_id"`
 	Cost             string `json:"cost"`
@@ -344,6 +381,7 @@ type Invoice struct {
 	PriceIncludesVat bool             `json:"price_includes_vat"`
 	Reference        string           `json:"reference"`
 	Description      string           `json:"description"`
+	Discount         Discount         `json:"discount"`
 	Lines            []InvoiceLine    `json:"lines"`
 	DepositsApplied  []DepositApplied `json:"deposits_applied"`
 	VatRecognitions  []VatRecognition `json:"vat_recognitions"`
@@ -381,6 +419,7 @@ func FromInvoice(i dto.Invoice) Invoice {
 	out := Invoice{
 		InvoiceSummary: FromInvoiceSummary(i.InvoiceSummary), StockInfo: stockInfo(i.StockInfo), VatRate: str(i.VatRate),
 		PriceIncludesVat: i.PriceIncludesVat, Reference: i.Reference, Description: i.Description, Lines: make([]InvoiceLine, len(i.Lines)),
+		Discount:        discount(i.Discount, i.Totals, i.PriceIncludesVat),
 		BillTo:          BillTo{Name: i.BillTo.Name, TaxID: i.BillTo.TaxID, BranchNo: i.BillTo.BranchNo, Address: i.BillTo.Address},
 		DepositsApplied: make([]DepositApplied, len(i.DepositsApplied)), VatRecognitions: make([]VatRecognition, len(i.VatRecognitions)),
 	}
@@ -391,7 +430,7 @@ func FromInvoice(i dto.Invoice) Invoice {
 	for n, l := range i.Lines {
 		out.Lines[n] = InvoiceLine{
 			LineNo: l.LineNo, OrderLineNo: l.OrderLineNo, Item: ref(l.Item), Description: l.Description, Service: l.Service,
-			Quantity: str(l.Quantity), UnitPrice: str(l.UnitPrice), Amounts: totals(l.Amounts), RevenueAccountID: l.RevenueAccountID,
+			Quantity: str(l.Quantity), UnitPrice: str(l.UnitPrice), Discount: str(l.Discount), Amounts: totals(l.Amounts), RevenueAccountID: l.RevenueAccountID,
 			Cost: str(l.Cost), Returned: str(l.Returned), Credited: str(l.Credited),
 		}
 	}
