@@ -2,7 +2,7 @@
 
 - PostgreSQL (ทดสอบกับ 16) — ทุกเวลาเก็บเป็น UTC, primary key เป็น UUID ที่สร้างฝั่งแอป
 - ชื่อตารางขึ้นต้นด้วยชื่อ module (`identity_*`, `organization_*`)
-- schema สร้างด้วย GORM `AutoMigrate` ตอนเริ่มโปรแกรม (ดูข้อควรระวังใน [06-deployment.md](06-deployment.md))
+- schema สร้าง / เปลี่ยนด้วย versioned migration ตอนเริ่มโปรแกรม (ตาราง `schema_migrations`; baseline ใช้ GORM `AutoMigrate` ของทุก module — ดู [06-deployment.md §6.4](06-deployment.md))
 
 ## 3.1 ER Diagram
 

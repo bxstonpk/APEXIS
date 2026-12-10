@@ -2,6 +2,8 @@
  * ค่าตั้งของแอปที่ไม่ใช่ข้อความ: ที่อยู่ API, path ของหน้า, ชื่อ cookie
  * ข้อความที่แสดงบนหน้าจออยู่ที่ texts.ts / locales/
  */
+import { brand } from './brand'
+
 export const appConfig = {
   api: {
     /** browser เรียก API ผ่าน Next (origin เดียวกัน) — Next เติม token จาก HttpOnly cookie แล้วส่งต่อไป backend */
@@ -36,9 +38,9 @@ export const appConfig = {
 
   /** cookie เก็บ session (HttpOnly — JavaScript ฝั่ง browser อ่านไม่ได้) */
   cookies: {
-    session: 'apexis_session',
+    session: `${brand.key}_session`,
     /** บริษัทที่เปิดล่าสุด — เปิดเว็บครั้งถัดไปเข้าบริษัทนี้ทันที */
-    company: 'apexis_company',
+    company: `${brand.key}_company`,
   },
 
   /** ขนาดหน้าเริ่มต้นของหน้ารายการ (backend: ค่าเริ่มต้น 20 สูงสุด 100) */

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"gorm.io/gorm"
+
 	"apexis/backend/internal/modules/assets"
 	"apexis/backend/internal/modules/audit"
 	"apexis/backend/internal/modules/finance"
@@ -29,6 +31,7 @@ import (
 	"apexis/backend/internal/modules/taxregistry"
 	"apexis/backend/internal/platform/config"
 	"apexis/backend/internal/platform/database"
+	"apexis/backend/internal/platform/migrate"
 	"apexis/backend/internal/platform/permissions"
 	"apexis/backend/internal/platform/reports"
 )
@@ -45,7 +48,14 @@ func main() {
 		}
 		return
 	}
-
+	// apexis-api migrate status — แสดงสถานะ migration แล้วจบ (apexis-api migrate = รัน migration แล้วจบ — ดู run)
+	if len(os.Args) > 2 && os.Args[1] == "migrate" && os.Args[2] == "status" {
+		if err := migrationStatus(os.Stdout); err != nil {
+			logger.Error("migrate status", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(logger); err != nil {
 		logger.Error("server stopped", "err", err)
 		os.Exit(1)
@@ -66,65 +76,12 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if err := identity.Migrate(db); err != nil {
+	if err := runMigrations(db, logger); err != nil {
 		return err
 	}
-	if err := organization.Migrate(db); err != nil {
-		return err
-	}
-	if err := ledger.Migrate(db); err != nil {
-		return err
-	}
-	if err := inventory.Migrate(db); err != nil {
-		return err
-	}
-	if err := finance.Migrate(db); err != nil {
-		return err
-	}
-	if err := manufacturing.Migrate(db); err != nil {
-		return err
-	}
-	if err := pettycash.Migrate(db); err != nil {
-		return err
-	}
-	if err := hr.Migrate(db); err != nil {
-		return err
-	}
-	if err := assets.Migrate(db); err != nil {
-		return err
-	}
-	// ผู้ขายรหัสซ้ำ (เลขผู้เสียภาษีเดียวกัน) ถูกรวม — ใบจ่ายเงินของ finance ต้องชี้รหัสที่เก็บไว้
-	supplierMerges, err := purchasing.Migrate(db)
-	if err != nil {
-		return err
-	}
-	if err := finance.RemapParties(db, "supplier", supplierMerges); err != nil {
-		return err
-	}
-	// ลูกค้ารหัสซ้ำ (เลขผู้เสียภาษีเดียวกัน) ถูกรวม — ใบรับเงินของ finance ต้องชี้รหัสที่เก็บไว้
-	customerMerges, err := sales.Migrate(db)
-	if err != nil {
-		return err
-	}
-	if err := finance.RemapParties(db, "customer", customerMerges); err != nil {
-		return err
-	}
-	// สิทธิ์เดิมของบทบาทตามความรับผิดชอบที่ย้าย module (รับ / จ่ายเงิน -> finance) — ทำซ้ำได้
-	renames := make([]identity.PermissionRename, 0, len(finance.PermissionMigrations()))
-	for _, r := range finance.PermissionMigrations() {
-		renames = append(renames, identity.PermissionRename{From: r.From, To: r.To, Keep: r.Keep})
-	}
-	for _, r := range sales.PermissionMigrations() {
-		renames = append(renames, identity.PermissionRename{From: r.From, To: r.To, Keep: r.Keep})
-	}
-	if err := identity.RenamePermissions(db, renames); err != nil {
-		return err
-	}
-	// audit log: trigger ของฐานข้อมูลบนตารางที่ทุก module ประกาศ (ต้องอยู่หลัง Migrate ของทุก module)
-	if err := audit.Migrate(db, identity.AuditTables(), organization.AuditTables(), ledger.AuditTables(), inventory.AuditTables(),
-		finance.AuditTables(), purchasing.AuditTables(), sales.AuditTables(), manufacturing.AuditTables(), pettycash.AuditTables(),
-		hr.AuditTables(), assets.AuditTables()); err != nil {
-		return err
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		// api migrate: รัน migration แล้วจบ (ใช้ก่อน deploy / ตรวจ schema) — api migrate status: แสดงสถานะเท่านั้น
+		return nil
 	}
 
 	identityModule, err := identity.New(db, identity.Config{
@@ -304,7 +261,8 @@ func runResetPassword(args []string, stdin io.Reader, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := identity.Migrate(db); err != nil {
+	// schema ต้องเป็นเวอร์ชันล่าสุดก่อนแก้ข้อมูล (เช่นฐานข้อมูลใหม่ที่ยังไม่เคยเริ่ม server)
+	if _, err := migrate.Run(context.Background(), db, migrations()); err != nil {
 		return err
 	}
 	identityModule, err := identity.New(db, identity.Config{
@@ -321,5 +279,46 @@ func runResetPassword(args []string, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(stdout, "password reset — the user must change it after signing in")
+	return nil
+}
+
+// runMigrations: รัน schema migration ที่ยังไม่ได้รัน (ดู migrations.go)
+func runMigrations(db *gorm.DB, logger *slog.Logger) error {
+	res, err := migrate.Run(context.Background(), db, migrations())
+	if err != nil {
+		return err
+	}
+	if len(res.Ran) > 0 {
+		logger.Info("schema migrations applied", "versions", res.Ran)
+	}
+	if len(res.Unknown) > 0 {
+		logger.Warn("database has schema migrations this build does not know", "versions", res.Unknown)
+	}
+	return nil
+}
+
+// migrationStatus: apexis-api migrate status — เวอร์ชันที่รันแล้ว / ที่รอ (ไม่แก้ schema นอกจากสร้างตาราง schema_migrations)
+func migrationStatus(w io.Writer) error {
+	if err := config.LoadDotEnv(".env", "../../.env"); err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	db, err := database.Open(cfg.Database)
+	if err != nil {
+		return err
+	}
+	applied, pending, err := migrate.Status(context.Background(), db, migrations())
+	if err != nil {
+		return err
+	}
+	for _, a := range applied {
+		fmt.Fprintf(w, "applied  %s  %s  %s\n", a.Version, a.AppliedAt.UTC().Format(time.RFC3339), a.Name)
+	}
+	for _, m := range pending {
+		fmt.Fprintf(w, "pending  %s  %s\n", m.Version, m.Name)
+	}
 	return nil
 }

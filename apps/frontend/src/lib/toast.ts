@@ -1,10 +1,12 @@
+import { brand } from '@/config/brand'
+
 /**
  * ข้อความแจ้งผลสั้นๆ (toast) — เรียก showToast() จาก client component ใดก็ได้
  * - แสดงทันทีผ่าน event (Toaster ใน AppShell รับ)
  * - เก็บใน sessionStorage ด้วย เผื่อหน้าเปลี่ยนก่อน Toaster ได้แสดง (เช่น บันทึกแล้ว router.push ไปหน้ารายการ)
  */
-export const TOAST_EVENT = 'apexis:toast'
-export const TOAST_KEY = 'apexis.toast'
+export const TOAST_EVENT = `${brand.key}:toast`
+export const TOAST_KEY = `${brand.key}.toast`
 
 export function showToast(message: string): void {
   try {

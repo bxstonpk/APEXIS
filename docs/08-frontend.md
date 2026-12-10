@@ -16,7 +16,7 @@
 | **การเข้าถึง (a11y)** | ช่องบังคับมี `*` (อยู่นอก `<label>` — ชื่อช่องไม่เปลี่ยน) + `aria-required`; ส่งฟอร์มไม่ผ่านโฟกัสช่องแรกที่ผิด (`focusFirstInvalid`); ลิงก์ "ข้ามไปเนื้อหาหลัก" ไป `#main`; ข้อความทุกสี contrast ≥ 4.5:1; รองรับ `prefers-reduced-motion`; ช่องกรอก 16px บนมือถือ (iOS ไม่ซูม); `scroll-padding` กันแถบ sticky บังช่องที่โฟกัส |
 | **ฟอนต์** | IBM Plex Sans Thai (ไทย + ละติน) self-hosted ผ่าน `@fontsource` — โหลดใน `app/layout.tsx` เฉพาะน้ำหนัก 400 / 500 / 600 |
 | **ค่าตั้งของแอป** | path ของ API / หน้า, ชื่อ query parameter, ชื่อ cookie อยู่ที่ `src/config/app.ts`; ที่อยู่ backend อยู่ใน env `APEXIS_API_URL` (ฝั่ง server เท่านั้น) |
-| **โลโก้ / ภาพแบรนด์** | `src/config/brand.ts` ที่เดียว (alt text อยู่ใน `texts.app.logoAlt`) |
+| **แบรนด์** | `src/config/brand.ts` ที่เดียว: ชื่อ (`name`), ชื่อภายใน (`key` → cookie `{key}_session` / `{key}_company`, ชื่อแท็บแอป, key ของ toast), โลโก้ / ภาพ / favicon — test กันชื่อแบรนด์เขียนตายใน string (ดู 09-extending §9.5) |
 | **การค้นหาใช้ URL query** | หน้าใดที่มีการค้นหาเก็บเงื่อนไขไว้ใน URL แล้วส่งต่อให้ API ตรงๆ (ดู [04-api.md §4.2](04-api.md)) — login พากลับหน้าเดิมพร้อม query ผ่าน `?redirect=` |
 
 ## 8.2 โครงสร้าง
@@ -56,7 +56,7 @@ apps/frontend/
     │   ├── texts.ts            # เลือกภาษา + format('{name}') แทนค่าตัวแปร
     │   ├── app.ts              # ★ ค่าตั้ง: API path, routes, ชื่อ cookie, page size
     │   ├── apps.ts             # ★ แอป + เมนู + สิทธิ์ที่ต้องมี + ไอคอน / สี
-    │   └── brand.ts            # ★ โลโก้ (ไฟล์ + ขนาด), favicon
+    │   └── brand.ts            # ★ แบรนด์: ชื่อ, key (cookie / แท็บ), โลโก้ (ไฟล์ + ขนาด), favicon
     ├── styles/app.css          # ★ Tailwind + design tokens (@theme)
     ├── components/             # UI พื้นฐาน ไม่มีข้อความในตัว (รับผ่าน props)
     │   ├── Button  ButtonLink  TextField  PasswordField  SelectField  Alert  Badge  Card  Spinner
