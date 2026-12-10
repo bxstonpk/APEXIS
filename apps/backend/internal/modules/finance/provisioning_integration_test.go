@@ -81,6 +81,16 @@ func TestCompanyProvisioningByBusinessType(t *testing.T) {
 		if fs["receipt_journal_id"] != jids["CRJ"] || fs["payment_journal_id"] != jids["CDJ"] || fs["wht_pnd53_account_id"] != ids["2102020800"] {
 			t.Errorf("%s: finance settings = %v", bt, fs)
 		}
+		if fs["bank_fee_account_id"] != ids["5310010000"] || fs["interest_income_account_id"] != ids["4201000000"] || fs["bank_fee_account_id"] == nil {
+			t.Errorf("%s: bank default accounts = %v / %v", bt, fs["bank_fee_account_id"], fs["interest_income_account_id"])
+		}
+		// ล้างค่าได้ (null = ไม่ได้ตั้ง), id ผิดรูปแบบ = 400
+		fs["bank_fee_account_id"] = nil
+		if got := a.expect(a.do("PUT", base+"/finance-settings", owner, fs), 200, "clear bank fee").data(); got["bank_fee_account_id"] != nil || got["interest_income_account_id"] != ids["4201000000"] {
+			t.Errorf("%s: after clear = %v", bt, got)
+		}
+		fs["bank_fee_account_id"] = "x"
+		a.expect(a.do("PUT", base+"/finance-settings", owner, fs), 400, "bad bank fee id")
 		// ผังสร้างแล้วตอนสร้างบริษัท — สร้างซ้ำไม่ได้
 		a.expect(a.do("POST", base+"/accounts/defaults", owner, nil), 409, "defaults again "+bt)
 		// ประเภทธุรกิจแก้ไม่ได้ (ส่งมาก็ถูกละเว้น)

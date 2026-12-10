@@ -219,12 +219,14 @@ func FromWhtType(w dto.WhtType) WhtType {
 }
 
 type Settings struct {
-	ReceiptJournalID     *string `json:"receipt_journal_id"`
-	PaymentJournalID     *string `json:"payment_journal_id"`
-	TransferJournalID    *string `json:"transfer_journal_id"`
-	WhtReceivedAccountID *string `json:"wht_received_account_id"`
-	WhtPnd3AccountID     *string `json:"wht_pnd3_account_id"`
-	WhtPnd53AccountID    *string `json:"wht_pnd53_account_id"`
+	ReceiptJournalID        *string `json:"receipt_journal_id"`
+	PaymentJournalID        *string `json:"payment_journal_id"`
+	TransferJournalID       *string `json:"transfer_journal_id"`
+	WhtReceivedAccountID    *string `json:"wht_received_account_id"`
+	WhtPnd3AccountID        *string `json:"wht_pnd3_account_id"`
+	WhtPnd53AccountID       *string `json:"wht_pnd53_account_id"`
+	BankFeeAccountID        *string `json:"bank_fee_account_id"`
+	InterestIncomeAccountID *string `json:"interest_income_account_id"`
 }
 
 func FromSettings(s dto.Settings) Settings { return Settings(s) }

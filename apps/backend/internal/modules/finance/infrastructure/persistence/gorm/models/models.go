@@ -32,14 +32,16 @@ type CashAccountModel struct {
 func (CashAccountModel) TableName() string { return "finance_cash_accounts" }
 
 type SettingsModel struct {
-	CompanyID            uuid.UUID  `gorm:"type:uuid;primaryKey"`
-	ReceiptJournalID     *uuid.UUID `gorm:"type:uuid"`
-	PaymentJournalID     *uuid.UUID `gorm:"type:uuid"`
-	TransferJournalID    *uuid.UUID `gorm:"type:uuid"`
-	WhtReceivedAccountID *uuid.UUID `gorm:"type:uuid"`
-	WhtPnd3AccountID     *uuid.UUID `gorm:"column:wht_pnd3_account_id;type:uuid"`
-	WhtPnd53AccountID    *uuid.UUID `gorm:"column:wht_pnd53_account_id;type:uuid"`
-	UpdatedAt            time.Time  `gorm:"not null"`
+	CompanyID               uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	ReceiptJournalID        *uuid.UUID `gorm:"type:uuid"`
+	PaymentJournalID        *uuid.UUID `gorm:"type:uuid"`
+	TransferJournalID       *uuid.UUID `gorm:"type:uuid"`
+	WhtReceivedAccountID    *uuid.UUID `gorm:"type:uuid"`
+	WhtPnd3AccountID        *uuid.UUID `gorm:"column:wht_pnd3_account_id;type:uuid"`
+	WhtPnd53AccountID       *uuid.UUID `gorm:"column:wht_pnd53_account_id;type:uuid"`
+	BankFeeAccountID        *uuid.UUID `gorm:"type:uuid"`
+	InterestIncomeAccountID *uuid.UUID `gorm:"type:uuid"`
+	UpdatedAt               time.Time  `gorm:"not null"`
 }
 
 func (SettingsModel) TableName() string { return "finance_settings" }
@@ -262,7 +264,9 @@ func AutoMigrate(db *gorm.DB) error {
 			}
 		}
 	}
-	return db.AutoMigrate(
+	// บัญชีเริ่มต้นของรายการธนาคาร: เพิ่มคอลัมน์ครั้งแรก = เติมจากผังมาตรฐานให้บริษัทเดิม (ครั้งเดียว — ล้างค่าภายหลังแล้วไม่ถูกเติมซ้ำ)
+	fillBankDefaults := m.HasTable(&SettingsModel{}) && !m.HasColumn(&SettingsModel{}, "bank_fee_account_id")
+	if err := db.AutoMigrate(
 		&CashAccountModel{}, &SettingsModel{}, &WhtTypeModel{},
 		&ReceiptModel{}, &ReceiptLineModel{}, &ReceiptMethodModel{},
 		&PaymentModel{}, &PaymentLineModel{}, &PaymentMethodModel{},
@@ -270,5 +274,17 @@ func AutoMigrate(db *gorm.DB) error {
 		&BankImportModel{}, &BankStatementModel{}, &BankFormatModel{},
 		&BankMatchModel{}, &BankMatchStmtModel{}, &BankMatchBookModel{},
 		&BankReconModel{}, &BankReconItemModel{},
-	)
+	); err != nil {
+		return err
+	}
+	if !fillBankDefaults {
+		return nil
+	}
+	for col, code := range map[string]string{"bank_fee_account_id": "5310010000", "interest_income_account_id": "4201000000"} {
+		if err := db.Exec(`UPDATE finance_settings s SET `+col+` = a.id FROM ledger_accounts a
+			WHERE a.company_id = s.company_id AND a.code = ? AND a.postable AND a.status = 'active' AND a.deleted_at IS NULL`, code).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

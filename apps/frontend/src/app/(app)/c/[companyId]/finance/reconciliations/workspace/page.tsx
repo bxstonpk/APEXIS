@@ -4,7 +4,8 @@ import Form from 'next/form'
 import { Alert, Button, ButtonLink, SelectField, TextField } from '@/components'
 import { texts } from '@/config'
 import { ReconWorkspace } from '@/features/finance/ReconWorkspace'
-import { reconApi, reconPage, reconPerms, shiftMonth, workspaceHref, type Workspace } from '@/features/finance/reconcile'
+import { reconApi, reconPage, reconPerms, shiftMonth, workspaceHref, type PostDefaults, type Workspace } from '@/features/finance/reconcile'
+import { financeApi, type FinanceSettings } from '@/features/finance/types'
 import { bankOptions, loadBankAccounts } from '@/features/finance/reconcileServer'
 import { isMonth, monthLabel } from '@/features/finance/tax'
 import { FormPage } from '@/features/organization/pages'
@@ -13,9 +14,26 @@ import { errorMessage } from '@/lib/http'
 import { can } from '@/lib/permissions'
 import { backendGet } from '@/lib/server/backend'
 import { getCompanyContext } from '@/lib/server/company'
+import { loadRef } from '@/lib/server/list'
 import { param, type SearchParams } from '@/lib/url'
 
 export const metadata: Metadata = { title: texts.finance.reconcile.pageTitle }
+
+/** บัญชีเริ่มต้นของการบันทึกบัญชีจากรายการธนาคาร — อ่านค่าตั้งไม่ได้ (ไม่มีสิทธิ์) = ไม่มีค่าเริ่มต้น */
+async function loadPostDefaults(companyId: string): Promise<PostDefaults | undefined> {
+  const s = await backendGet<FinanceSettings>(financeApi.settings(companyId)).then(
+    (r) => r.data,
+    () => null,
+  )
+  if (!s) return undefined
+  const accounts = financeApi.accounts(companyId)
+  const [fee, interest, whtReceived] = await Promise.all([
+    loadRef(accounts, s.bank_fee_account_id ?? ''),
+    loadRef(accounts, s.interest_income_account_id ?? ''),
+    loadRef(accounts, s.wht_received_account_id ?? ''),
+  ])
+  return { fee, interest, whtReceived }
+}
 
 type Props = { params: Promise<{ companyId: string }>; searchParams: Promise<SearchParams> }
 
@@ -34,12 +52,15 @@ export default async function Page({ params, searchParams }: Props) {
   const rawPeriod = param(sp, 'period')
   const query = new URLSearchParams({ cash_account_id: account })
   if (isMonth(rawPeriod)) query.set('period', rawPeriod)
-  const res = await backendGet<Workspace>(reconApi.workspace(companyId), query).then(
-    (r) => ({ data: r.data }),
-    (err: unknown) => ({ error: errorMessage(err) }),
-  )
-  const period = 'data' in res ? res.data.period : isMonth(rawPeriod) ? rawPeriod : ''
   const canManage = can(ctx.permissions, reconPerms.manage)
+  const [res, postDefaults] = await Promise.all([
+    backendGet<Workspace>(reconApi.workspace(companyId), query).then(
+      (r) => ({ data: r.data }),
+      (err: unknown) => ({ error: errorMessage(err) }),
+    ),
+    canManage ? loadPostDefaults(companyId) : undefined,
+  ])
+  const period = 'data' in res ? res.data.period : isMonth(rawPeriod) ? rawPeriod : ''
 
   return (
     <FormPage crumb={crumb} title={t.heading} description={period ? monthLabel(period) : undefined} wide>
@@ -74,7 +95,7 @@ export default async function Page({ params, searchParams }: Props) {
         {'error' in res ? (
           <Alert tone="error">{res.error}</Alert>
         ) : (
-          <ReconWorkspace companyId={companyId} data={res.data} canManage={canManage} docBase={base}
+          <ReconWorkspace companyId={companyId} data={res.data} canManage={canManage} docBase={base} postDefaults={postDefaults}
             importHref={`${base}/import?${new URLSearchParams({ cash_account_id: account })}`} />
         )}
       </div>

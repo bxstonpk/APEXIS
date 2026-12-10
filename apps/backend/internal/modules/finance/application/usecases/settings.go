@@ -61,6 +61,7 @@ func settingsDTO(s entities.Settings) dto.Settings {
 		ReceiptJournalID: optString(s.ReceiptJournalID), PaymentJournalID: optString(s.PaymentJournalID),
 		TransferJournalID: optString(s.TransferJournalID), WhtReceivedAccountID: optString(s.WhtReceivedAccountID),
 		WhtPnd3AccountID: optString(s.WhtPnd3AccountID), WhtPnd53AccountID: optString(s.WhtPnd53AccountID),
+		BankFeeAccountID: optString(s.BankFeeAccountID), InterestIncomeAccountID: optString(s.InterestIncomeAccountID),
 	}
 }
 

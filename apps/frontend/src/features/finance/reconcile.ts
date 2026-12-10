@@ -149,13 +149,25 @@ export function canMatch(statement: readonly StatementRow[], book: readonly Book
 
 // ---------- บันทึกบัญชีจากรายการธนาคาร ----------
 
-export type PostLine = { key: string; account: { id: string; code: string; name: string } | null; debit: string; credit: string }
+export type PostAccount = { id: string; code: string; name: string }
+export type PostLine = { key: string; account: PostAccount | null; debit: string; credit: string }
 
-/** บรรทัดเริ่มต้น: ฝั่งตรงข้ามธนาคารเต็มจำนวน (เงินออก = เดบิต, เงินเข้า = เครดิต) */
-export function initialPostLine(amount: string, key = 'l1'): PostLine {
+/** บัญชีเริ่มต้นจากค่าตั้งการเงิน (null = ไม่ได้ตั้ง / ไม่มีสิทธิ์อ่านค่าตั้ง) */
+export type PostDefaults = { fee: PostAccount | null; interest: PostAccount | null; whtReceived: PostAccount | null }
+
+/** บรรทัดเริ่มต้น: ฝั่งตรงข้ามธนาคารเต็มจำนวน (เงินออก = เดบิต ค่าธรรมเนียม, เงินเข้า = เครดิต ดอกเบี้ยรับ) */
+export function initialPostLine(amount: string, key = 'l1', defaults?: PostDefaults): PostLine {
   const units = toUnits(amount)
   const abs = fromUnits(units < 0n ? -units : units)
-  return { key, account: null, debit: units < 0n ? abs : '', credit: units < 0n ? '' : abs }
+  const account = (units < 0n ? defaults?.fee : defaults?.interest) ?? null
+  return { key, account, debit: units < 0n ? abs : '', credit: units < 0n ? '' : abs }
+}
+
+/** บรรทัดสำเร็จรูป: บัญชีที่เลือก + ยอดที่ทำให้สมดุล (ผลต่าง > 0 = เครดิต, < 0 = เดบิต, 0 = ว่าง) */
+export function presetLine(key: string, account: PostAccount, diff: bigint): PostLine {
+  const abs = diff < 0n ? -diff : diff
+  const v = abs === 0n ? '' : fromUnits(abs)
+  return { key, account, debit: diff < 0n ? v : '', credit: diff > 0n ? v : '' }
 }
 
 const units = (v: string) => {
