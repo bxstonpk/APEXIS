@@ -1,13 +1,14 @@
 'use client'
 
 import { useMemo, useState, type FormEvent } from 'react'
-import { Badge, TextField } from '@/components'
+import { Badge, SelectField, TextField } from '@/components'
 import { format, texts } from '@/config'
 import { FormActions, FormNotices, FormSection } from '@/features/forms/FormParts'
 import { useResourceForm } from '@/features/forms/useResourceForm'
 import { focusFirstInvalid, requiredMessage, type FieldErrors } from '@/lib/validation'
 import { buildMatrix, expandGranted, toList } from './matrix'
 import { PermissionMatrix } from './PermissionMatrix'
+import { ROLE_TEMPLATES, templatePermissions, type RoleTemplateKey } from './roleTemplates'
 import type { PermissionEntry, Role } from './types'
 
 const CODE = /^[a-z][a-z0-9_-]{1,49}$/
@@ -38,6 +39,22 @@ export function RoleForm({
   const [v, setV] = useState({ code: role?.code ?? '', name: role?.name ?? '', description: role?.description ?? '' })
   const [selected, setSelected] = useState<Set<string>>(() => expandGranted(role?.permissions ?? [], catalog))
   const [errors, setErrors] = useState<FieldErrors<'code' | 'name' | 'permissions'>>({})
+  const [templateKey, setTemplateKey] = useState<RoleTemplateKey | ''>('')
+
+  /** เลือกแม่แบบ: แทนที่สิทธิ์ทั้งหมด; รหัส / ชื่อเติมให้เมื่อยังว่างหรือยังเป็นค่าของแม่แบบก่อนหน้า */
+  function applyTemplate(key: RoleTemplateKey | '') {
+    const prev = ROLE_TEMPLATES.find((x) => x.key === templateKey)
+    const next = ROLE_TEMPLATES.find((x) => x.key === key)
+    setTemplateKey(key)
+    if (!next) return
+    setSelected(templatePermissions(next, catalog))
+    setV((s) => ({
+      ...s,
+      code: !s.code || s.code === prev?.code ? next.code : s.code,
+      name: !s.name.trim() || s.name === (prev ? t.templates[prev.key] : '') ? t.templates[next.key] : s.name,
+    }))
+    setErrors({})
+  }
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -64,6 +81,15 @@ export function RoleForm({
       <FormNotices formError={form.formError} readOnly={!canManage} />
 
       <FormSection title={t.sections.general} aside={system ? <Badge tone="info">{t.system}</Badge> : undefined}>
+        {!role && !readOnly && (
+          <SelectField
+            label={t.template}
+            value={templateKey}
+            className="sm:col-span-2"
+            options={[{ value: '', label: t.noTemplate }, ...ROLE_TEMPLATES.map((x) => ({ value: x.key, label: t.templates[x.key] }))]}
+            onChange={(e) => applyTemplate(e.target.value as RoleTemplateKey | '')}
+          />
+        )}
         <TextField
           label={t.fields.code}
           required={!role}
