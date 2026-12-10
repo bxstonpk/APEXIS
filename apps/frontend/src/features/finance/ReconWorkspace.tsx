@@ -17,10 +17,13 @@ import {
   initialPostLine,
   postBody,
   postDifference,
+  presetLine,
   postLineValid,
   reconApi,
   selectionTotals,
   type MatchView,
+  type PostAccount,
+  type PostDefaults,
   type PostLine,
   type ReconTotals,
   type StatementRow,
@@ -98,8 +101,10 @@ export function ReconSummaryPanel({ totals }: { totals: ReconTotals }) {
 
 // ---------- หน้ากระทบยอด ----------
 
-export function ReconWorkspace({ companyId, data, canManage, importHref, docBase }: {
+export function ReconWorkspace({ companyId, data, canManage, importHref, docBase, postDefaults }: {
   companyId: string
+  /** บัญชีเริ่มต้นของการบันทึกบัญชีจากรายการธนาคาร (ค่าตั้งการเงิน) */
+  postDefaults?: PostDefaults
   data: Workspace
   canManage: boolean
   importHref: string
@@ -182,7 +187,7 @@ export function ReconWorkspace({ companyId, data, canManage, importHref, docBase
       )}
 
       {canManage && posting && (
-        <PostEntryForm key={posting.id} companyId={companyId} line={posting} onDone={() => setPosting(null)} />
+        <PostEntryForm key={posting.id} companyId={companyId} line={posting} defaults={postDefaults} onDone={() => setPosting(null)} />
       )}
 
       <div className="grid min-w-0 gap-5 xl:grid-cols-2">
@@ -412,14 +417,14 @@ function MatchesList({ matches, canManage, busy, onUnmatch }: { matches: MatchVi
 }
 
 /** บันทึกบัญชีจากบรรทัดธนาคาร (ค่าธรรมเนียม / ดอกเบี้ย / ภาษีถูกหัก ณ ที่จ่าย) — backend ลงรายการแล้วจับคู่ทันที */
-function PostEntryForm({ companyId, line, onDone }: { companyId: string; line: StatementRow; onDone: () => void }) {
+function PostEntryForm({ companyId, line, defaults, onDone }: { companyId: string; line: StatementRow; defaults?: PostDefaults; onDone: () => void }) {
   const t = texts.finance.reconcile
   const tp = t.post
   const headingId = useId()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const { busy, error, run } = useAction()
   const [description, setDescription] = useState(line.description)
-  const [lines, setLines] = useState<PostLine[]>([initialPostLine(line.amount)])
+  const [lines, setLines] = useState<PostLine[]>([initialPostLine(line.amount, 'l1', defaults)])
   const [seq, setSeq] = useState(2)
   const [submitted, setSubmitted] = useState(false)
   useEffect(() => headingRef.current?.focus(), [])
@@ -428,10 +433,11 @@ function PostEntryForm({ companyId, line, onDone }: { companyId: string; line: S
   const abs = line.amount.replace(/^-/, '')
   const diff = postDifference(line.amount, lines)
   const update = (key: string, patch: Partial<PostLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
-  const add = () => {
-    setLines((ls) => [...ls, { key: `l${seq}`, account: null, debit: '', credit: '' }])
+  const add = (account?: PostAccount) => {
+    setLines((ls) => [...ls, account ? presetLine(`l${seq}`, account, postDifference(line.amount, ls)) : { key: `l${seq}`, account: null, debit: '', credit: '' }])
     setSeq((n) => n + 1)
   }
+  const presets = (['fee', 'interest', 'whtReceived'] as const).flatMap((k) => (defaults?.[k] ? [{ key: k, account: defaults[k]! }] : []))
   const sumSide = (side: 'debit' | 'credit') =>
     lines.reduce((acc, l) => acc + toUnits(normalizeAmount(l[side]) ?? '0'), side === 'debit' ? (bankIn ? toUnits(abs) : 0n) : bankIn ? 0n : toUnits(abs))
 
@@ -520,10 +526,16 @@ function PostEntryForm({ companyId, line, onDone }: { companyId: string; line: S
           </table>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="secondary" size="sm" onClick={add} disabled={lines.length >= 20}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => add()} disabled={lines.length >= 20}>
             <Plus aria-hidden />
             {tp.addLine}
           </Button>
+          {presets.map((p) => (
+            <Button key={p.key} type="button" variant="secondary" size="sm" onClick={() => add(p.account)} disabled={lines.length >= 20} title={`${p.account.code} ${p.account.name}`}>
+              <Plus aria-hidden />
+              {tp.presets[p.key]}
+            </Button>
+          ))}
           <span role="status" className="text-sm">
             <span className="text-ink-muted">{tp.difference} </span>
             <span className={`font-semibold tabular-nums ${diff === 0n ? 'text-success' : 'text-warning'}`}>{formatAmount(diff < 0n ? -diff : diff)}</span>

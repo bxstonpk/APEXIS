@@ -1612,6 +1612,7 @@ export const th = {
       journals: 'สมุดรายวัน',
       accounts: 'บัญชีภาษีหัก ณ ที่จ่าย',
       accountsHint: 'ใช้เมื่อมีภาษีหัก ณ ที่จ่ายในเอกสาร',
+      bankAccounts: 'บัญชีเริ่มต้นของรายการธนาคาร',
       fields: {
         receiptJournal: 'สมุดรายวันรับ',
         paymentJournal: 'สมุดรายวันจ่าย',
@@ -1619,6 +1620,8 @@ export const th = {
         whtReceived: 'ภาษีถูกหัก ณ ที่จ่าย (สินทรัพย์)',
         whtPnd3: 'ภาษีหัก ณ ที่จ่ายค้างจ่าย ภ.ง.ด.3',
         whtPnd53: 'ภาษีหัก ณ ที่จ่ายค้างจ่าย ภ.ง.ด.53',
+        bankFee: 'ค่าธรรมเนียมธนาคาร',
+        interestIncome: 'ดอกเบี้ยรับ',
       },
     },
     reports: {
@@ -1739,6 +1742,7 @@ export const th = {
         accountRequired: 'เลือกบัญชี',
         amountInvalid: 'ระบุเดบิตหรือเครดิตอย่างใดอย่างหนึ่ง',
         unbalanced: 'เดบิตและเครดิตไม่เท่ากัน',
+        presets: { fee: 'ค่าธรรมเนียม', interest: 'ดอกเบี้ยรับ', whtReceived: 'ภาษีถูกหัก ณ ที่จ่าย' },
       },
       addLine: { direction: 'ประเภท', in: 'เงินเข้า', out: 'เงินออก', amountInvalid: 'จำนวนเงินต้องมากกว่า 0' },
       closeForm: { balance: 'ยอดคงเหลือตามใบแจ้งยอด ณ สิ้นเดือน', balanceInvalid: 'ระบุยอดคงเหลือ' },

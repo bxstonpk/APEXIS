@@ -176,7 +176,7 @@ func (r *SettingsRepository) Save(ctx context.Context, companyID vo.CompanyID, s
 	return database.Conn(ctx, r.db).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "company_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"receipt_journal_id", "payment_journal_id", "transfer_journal_id",
-			"wht_received_account_id", "wht_pnd3_account_id", "wht_pnd53_account_id", "updated_at"}),
+			"wht_received_account_id", "wht_pnd3_account_id", "wht_pnd53_account_id", "bank_fee_account_id", "interest_income_account_id", "updated_at"}),
 	}).Create(&m).Error
 }
 

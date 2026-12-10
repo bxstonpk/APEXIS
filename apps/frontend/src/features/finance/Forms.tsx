@@ -186,7 +186,7 @@ export function WhtTypeForm({ apiPath, listHref, canManage, item }: { apiPath: s
 
 // ---------------------------------------------------------------- ค่าตั้งการเงิน
 
-type SettingsKey = 'receipt_journal_id' | 'payment_journal_id' | 'transfer_journal_id' | 'wht_received_account_id' | 'wht_pnd3_account_id' | 'wht_pnd53_account_id'
+type SettingsKey = 'receipt_journal_id' | 'payment_journal_id' | 'transfer_journal_id' | 'wht_received_account_id' | 'wht_pnd3_account_id' | 'wht_pnd53_account_id' | 'bank_fee_account_id' | 'interest_income_account_id'
 
 export function FinanceSettingsForm({
   apiPath,
@@ -245,6 +245,10 @@ export function FinanceSettingsForm({
         {account('wht_received_account_id', f.whtReceived, 'asset')}
         {account('wht_pnd3_account_id', f.whtPnd3, 'liability')}
         {account('wht_pnd53_account_id', f.whtPnd53, 'liability')}
+      </FormSection>
+      <FormSection title={t.bankAccounts}>
+        {account('bank_fee_account_id', f.bankFee, 'expense')}
+        {account('interest_income_account_id', f.interestIncome, 'revenue')}
       </FormSection>
       {canManage && (
         <FormBar>
