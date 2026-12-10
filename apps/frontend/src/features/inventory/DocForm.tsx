@@ -20,15 +20,15 @@ import type { DocType, Ref, StockDoc } from './types'
  *   - ปรับปรุงยอดใส่จำนวนลบได้ (= ลดสต็อก)
  *   - "บันทึกและผ่านเอกสาร": สร้างใหม่ = POST status=posted; แก้ร่าง = PUT แล้ว PATCH posted
  */
-const TYPES: DocType[] = ['receipt', 'issue', 'transfer', 'adjustment']
+const TYPES: DocType[] = ['receipt', 'issue', 'transfer', 'adjustment', 'opening']
 
 type Line = { key: number; item: Ref | null; quantity: string; unitCost: string; description: string }
 let nextKey = 1
 const newLine = (p: Partial<Line> = {}): Line => ({ key: nextKey++, item: null, quantity: '', unitCost: '', description: '', ...p })
 
-/** ต้องระบุต้นทุนหรือไม่ — รับเข้าเสมอ, ปรับปรุงยอดเมื่อจำนวนเป็นบวก */
+/** ต้องระบุต้นทุนหรือไม่ — รับเข้า / สินค้ายกมาเสมอ, ปรับปรุงยอดเมื่อจำนวนเป็นบวก */
 export function needsCost(type: DocType, quantity: string): boolean {
-  if (type === 'receipt') return true
+  if (type === 'receipt' || type === 'opening') return true
   if (type !== 'adjustment') return false
   const q = normalizeAmount(quantity)
   return !!q && toUnits(q) > 0n
@@ -66,7 +66,7 @@ export function StockDocForm({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<'draft' | 'post' | null>(null)
   const transfer = type === 'transfer'
-  const costColumn = type === 'receipt' || type === 'adjustment'
+  const costColumn = type === 'receipt' || type === 'opening' || type === 'adjustment'
   const up = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
 
   function lineValue(l: Line): bigint | null {

@@ -83,7 +83,7 @@ func EntryToModel(e *entities.Entry) models.EntryModel {
 		EntryDate: s.Data.Date, Description: s.Data.Description, Reference: s.Data.Reference, Status: string(s.Status),
 		TotalDebit: debit, TotalCredit: credit,
 		ReversalOfID: optUUID(s.ReversalOf), ReversedByID: optUUID(s.ReversedBy), CreatedBy: uuid.UUID(s.CreatedBy),
-		AdjustingPeriod: s.Data.AdjustingPeriod, IsClosing: s.Closing,
+		AdjustingPeriod: s.Data.AdjustingPeriod, IsClosing: s.Closing, IsOpening: s.Opening,
 		Template: string(s.Data.Template), AutoReverse: s.Data.AutoReverse,
 		AutoReversalID: optUUID(s.AutoReversalID), IsAutoReversal: s.AutoReversal,
 	}
@@ -107,7 +107,7 @@ func EntryToEntity(m models.EntryModel) *entities.Entry {
 	s := entities.EntryState{
 		ID: vo.EntryID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), Status: vo.EntryStatus(m.Status),
 		ReversalOf: optID[vo.EntryID](m.ReversalOfID), ReversedBy: optID[vo.EntryID](m.ReversedByID),
-		CreatedBy: vo.UserID(m.CreatedBy), Closing: m.IsClosing,
+		CreatedBy: vo.UserID(m.CreatedBy), Closing: m.IsClosing, Opening: m.IsOpening,
 		AutoReversalID: optID[vo.EntryID](m.AutoReversalID), AutoReversal: m.IsAutoReversal,
 		Data: entities.EntryData{
 			JournalID: vo.JournalID(m.JournalID), Date: DateUTC(m.EntryDate), AdjustingPeriod: m.AdjustingPeriod,

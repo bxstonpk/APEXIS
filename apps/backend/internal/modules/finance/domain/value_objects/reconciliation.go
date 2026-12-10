@@ -8,17 +8,21 @@ import (
 	domain "apexis/backend/internal/modules/finance/domain/errors"
 )
 
-// กระทบยอดธนาคาร: บรรทัด statement / การนำเข้า / การจับคู่ / เอกสารกระทบยอดรายเดือน
+// กระทบยอดธนาคาร: บรรทัด statement / การนำเข้า / การจับคู่ / เอกสารกระทบยอดรายเดือน / ยอดยกมาสำหรับกระทบยอด
 type (
 	StatementLineID   uuid.UUID
 	StatementImportID uuid.UUID
 	BankMatchID       uuid.UUID
 	ReconciliationID  uuid.UUID
+	BankOpeningID     uuid.UUID
+	OpeningItemID     uuid.UUID
 )
 
 func (id StatementLineID) String() string   { return uuid.UUID(id).String() }
 func (id StatementImportID) String() string { return uuid.UUID(id).String() }
 func (id BankMatchID) String() string       { return uuid.UUID(id).String() }
+func (id BankOpeningID) String() string     { return uuid.UUID(id).String() }
+func (id OpeningItemID) String() string     { return uuid.UUID(id).String() }
 func (id ReconciliationID) String() string  { return uuid.UUID(id).String() }
 
 // ReconStatus: closed = ปิดกระทบยอดแล้ว (ล็อกรายการถึงสิ้นเดือน), reopened = เปิดใหม่ (เก็บประวัติ)
@@ -60,8 +64,15 @@ func (p Period) Before(o Period) bool {
 	return p.Year < o.Year || (p.Year == o.Year && p.Month < o.Month)
 }
 
-// BookKey คือบรรทัดของรายการบัญชี (ฝั่งบัญชีของการกระทบยอด)
+// BookKey คือบรรทัดฝั่งบัญชีของการกระทบยอด: บรรทัดของรายการบัญชี (EntryID + LineNo)
+// หรือรายการค้างของยอดยกมาสำหรับกระทบยอด (OpeningItem — EntryID / LineNo เป็นค่าว่าง)
 type BookKey struct {
-	EntryID EntryID
-	LineNo  int
+	EntryID     EntryID
+	LineNo      int
+	OpeningItem OpeningItemID
 }
+
+func OpeningKey(id OpeningItemID) BookKey { return BookKey{OpeningItem: id} }
+
+// IsOpening: รายการค้างของยอดยกมา (ไม่ใช่บรรทัดของ ledger)
+func (k BookKey) IsOpening() bool { return k.OpeningItem != OpeningItemID{} }

@@ -138,7 +138,8 @@ export function ReconWorkspace({ companyId, data, canManage, importHref, docBase
         body: {
           cash_account_id: data.cash_account.id,
           statement_line_ids: selectedStmt.map((s) => s.id),
-          book_lines: selectedBook.map((b) => ({ entry_id: b.entry_id, line_no: b.line_no })),
+          book_lines: selectedBook.filter((b) => !b.opening_item_id).map((b) => ({ entry_id: b.entry_id, line_no: b.line_no })),
+          opening_item_ids: selectedBook.flatMap((b) => (b.opening_item_id ? [b.opening_item_id] : [])),
         },
       })
       clear()
@@ -239,7 +240,7 @@ export function ReconWorkspace({ companyId, data, canManage, importHref, docBase
           describe={(b) => (
             <>
               {b.description || '–'}
-              <span className="block font-mono text-[12px] text-ink-muted">{[b.entry_no, b.reference].filter(Boolean).join(' · ')}</span>
+              <span className="block font-mono text-[12px] text-ink-muted">{[b.opening_item_id ? t.opening.item : b.entry_no, b.reference].filter(Boolean).join(' · ')}</span>
             </>
           )}
         />

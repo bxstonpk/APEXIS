@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"apexis/backend/internal/modules/finance/application/dto"
 	"apexis/backend/internal/modules/finance/domain/entities"
@@ -184,11 +185,12 @@ type BookKey struct {
 	LineNo  int    `json:"line_no"`
 }
 
-// Match: POST /bank-matches
+// Match: POST /bank-matches — opening_item_ids = รายการค้างของยอดยกมาสำหรับกระทบยอด (ฝั่งบัญชี)
 type Match struct {
 	CashAccountID    string    `json:"cash_account_id"`
 	StatementLineIDs []string  `json:"statement_line_ids"`
 	BookLines        []BookKey `json:"book_lines"`
+	OpeningItemIDs   []string  `json:"opening_item_ids"`
 }
 
 func (r Match) ToInput(a dto.Actor) (dto.MatchInput, error) {
@@ -196,7 +198,7 @@ func (r Match) ToInput(a dto.Actor) (dto.MatchInput, error) {
 	if err != nil {
 		return dto.MatchInput{}, err
 	}
-	if len(r.StatementLineIDs)+len(r.BookLines) > 500 {
+	if len(r.StatementLineIDs)+len(r.BookLines)+len(r.OpeningItemIDs) > 500 {
 		return dto.MatchInput{}, invalid("a match must not exceed 500 lines")
 	}
 	in := dto.MatchInput{Actor: a, CashAccountID: acct}
@@ -217,8 +219,59 @@ func (r Match) ToInput(a dto.Actor) (dto.MatchInput, error) {
 		}
 		in.Book = append(in.Book, vo.BookKey{EntryID: e, LineNo: b.LineNo})
 	}
+	for i, raw := range r.OpeningItemIDs {
+		id, err := reqID[vo.OpeningItemID]("opening_item_ids["+strconv.Itoa(i)+"]", raw)
+		if err != nil {
+			return in, err
+		}
+		in.Book = append(in.Book, vo.OpeningKey(id))
+	}
 	return in, nil
 }
+
+// OpeningItem: รายการค้างฝั่งบัญชี ณ วันที่ยกมา — amount แบบบรรทัดบัญชี (+ เงินฝากระหว่างทาง / − เช็คจ่ายที่ยังไม่ขึ้นเงิน)
+type OpeningItem struct {
+	Date        string   `json:"date"`
+	Description string   `json:"description"`
+	Reference   string   `json:"reference"`
+	Amount      *Decimal `json:"amount"`
+}
+
+// BankOpening: PUT /bank-reconciliation-openings/{cashAccountID} — แทนที่ทั้งก้อน
+type BankOpening struct {
+	Date             string        `json:"date"`
+	StatementBalance *Decimal      `json:"statement_balance"`
+	Items            []OpeningItem `json:"items"`
+}
+
+func (r BankOpening) ToInput(a dto.Actor, account vo.CashAccountID) (dto.OpeningInput, error) {
+	d, err := date("date", r.Date)
+	if err != nil {
+		return dto.OpeningInput{}, err
+	}
+	bal, err := r.StatementBalance.required("statement_balance")
+	if err != nil {
+		return dto.OpeningInput{}, err
+	}
+	if len(r.Items) > entities.MaxOpeningItems {
+		return dto.OpeningInput{}, invalid("items must not exceed %d", entities.MaxOpeningItems)
+	}
+	data := entities.OpeningData{Date: d, StatementBalance: bal, Items: make([]entities.OpeningItemData, len(r.Items))}
+	for i, it := range r.Items {
+		prefix := "items[" + strconv.Itoa(i) + "]."
+		if data.Items[i].Date, err = date(prefix+"date", it.Date); err != nil {
+			return dto.OpeningInput{}, err
+		}
+		if data.Items[i].Amount, err = it.Amount.required(prefix + "amount"); err != nil {
+			return dto.OpeningInput{}, err
+		}
+		data.Items[i].Description, data.Items[i].Reference = strings.TrimSpace(it.Description), strings.TrimSpace(it.Reference)
+	}
+	return dto.OpeningInput{Actor: a, CashAccountID: account, Data: data}, nil
+}
+
+// DateParam: ?date=YYYY-MM-DD (บังคับ)
+func DateParam(v url.Values) (time.Time, error) { return date("date", v.Get("date")) }
 
 // ParsePeriod: "YYYY-MM"
 func ParsePeriod(field, raw string) (vo.Period, error) {

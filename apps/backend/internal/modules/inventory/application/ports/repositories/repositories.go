@@ -34,11 +34,15 @@ type CategoryRepository = MasterRepository[vo.CategoryID, *entities.Category, dt
 type WarehouseRepository interface {
 	MasterRepository[vo.WarehouseID, *entities.Warehouse, dto.Master, dto.MasterFilter]
 	FindByIDs(ctx context.Context, companyID vo.CompanyID, ids []vo.WarehouseID) ([]*entities.Warehouse, error)
+	// FindByCodes: คลังตามรหัส (ไม่สนตัวพิมพ์เล็ก-ใหญ่) — query เดียว; รหัสที่ไม่พบไม่อยู่ในผลลัพธ์
+	FindByCodes(ctx context.Context, companyID vo.CompanyID, codes []string) ([]*entities.Warehouse, error)
 }
 
 type ItemRepository interface {
 	MasterRepository[vo.ItemID, *entities.Item, dto.Item, dto.ItemFilter]
 	FindByIDs(ctx context.Context, companyID vo.CompanyID, ids []vo.ItemID) ([]*entities.Item, error)
+	// FindByCodes: สินค้าตามรหัส (ไม่สนตัวพิมพ์เล็ก-ใหญ่) — query เดียว; รหัสที่ไม่พบไม่อยู่ในผลลัพธ์
+	FindByCodes(ctx context.Context, companyID vo.CompanyID, codes []string) ([]*entities.Item, error)
 	// HasMovements: เคยมีการเคลื่อนไหวสต็อก (ชนิด / หน่วยนับเปลี่ยนไม่ได้)
 	HasMovements(ctx context.Context, companyID vo.CompanyID, id vo.ItemID) (bool, error)
 	// AccountsOf: สินค้า + บัญชีของสินค้าและหมวด — query เดียว (สินค้าที่ไม่พบจะไม่อยู่ในผลลัพธ์)

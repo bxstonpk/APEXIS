@@ -15,7 +15,8 @@ const MaxLines = 500
 // LineData คือบรรทัดของเอกสารสต็อก
 //
 //	receipt:    Quantity > 0, UnitCost >= 0 (ต้องมี)
-//	issue:      Quantity > 0 (ต้นทุน FIFO คำนวณตอนผ่านเอกสาร)
+//	opening:    เหมือน receipt (สินค้ายกมา — ชั้น FIFO ลงวันที่เอกสาร)
+//	issue:     Quantity > 0 (ต้นทุน FIFO คำนวณตอนผ่านเอกสาร)
 //	transfer:   Quantity > 0 (ต้นทุนตามชั้น FIFO ที่ตัดออกจากคลังต้นทาง)
 //	adjustment: Quantity != 0 — บวก = เพิ่ม (ต้องมี UnitCost), ลบ = ลด (FIFO)
 type LineData struct {
@@ -28,7 +29,7 @@ type LineData struct {
 
 // Inbound: บรรทัดนี้เพิ่มสต็อก (ไม่รวมฝั่งรับของ transfer ซึ่งคิดจากชั้นที่โอนออก)
 func (l LineData) Inbound(t vo.DocumentType) bool {
-	return t == vo.DocReceipt || (t == vo.DocAdjustment && l.Quantity.IsPositive())
+	return t == vo.DocReceipt || t == vo.DocOpening || (t == vo.DocAdjustment && l.Quantity.IsPositive())
 }
 
 type DocumentData struct {
@@ -184,7 +185,7 @@ func normalizeDocument(d DocumentData, quantityDecimals int) (DocumentData, erro
 	}
 	out.Lines = make([]LineData, len(d.Lines))
 	for i, l := range d.Lines {
-		n, err := normalizeLine(d.Type, l, i+1, quantityDecimals)
+		n, err := normalizeLine(d.Type, l, fmt.Sprintf("line %d ", i+1), quantityDecimals)
 		if err != nil {
 			return DocumentData{}, err
 		}
@@ -193,9 +194,10 @@ func normalizeDocument(d DocumentData, quantityDecimals int) (DocumentData, erro
 	return out, nil
 }
 
-func normalizeLine(t vo.DocumentType, l LineData, n, quantityDecimals int) (LineData, error) {
+// normalizeLine: where คือตำแหน่งที่ขึ้นต้นข้อความ error (เช่น "line 3 ") — ว่างได้เมื่อผู้เรียกระบุตำแหน่งเอง
+func normalizeLine(t vo.DocumentType, l LineData, where string, quantityDecimals int) (LineData, error) {
 	bad := func(format string, args ...any) error {
-		return fmt.Errorf("%w: line %d "+format, append([]any{domain.ErrInvalidLine, n}, args...)...)
+		return fmt.Errorf("%w: %s"+format, append([]any{domain.ErrInvalidLine, where}, args...)...)
 	}
 	q := l.Quantity
 	switch {
@@ -217,7 +219,7 @@ func normalizeLine(t vo.DocumentType, l LineData, n, quantityDecimals int) (Line
 		}
 		out.UnitCost = &c
 	} else if l.UnitCost != nil {
-		return LineData{}, bad("unit_cost is only allowed on receipts and positive adjustments (outgoing cost is FIFO)")
+		return LineData{}, bad("unit_cost is only allowed on receipts, openings and positive adjustments (outgoing cost is FIFO)")
 	}
 	var err error
 	if out.Description, err = vo.OptionalText(l.Description, 500); err != nil {

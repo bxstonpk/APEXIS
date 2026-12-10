@@ -86,7 +86,7 @@ func (ItemModel) TableName() string { return "inventory_items" }
 type DocumentModel struct {
 	ID             uuid.UUID       `gorm:"type:uuid;primaryKey"`
 	CompanyID      uuid.UUID       `gorm:"type:uuid;not null;index:idx_inv_documents_date,priority:1;uniqueIndex:uq_inv_documents_no,priority:1,where:document_no IS NOT NULL"`
-	DocType        string          `gorm:"size:20;not null;check:chk_inv_documents_type,doc_type IN ('receipt','issue','transfer','adjustment')"`
+	DocType        string          `gorm:"size:20;not null;check:chk_inv_documents_type2,doc_type IN ('receipt','issue','transfer','adjustment','opening')"`
 	DocumentNo     *string         `gorm:"size:30;uniqueIndex:uq_inv_documents_no,priority:2,where:document_no IS NOT NULL;check:chk_inv_documents_posted,status = 'draft' OR (document_no IS NOT NULL AND fiscal_period_id IS NOT NULL AND posted_at IS NOT NULL AND posted_by IS NOT NULL)"`
 	DocDate        time.Time       `gorm:"type:date;not null;index:idx_inv_documents_date,priority:2"`
 	WarehouseID    uuid.UUID       `gorm:"type:uuid;not null;index"`
@@ -236,6 +236,10 @@ func AutoMigrate(db *gorm.DB) error {
 		&DocumentModel{}, &DocumentLineModel{}, &LayerModel{}, &MovementModel{}, &AllocationModel{}, &SequenceModel{},
 		&SettingsModel{}, &SystemModel{}, &ClosingModel{}, &CountModel{}, &CountLineModel{},
 	); err != nil {
+		return err
+	}
+	// doc_type เพิ่ม opening (สินค้ายกมา): constraint ชื่อใหม่ (AutoMigrate สร้างให้) — ลบตัวเดิมที่ไม่รับ opening
+	if err := db.Exec(`ALTER TABLE inventory_documents DROP CONSTRAINT IF EXISTS chk_inv_documents_type`).Error; err != nil {
 		return err
 	}
 	// ลำดับเลขแบบเดิม (ต่อปีบัญชี) -> คีย์ช่วงนับของรูปแบบเริ่มต้น "F<ปีบัญชี>"

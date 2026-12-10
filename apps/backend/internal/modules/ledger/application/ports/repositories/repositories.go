@@ -78,6 +78,8 @@ type EntryRepository interface {
 	FindForUpdate(ctx context.Context, companyID vo.CompanyID, id vo.EntryID) (*entities.Entry, error)
 	Get(ctx context.Context, companyID vo.CompanyID, id vo.EntryID) (dto.Entry, error)
 	List(ctx context.Context, companyID vo.CompanyID, f dto.EntryFilter) (listing.Result[dto.EntrySummary], error)
+	// ActiveOpening: id ของงบทดลองยกมาที่ผ่านแล้ว (nil = ยังไม่มี)
+	ActiveOpening(ctx context.Context, companyID vo.CompanyID) (*vo.EntryID, error)
 }
 
 // Bucket คือช่วงวันที่ [From, To] (From nil = ตั้งแต่ต้น) สำหรับรวมยอด

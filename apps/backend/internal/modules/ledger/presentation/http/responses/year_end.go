@@ -154,3 +154,21 @@ func FromTemplates(ts []dto.AdjustmentTemplate) []AdjustmentTemplate {
 	}
 	return out
 }
+
+// OpeningBalances: GET /opening-balances — entry = null เมื่อยังไม่ลงยกมา
+type OpeningBalances struct {
+	Entry    *Entry            `json:"entry"`
+	Suspense []SuspenseBalance `json:"suspense"`
+}
+
+func FromOpeningBalances(o dto.OpeningBalances) OpeningBalances {
+	out := OpeningBalances{Suspense: make([]SuspenseBalance, len(o.Suspense))}
+	if o.Entry != nil {
+		e := FromEntry(*o.Entry)
+		out.Entry = &e
+	}
+	for i, s := range o.Suspense {
+		out.Suspense[i] = SuspenseBalance{Account: info(s.Account), Balance: s.Balance.String()}
+	}
+	return out
+}

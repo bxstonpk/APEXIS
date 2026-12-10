@@ -41,7 +41,7 @@ export default async function Page({ params, searchParams }: Props) {
   ].filter((g) => g.rows.length > 0)
   const columns: Column<ReconItem>[] = [
     { key: 'date', header: t.cols.date, render: (i) => <span className="whitespace-nowrap">{formatDate(i.date)}</span> },
-    { key: 'entry', header: t.cols.entry, hideOnMobile: true, render: (i) => <span className="font-mono text-[13px]">{i.entry_no || '–'}</span> },
+    { key: 'entry', header: t.cols.entry, hideOnMobile: true, render: (i) => <span className="font-mono text-[13px]">{i.entry_no || (i.opening_item_id ? t.opening.item : '–')}</span> },
     { key: 'description', header: t.cols.description, render: (i) => i.description || '–' },
     { key: 'reference', header: t.cols.reference, hideOnMobile: true, render: (i) => i.reference || '–' },
     { key: 'amount', header: t.cols.amount, align: 'right', render: (i) => <span className="tabular-nums whitespace-nowrap">{formatAmount(i.amount, { parens: false }).replace(/^-/, '')}</span> },
@@ -86,7 +86,7 @@ export default async function Page({ params, searchParams }: Props) {
             id={`recon-${g.id}`}
             title={g.title}
             rows={g.rows}
-            rowKey={(i) => `${i.side}-${i.statement_line_id ?? `${i.entry_id}:${i.line_no}`}`}
+            rowKey={(i) => `${i.side}-${i.statement_line_id ?? i.opening_item_id ?? `${i.entry_id}:${i.line_no}`}`}
             columns={columns}
           />
         ))}

@@ -129,19 +129,19 @@ type BankRepository interface {
 	StatementLines(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, ids []vo.StatementLineID) ([]dto.StatementRow, error)
 	// StatementData: บรรทัดของทะเบียนช่วงวันที่ (ตรวจบรรทัดซ้ำตอนนำเข้า)
 	StatementData(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, from, to time.Time) ([]entities.StatementLineData, error)
-	// OutstandingStatement: บรรทัดถึงวันที่ end ที่ยังไม่จับคู่ หรือจับคู่ด้วยการจับคู่ที่ลงวันที่หลัง end
-	OutstandingStatement(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, end time.Time) ([]dto.StatementRow, error)
-	// StatementBalance: ผลรวมบรรทัดถึง end + ยอดคงเหลือตามไฟล์ของบรรทัดล่าสุดที่มี
-	StatementBalance(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, end time.Time) (vo.Money, *vo.Money, error)
+	// OutstandingStatement: บรรทัดถึงวันที่ end (หลัง after ถ้าระบุ — วันที่ยกมา) ที่ยังไม่จับคู่ หรือจับคู่ด้วยการจับคู่ที่ลงวันที่หลัง end
+	OutstandingStatement(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, after *time.Time, end time.Time) ([]dto.StatementRow, error)
+	// StatementBalance: ผลรวมบรรทัดถึง end (หลัง after ถ้าระบุ) + ยอดคงเหลือตามไฟล์ของบรรทัดล่าสุดที่มี (ถึง end)
+	StatementBalance(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, after *time.Time, end time.Time) (vo.Money, *vo.Money, error)
 
-	// CreateMatch: บรรทัดที่จับคู่แล้ว = domain.ErrLineMatched
+	// CreateMatch: บรรทัดที่จับคู่แล้ว = domain.ErrLineMatched — book รวมรายการค้างของยอดยกมา (Key.IsOpening)
 	CreateMatch(ctx context.Context, m *entities.Match, book []dto.BookRow) error
 	// FindMatch: คืนทะเบียน + วันที่ของการจับคู่ + รายการบัญชีที่สร้างจากบรรทัด statement (ถ้ามี)
 	FindMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) (vo.CashAccountID, time.Time, *vo.EntryID, error)
 	DeleteMatch(ctx context.Context, companyID vo.CompanyID, id vo.BankMatchID) error
-	// BookMatches: การจับคู่ของบรรทัดบัญชีที่ขอ (บรรทัดที่ยังไม่จับคู่ไม่อยู่ในผล)
+	// BookMatches: การจับคู่ของบรรทัดบัญชีที่ขอ (บรรทัดที่ยังไม่จับคู่ / key ของยอดยกมาไม่อยู่ในผล)
 	BookMatches(ctx context.Context, companyID vo.CompanyID, keys []vo.BookKey) (map[vo.BookKey]dto.MatchRef, error)
-	// Matches: การจับคู่ของทะเบียนที่ลงวันที่ในช่วง (from nil = ตั้งแต่แรก) พร้อมบรรทัด
+	// Matches: การจับคู่ของทะเบียนที่ลงวันที่ในช่วง (from nil = ตั้งแต่แรก) พร้อมบรรทัด (ฝั่งบัญชีรวมรายการค้างของยอดยกมา)
 	Matches(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, from *time.Time, to time.Time) ([]dto.MatchView, error)
 
 	// LatestClosed: เอกสารกระทบยอดเดือนล่าสุดที่ปิดอยู่ของทะเบียน พร้อมรายการค้าง (ไม่มี = nil)
@@ -151,4 +151,13 @@ type BankRepository interface {
 	FindReconciliation(ctx context.Context, companyID vo.CompanyID, id vo.ReconciliationID) (*entities.Reconciliation, error)
 	GetReconciliation(ctx context.Context, companyID vo.CompanyID, id vo.ReconciliationID) (dto.Reconciliation, error)
 	ListReconciliations(ctx context.Context, companyID vo.CompanyID, f dto.ReconFilter) (listing.Result[dto.ReconSummary], error)
+
+	// Opening: ยอดยกมาของทะเบียน + การจับคู่ของรายการค้างที่จับคู่แล้ว — query เดียว (ยังไม่มี = nil)
+	Opening(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID) (*entities.BankOpening, map[vo.OpeningItemID]dto.MatchRef, error)
+	CreateOpening(ctx context.Context, o *entities.BankOpening) error
+	// ReplaceOpening: แก้หัว + แทนที่รายการค้างทั้งหมด — รายการที่จับคู่แล้วลบไม่ได้ (FK) = domain.ErrOpeningMatched
+	ReplaceOpening(ctx context.Context, o *entities.BankOpening) error
+	DeleteOpening(ctx context.Context, companyID vo.CompanyID, id vo.BankOpeningID) error
+	// MatchSplits: มีการจับคู่ของทะเบียนที่ลงวันที่หลัง date แต่มีบรรทัด statement / บัญชีลงวันที่ถึง date หรือไม่ — query เดียว
+	MatchSplits(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, date time.Time) (bool, error)
 }

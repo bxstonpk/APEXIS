@@ -87,6 +87,21 @@ func findByIDs[M any](ctx context.Context, db *gorm.DB, companyID uuid.UUID, ids
 	return ms, err
 }
 
+// findByCodes: master data ตามรหัส (ไม่รวมที่ถูก soft delete) — รหัสเก็บเป็นตัวพิมพ์ใหญ่เสมอ
+// จึงแปลงข้อมูลขาเข้าเป็นตัวพิมพ์ใหญ่แล้วเทียบตรงๆ (ใช้ unique index (company_id, code) ได้)
+func findByCodes[M any](ctx context.Context, db *gorm.DB, companyID uuid.UUID, codes []string) ([]M, error) {
+	var ms []M
+	if len(codes) == 0 {
+		return ms, nil
+	}
+	upper := make([]string, len(codes))
+	for i, c := range codes {
+		upper[i] = strings.ToUpper(strings.TrimSpace(c))
+	}
+	err := database.Conn(ctx, db).Where("company_id = ? AND code IN ?", companyID, upper).Find(&ms).Error
+	return ms, err
+}
+
 // exists: EXISTS ของเงื่อนไขใดเงื่อนไขหนึ่ง (OR) — query เดียว
 func exists(ctx context.Context, db *gorm.DB, conditions []string, args ...any) (bool, error) {
 	parts := make([]string, len(conditions))

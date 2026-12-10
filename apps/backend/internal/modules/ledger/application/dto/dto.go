@@ -4,6 +4,7 @@ package dto
 import (
 	"time"
 
+	"apexis/backend/internal/modules/ledger/domain/entities"
 	"apexis/backend/internal/modules/ledger/domain/services"
 	vo "apexis/backend/internal/modules/ledger/domain/value_objects"
 	"apexis/backend/internal/platform/listing"
@@ -52,6 +53,28 @@ type ReverseEntry struct {
 	ID          vo.EntryID
 	Date        time.Time
 	Description string
+}
+
+// CreateOpening: POST /opening-balances — งบทดลองยกมา ณ วันเริ่มใช้ระบบ (สร้างแล้วผ่านรายการทันที)
+type CreateOpening struct {
+	Actor
+	JournalID   vo.JournalID
+	Date        time.Time
+	Description string
+	Reference   string
+	Lines       []OpeningLine
+}
+
+// OpeningLine: ระบุบัญชีด้วย Line.AccountID หรือ AccountCode (นำเข้า CSV) อย่างใดอย่างหนึ่ง
+type OpeningLine struct {
+	AccountCode string
+	Line        entities.LineData
+}
+
+// OpeningBalances: GET /opening-balances — รายการยกมาที่ผ่านแล้ว (nil = ยังไม่มี) + บัญชีพักที่ยังมียอด
+type OpeningBalances struct {
+	Entry    *Entry
+	Suspense []SuspenseBalance
 }
 
 type DateRange struct {
@@ -182,6 +205,7 @@ type EntrySummary struct {
 	// AdjustingPeriod: อยู่ในงวดปรับปรุง (งวดที่ 13); Closing: รายการปิดบัญชีสิ้นปี
 	AdjustingPeriod bool
 	Closing         bool
+	Opening         bool   // งบทดลองยกมา
 	Template        string // รายการปรับปรุงสิ้นงวด (ว่าง = ทั่วไป)
 	AutoReverse     bool
 	AutoReversal    bool // รายการนี้เป็นรายการกลับอัตโนมัติ

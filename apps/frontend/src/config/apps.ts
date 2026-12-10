@@ -148,6 +148,7 @@ export const apps: readonly AppDefinition[] = [
       { path: 'journals', permission: 'ledger.journal:read' },
       { path: 'reports', permission: 'ledger.report:read' },
       { path: 'year-end', permission: 'ledger.report:read' },
+      { path: 'opening', permission: 'ledger.entry:read' },
     ],
   },
   {

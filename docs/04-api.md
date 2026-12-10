@@ -231,6 +231,8 @@ POST / PUT `/journal-entries` รับ `"adjusting_period": true` — วัน
 | GET | `/adjusting-entries` | `ledger.entry:read` | รายการที่มี `template` — query เดียวกับ `/journal-entries` + `template=accrued_revenue,…` |
 | POST | `/adjusting-entries` | `ledger.entry:manage` + `ledger.entry:post` | สร้างแล้วผ่านทันที — 201; `template` บังคับ, `auto_reverse` ไม่ส่ง = true (ยกเว้น `other` = false); วันที่ = วันสิ้นปี (`adjusting_period: true`) หรือวันสิ้นเดือน (อื่น = 422 `adjusting_entries_must_be_dated_the_last_day_of_a_period`); `template` ไม่รู้จัก = 400 `invalid_adjusting_entry_template` |
 | GET | `/adjusting-entries/templates` | `ledger.entry:read` | `[{template, balance_debit, balance_account, result_account, auto_reverse}]` — บัญชีตั้งต้นจากผังมาตรฐาน (ไม่มีในผัง = `null`) |
+| GET | `/opening-balances` | `ledger.entry:read` | `{entry, suspense}` — `entry` = งบทดลองยกมาที่ผ่านแล้ว (รูปแบบเดียวกับ `/journal-entries/{id}`, `null` = ยังไม่ลง), `suspense` = บัญชีพักที่ยังมียอด `[{account, balance}]` (เดบิตเป็นบวก) |
+| POST | `/opening-balances` | `ledger.entry:manage` + `ledger.entry:post` | `{journal_id, date, description?, reference?, lines[{account_id \| account_code, description?, debit, credit}]}` (≤ 500) → 201 รายการที่ผ่านแล้ว (`is_opening: true`); รหัสไม่พบ / บัญชีคุม / ปิดใช้ = 422 `…: line N account <code>`; ไม่สมดุล = 422; มีรายการยกมาที่ผ่านแล้ว = 409 `opening_balances_are_already_posted` (กลับรายการเดิมก่อน) |
 | POST | `/adjusting-entries/pending-reversals` | `ledger.entry:post` | ผ่านรายการกลับอัตโนมัติที่ค้างและงวดเปิดแล้ว → `{"posted": n}` (ปกติผ่านเองตอนสร้างปีบัญชีใหม่) |
 | GET | `/year-end-closings` | `ledger.report:read` | ทุกปีบัญชี (ล่าสุดก่อน): `fiscal_year, start_date, end_date, deadline` (สิ้นปี + 120 วัน), `status` (`open`/`closed`), `deadline_status` (`on_time`/`overdue`/`closed`), `periods, open_periods, can_close, can_reopen, closing` |
 | GET | `/year-end-closings/{fiscalYear}` | `ledger.report:read` | เหมือนข้างบน + `suspense` (บัญชีพักที่มียอด ณ สิ้นปี), `settings_ready` |
@@ -315,12 +317,13 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 
 | Method | Path | Permission | หมายเหตุ |
 |---|---|---|---|
-| GET | `/stock-documents` | `inventory.document:read` | `?q=&type=receipt,issue,transfer,adjustment&status=&warehouse_id=&item_id=&start_date=&end_date=&sort=date\|document_no\|created_at` |
+| GET | `/stock-documents` | `inventory.document:read` | `?q=&type=receipt,issue,transfer,adjustment,opening&status=&warehouse_id=&item_id=&start_date=&end_date=&sort=date\|document_no\|created_at` |
 | POST | `/stock-documents` | `inventory.document:manage` (+ `post` ถ้า `status: "posted"`) | 201 |
 | GET | `/stock-documents/{documentID}` | `inventory.document:read` | พร้อมบรรทัด (มูลค่า FIFO หลังผ่าน) |
 | PUT | `/stock-documents/{documentID}` | `inventory.document:manage` | แทนที่ draft ทั้งก้อน |
 | PATCH | `/stock-documents/{documentID}` | `inventory.document:post` | `{"status": "posted"}` ผ่าน / `{"status": "cancelled"}` ยกเลิก |
 | DELETE | `/stock-documents/{documentID}` | `inventory.document:manage` | เฉพาะ draft — 204 |
+| POST | `/stock-documents/opening-imports` | `inventory.document:manage` + `inventory.document:post` | สินค้ายกมา `{date, description?, items[{item_code, warehouse_code, quantity, unit_cost}]}` (1–500, รหัสไม่สนตัวพิมพ์) → 201 `[DocumentSummary]` เอกสาร `opening` ที่ผ่านแล้วคลังละใบ; ผิดรายแถว = `item N: …` (400 / 404 `item not found` / `warehouse not found` / 422 ไม่ใช่สินค้าสต็อก / คลังปิดใช้) — ทั้งชุด rollback |
 
 ```jsonc
 // POST /stock-documents
@@ -631,8 +634,12 @@ POST /purchase-openings/import {offset_account_id, items: [{supplier_code | supp
 | GET / POST | `/bank-statement-imports?cash_account_id=` | read / manage | POST `{cash_account_id, file_name, format?, lines[]}` (ไม่เกิน 20,000 บรรทัด) → `{import, imported, skipped}`; `format` บันทึกเป็นรูปแบบของบัญชี |
 | DELETE | `/bank-statement-imports/{id}` | manage | มีบรรทัดที่จับคู่ / อยู่ในเดือนที่ปิด = 422 |
 | GET | `/bank-import-formats/{cashAccountID}` | read | `null` = ยังไม่เคยบันทึก |
+| GET | `/bank-reconciliation-openings/{cashAccountID}` | read | ยอดยกมาสำหรับกระทบยอด `{id, cash_account, date, statement_balance, items[{id, date, description, reference, amount, match}], items_total, book_balance, difference, editable, …}` — `null` = ยังไม่ตั้ง; `book_balance` คำนวณตอนอ่าน (ณ วันยกมา) |
+| GET | `/bank-reconciliation-openings/{cashAccountID}/book-balance?date=` | read | `{date, book_balance}` — ยอดตามบัญชี ณ วันที่ (ใช้ในฟอร์มก่อนบันทึก) |
+| PUT | `/bank-reconciliation-openings/{cashAccountID}` | manage | แทนที่ทั้งก้อน `{date, statement_balance, items[{date, description?, reference?, amount}]}` (amount: + เงินฝากระหว่างทาง / − เช็คค้างจ่าย, ≠ 0, วันที่ ≤ วันยกมา, ≤ 500) → 200; ไม่เท่ายอดบัญชี = 422; มีเดือนที่ปิดหลังวันยกมา = 422; รายการค้างจับคู่แล้ว = 409 |
+| DELETE | `/bank-reconciliation-openings/{cashAccountID}` | manage | 204 / 404 `reconciliation_opening_not_found` — เงื่อนไขเดียวกับ PUT |
 | POST | `/bank-statement-lines/{id}/entries` | manage | `{description?, lines[{account_id, debit?, credit?}]}` — สร้างรายการบัญชี (บัญชีธนาคารบรรทัดแรก) แล้วจับคู่ทันที → `{match_id, entry_id, entry_no}`; ไม่สมดุล = 422 `statement entry unbalanced`, บรรทัดผิด = 400, จับคู่แล้ว = 409; การจับคู่มี `entry: true` — `DELETE /bank-matches/{id}` ของการจับคู่นี้กลับรายการด้วย |
-| POST / DELETE | `/bank-matches` `/bank-matches/{id}` | manage | `{cash_account_id, statement_line_ids[], book_lines[{entry_id, line_no}]}` — ยอดไม่เท่า = 422, จับคู่ซ้ำ = 409 |
+| POST / DELETE | `/bank-matches` `/bank-matches/{id}` | manage | `{cash_account_id, statement_line_ids[], opening_item_ids[] (รายการค้างยกมา), book_lines[{entry_id, line_no}]}` — ยอดไม่เท่า = 422, จับคู่ซ้ำ = 409 |
 
 - ทุกการเขียนล็อกแถวทะเบียนธนาคาร (`SELECT … FOR UPDATE`) ใน transaction เดียว — การนำเข้า / จับคู่ / ปิดเดือนของบัญชีเดียวกันจึงเรียงกัน
 - query หน้ากระทบยอด: ฝั่งบัญชี 1 query (ledger public API `BankLines`: บรรทัดถึงสิ้นเดือนที่ลงวันที่หลังเดือนที่ปิดล่าสุด OR ผ่านหลังเวลาปิด OR อยู่ในรายการค้างของเอกสารล่าสุด), การจับคู่ของบรรทัดเหล่านั้น 1 query ต่อ 5,000 บรรทัด, รายการธนาคารค้าง 1 query, การจับคู่ของเดือน 2 query (บรรทัดธนาคาร / บรรทัดบัญชีเป็น one-to-many แยกกัน), ยอดบัญชี 1 query, ยอดธนาคาร 1 query

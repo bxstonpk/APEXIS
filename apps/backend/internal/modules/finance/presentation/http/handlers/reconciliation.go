@@ -148,6 +148,65 @@ func registerReconRoutes(handle func(string, http.HandlerFunc), base string, h *
 		})
 	})
 
+	// ยอดยกมาสำหรับกระทบยอด (1 รายการต่อทะเบียนธนาคาร) — GET ไม่มี = data null; PUT สร้าง / แทนที่ทั้งก้อน
+	openingAccount := func(r *http.Request) (vo.CashAccountID, error) {
+		return vo.ParseID[vo.CashAccountID](r.PathValue("cashAccountID"))
+	}
+	handle("GET "+base+"/bank-reconciliation-openings/{cashAccountID}", func(w http.ResponseWriter, r *http.Request) {
+		h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+			id, err := openingAccount(r)
+			if err != nil {
+				return nil, err
+			}
+			o, err := uc.Opening(r.Context(), a, id)
+			return one(responses.FromBankOpening(o), err)
+		})
+	})
+	handle("GET "+base+"/bank-reconciliation-openings/{cashAccountID}/book-balance", func(w http.ResponseWriter, r *http.Request) {
+		h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+			id, err := openingAccount(r)
+			if err != nil {
+				return nil, err
+			}
+			d, err := requests.DateParam(r.URL.Query())
+			if err != nil {
+				return nil, err
+			}
+			b, err := uc.BookBalance(r.Context(), a, id, d)
+			return one(responses.FromBookBalance(b), err)
+		})
+	})
+	handle("PUT "+base+"/bank-reconciliation-openings/{cashAccountID}", func(w http.ResponseWriter, r *http.Request) {
+		h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
+			id, err := openingAccount(r)
+			if err != nil {
+				return nil, err
+			}
+			var req requests.BankOpening
+			if err := decode(w, r, &req); err != nil {
+				return nil, err
+			}
+			in, err := req.ToInput(a, id)
+			if err != nil {
+				return nil, err
+			}
+			if err := uc.SaveOpening(r.Context(), in); err != nil {
+				return nil, err
+			}
+			o, err := uc.Opening(r.Context(), a, id)
+			return one(responses.FromBankOpening(o), err)
+		})
+	})
+	handle("DELETE "+base+"/bank-reconciliation-openings/{cashAccountID}", func(w http.ResponseWriter, r *http.Request) {
+		h.serve(w, r, http.StatusNoContent, func(a dto.Actor) (any, error) {
+			id, err := openingAccount(r)
+			if err != nil {
+				return nil, err
+			}
+			return nil, uc.DeleteOpening(r.Context(), a, id)
+		})
+	})
+
 	handle("GET "+base+"/bank-reconciliations", func(w http.ResponseWriter, r *http.Request) {
 		h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {
 			f, err := requests.ParseReconFilter(r.URL.Query())

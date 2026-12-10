@@ -7,6 +7,7 @@ import (
 
 	"apexis/backend/internal/modules/finance/application/dto"
 	"apexis/backend/internal/modules/finance/domain/entities"
+	vo "apexis/backend/internal/modules/finance/domain/value_objects"
 	"apexis/backend/internal/platform/httpx"
 	"apexis/backend/internal/platform/listing"
 )
@@ -120,23 +121,27 @@ func statementRows(in []dto.StatementRow) []StatementRow {
 	return out
 }
 
+// BookRow: source ledger = บรรทัดรายการบัญชี (entry_id + line_no), opening = รายการค้างของยอดยกมา (opening_item_id)
 type BookRow struct {
-	EntryID     string    `json:"entry_id"`
-	LineNo      int       `json:"line_no"`
-	EntryNo     string    `json:"entry_no"`
-	Date        string    `json:"date"`
-	Reference   string    `json:"reference"`
-	Description string    `json:"description"`
-	Amount      string    `json:"amount"`
-	ReversalOf  *string   `json:"reversal_of_id"`
-	Match       *MatchRef `json:"match"`
+	Source        string    `json:"source"`
+	EntryID       *string   `json:"entry_id"`
+	LineNo        *int      `json:"line_no"`
+	OpeningItemID *string   `json:"opening_item_id"`
+	EntryNo       string    `json:"entry_no"`
+	Date          string    `json:"date"`
+	Reference     string    `json:"reference"`
+	Description   string    `json:"description"`
+	Amount        string    `json:"amount"`
+	ReversalOf    *string   `json:"reversal_of_id"`
+	Match         *MatchRef `json:"match"`
 }
 
 func bookRows(in []dto.BookRow) []BookRow {
 	out := make([]BookRow, len(in))
 	for i, b := range in {
-		out[i] = BookRow{EntryID: uid(b.Key.EntryID), LineNo: b.Key.LineNo, EntryNo: b.EntryNo, Date: date(b.Date), Reference: b.Reference,
-			Description: b.Description, Amount: str(b.Amount), Match: matchRef(b.Match)}
+		out[i] = BookRow{EntryNo: b.EntryNo, Date: date(b.Date), Reference: b.Reference, Description: b.Description, Amount: str(b.Amount),
+			Match: matchRef(b.Match)}
+		out[i].Source, out[i].EntryID, out[i].LineNo, out[i].OpeningItemID = bookSource(b.Key)
 		if b.ReversalOf != nil {
 			s := uid(*b.ReversalOf)
 			out[i].ReversalOf = &s
@@ -144,6 +149,22 @@ func bookRows(in []dto.BookRow) []BookRow {
 	}
 	return out
 }
+
+// bookSource: source + คีย์ของบรรทัดฝั่งบัญชี
+func bookSource(k vo.BookKey) (string, *string, *int, *string) {
+	if k.IsOpening() {
+		o := k.OpeningItem.String()
+		return SourceOpening, nil, nil, &o
+	}
+	e, n := uid(k.EntryID), k.LineNo
+	return SourceLedger, &e, &n, nil
+}
+
+const (
+	SourceLedger    = "ledger"
+	SourceOpening   = "opening"
+	SourceStatement = "statement"
+)
 
 type MatchView struct {
 	ID        string         `json:"id"`
@@ -205,10 +226,13 @@ func FromReconSummary(r dto.ReconSummary) ReconSummary {
 		ReopenedAt: r.ReopenedAt}
 }
 
+// ReconItem: source ledger / opening (side book) หรือ statement
 type ReconItem struct {
 	Side            string  `json:"side"`
+	Source          string  `json:"source"`
 	EntryID         *string `json:"entry_id"`
 	LineNo          *int    `json:"line_no"`
+	OpeningItemID   *string `json:"opening_item_id"`
 	StatementLineID *string `json:"statement_line_id"`
 	Date            string  `json:"date"`
 	EntryNo         string  `json:"entry_no"`
@@ -228,12 +252,11 @@ func FromReconciliation(r dto.Reconciliation) Reconciliation {
 		x := ReconItem{Side: string(it.Side), Date: date(it.Date), EntryNo: it.EntryNo, Description: it.Description, Reference: it.Reference,
 			Amount: str(it.Amount)}
 		if it.Book != nil {
-			e, n := uid(it.Book.EntryID), it.Book.LineNo
-			x.EntryID, x.LineNo = &e, &n
+			x.Source, x.EntryID, x.LineNo, x.OpeningItemID = bookSource(*it.Book)
 		}
 		if it.StatementID != nil {
 			s := it.StatementID.String()
-			x.StatementLineID = &s
+			x.Source, x.StatementLineID = SourceStatement, &s
 		}
 		out.Items[i] = x
 	}
@@ -244,11 +267,19 @@ func FromReconList(r listing.Result[dto.ReconSummary]) httpx.List[ReconSummary] 
 	return httpx.ToList(r, FromReconSummary)
 }
 
+// OpeningRef: ยอดยกมาสำหรับกระทบยอดของทะเบียน (null = ไม่มี)
+type OpeningRef struct {
+	ID               string `json:"id"`
+	Date             string `json:"date"`
+	StatementBalance string `json:"statement_balance"`
+}
+
 type Workspace struct {
 	Account             AccountRef     `json:"cash_account"`
 	Period              string         `json:"period"`
 	EndDate             string         `json:"end_date"`
 	Latest              *ReconSummary  `json:"latest"`
+	Opening             *OpeningRef    `json:"opening"`
 	LastImportedBalance *string        `json:"last_imported_balance"`
 	Totals              ReconTotals    `json:"totals"`
 	Statement           []StatementRow `json:"statement"`
@@ -262,6 +293,9 @@ func FromWorkspace(w dto.Workspace) Workspace {
 	if w.Latest != nil {
 		s := FromReconSummary(*w.Latest)
 		out.Latest = &s
+	}
+	if w.Opening != nil {
+		out.Opening = &OpeningRef{ID: w.Opening.ID, Date: date(w.Opening.Date), StatementBalance: str(w.Opening.StatementBalance)}
 	}
 	if w.LastImportedBalance != nil {
 		s := str(*w.LastImportedBalance)
@@ -285,4 +319,56 @@ type StatementEntry struct {
 
 func FromStatementEntry(r dto.StatementEntryResult) StatementEntry {
 	return StatementEntry{MatchID: r.MatchID.String(), EntryID: uid(r.EntryID), EntryNo: r.EntryNo}
+}
+
+// ---------- ยอดยกมาสำหรับกระทบยอด ----------
+
+type OpeningItem struct {
+	ID          string    `json:"id"`
+	Date        string    `json:"date"`
+	Description string    `json:"description"`
+	Reference   string    `json:"reference"`
+	Amount      string    `json:"amount"`
+	Match       *MatchRef `json:"match"`
+}
+
+// BankOpening: difference = book_balance − (statement_balance + items_total) — ไม่เป็น 0 เมื่อมีรายการลงย้อนหลังหลังบันทึก
+type BankOpening struct {
+	ID               string        `json:"id"`
+	Account          AccountRef    `json:"cash_account"`
+	Date             string        `json:"date"`
+	StatementBalance string        `json:"statement_balance"`
+	Items            []OpeningItem `json:"items"`
+	ItemsTotal       string        `json:"items_total"`
+	BookBalance      string        `json:"book_balance"`
+	Difference       string        `json:"difference"`
+	Editable         bool          `json:"editable"`
+	CreatedBy        string        `json:"created_by"`
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedBy        string        `json:"updated_by"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
+// FromBankOpening: ไม่มี = null
+func FromBankOpening(o *dto.BankOpening) *BankOpening {
+	if o == nil {
+		return nil
+	}
+	out := &BankOpening{ID: o.ID, Account: AccountRef(o.Account), Date: date(o.Date), StatementBalance: str(o.StatementBalance),
+		Items: make([]OpeningItem, len(o.Items)), ItemsTotal: str(o.ItemsTotal), BookBalance: str(o.BookBalance), Difference: str(o.Difference),
+		Editable: o.Editable, CreatedBy: uid(o.CreatedBy), CreatedAt: o.CreatedAt, UpdatedBy: uid(o.UpdatedBy), UpdatedAt: o.UpdatedAt}
+	for i, it := range o.Items {
+		out.Items[i] = OpeningItem{ID: it.ID.String(), Date: date(it.Date), Description: it.Description, Reference: it.Reference,
+			Amount: str(it.Amount), Match: matchRef(it.Match)}
+	}
+	return out
+}
+
+type BookBalance struct {
+	Date        string `json:"date"`
+	BookBalance string `json:"book_balance"`
+}
+
+func FromBookBalance(b dto.BookBalance) BookBalance {
+	return BookBalance{Date: date(b.Date), BookBalance: str(b.Balance)}
 }

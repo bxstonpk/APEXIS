@@ -269,7 +269,7 @@ func (r Document) ToData() (entities.DocumentData, error) {
 	}
 	typ, err := vo.ParseDocumentType(r.Type)
 	if err != nil {
-		return entities.DocumentData{}, invalid("type must be one of receipt, issue, transfer, adjustment")
+		return entities.DocumentData{}, invalid("type must be one of receipt, issue, transfer, adjustment, opening")
 	}
 	date, err := listing.ParseDate(r.Date)
 	if err != nil {

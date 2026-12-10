@@ -28,6 +28,7 @@ var (
 	ErrInvalidMatch          = errors.New("invalid match")                               // detailed
 	ErrInvalidStatementEntry = errors.New("invalid ledger entry for the statement line") // detailed
 	ErrInvalidPeriod         = errors.New("invalid period")
+	ErrInvalidOpening        = errors.New("invalid reconciliation opening") // detailed
 )
 
 // 404
@@ -43,6 +44,8 @@ var (
 	ErrMatchNotFound       = errors.New("match not found")
 	ErrReconcileNotFound   = errors.New("bank reconciliation not found")
 	ErrBookLineNotFound    = errors.New("ledger line not found on the bank account") // detailed
+	ErrOpeningNotFound     = errors.New("reconciliation opening not found")
+	ErrOpeningItemNotFound = errors.New("opening item not found") // detailed
 )
 
 // 409
@@ -51,6 +54,7 @@ var (
 	ErrDocumentNoUsed  = errors.New("document number is already used (check the document number format)")
 	ErrTaxFilingExists = errors.New("this form is already filed for the month (cancel the filing first)")
 	ErrLineMatched     = errors.New("line is already matched") // detailed
+	ErrOpeningMatched  = errors.New("an opening item is matched (unmatch it first)")
 )
 
 // 422
@@ -74,6 +78,12 @@ var (
 	ErrReconcileUnbalanced      = errors.New("reconciliation does not balance — refresh and try again")
 	ErrImportHasMatches         = errors.New("lines of the import are matched or reconciled")
 	ErrStatementEntryUnbalanced = errors.New("ledger entry does not balance with the statement line") // detailed
+
+	ErrOpeningMismatch    = errors.New("opening does not match the book balance")
+	ErrOpeningReconciled  = errors.New("a reconciliation after the opening date is closed (reopen it first)")
+	ErrOpeningSplitsMatch = errors.New("a match has lines on both sides of the opening date (unmatch it first)")
+	ErrMonthBeforeOpening = errors.New("the month ends on or before the reconciliation opening date")
+	ErrLineBeforeOpening  = errors.New("line is on or before the reconciliation opening date")
 )
 
 var ErrForbidden = errors.New("permission denied")

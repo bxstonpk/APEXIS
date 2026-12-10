@@ -75,7 +75,11 @@ func ReconItemsToModel(r *entities.Reconciliation) []models.BankReconItemModel {
 	for i, it := range r.Items {
 		m := models.BankReconItemModel{ReconciliationID: uuid.UUID(r.ID), Seq: i + 1, Side: string(it.Side), Date: it.Date, EntryNo: it.EntryNo,
 			Description: it.Description, Reference: it.Reference, Amount: it.Amount, StatementLineID: OptUUID(it.StatementID)}
-		if it.Book != nil {
+		switch {
+		case it.Book != nil && it.Book.IsOpening():
+			o := uuid.UUID(it.Book.OpeningItem)
+			m.OpeningItemID = &o
+		case it.Book != nil:
 			e, n := uuid.UUID(it.Book.EntryID), it.Book.LineNo
 			m.EntryID, m.LineNo = &e, &n
 		}
@@ -87,7 +91,11 @@ func ReconItemsToModel(r *entities.Reconciliation) []models.BankReconItemModel {
 func ReconItemToEntity(m models.BankReconItemModel) entities.ReconItem {
 	it := entities.ReconItem{Side: entities.ReconSide(m.Side), Date: dateOnly(m.Date), EntryNo: m.EntryNo, Description: m.Description,
 		Reference: m.Reference, Amount: m.Amount}
-	if m.EntryID != nil && m.LineNo != nil {
+	switch {
+	case m.OpeningItemID != nil:
+		k := vo.OpeningKey(vo.OpeningItemID(*m.OpeningItemID))
+		it.Book = &k
+	case m.EntryID != nil && m.LineNo != nil:
 		it.Book = &vo.BookKey{EntryID: vo.EntryID(*m.EntryID), LineNo: *m.LineNo}
 	}
 	if m.StatementLineID != nil {
@@ -95,4 +103,32 @@ func ReconItemToEntity(m models.BankReconItemModel) entities.ReconItem {
 		it.StatementID = &id
 	}
 	return it
+}
+
+// ---------- ยอดยกมาสำหรับกระทบยอด ----------
+
+func OpeningToModel(o *entities.BankOpening) models.BankOpeningModel {
+	return models.BankOpeningModel{ID: uuid.UUID(o.ID), CompanyID: uuid.UUID(o.CompanyID), CashAccountID: uuid.UUID(o.CashAccountID), Date: o.Date,
+		StatementBalance: o.StatementBalance, CreatedBy: uuid.UUID(o.CreatedBy), CreatedAt: o.CreatedAt, UpdatedBy: uuid.UUID(o.UpdatedBy),
+		UpdatedAt: o.UpdatedAt}
+}
+
+func OpeningItemsToModel(o *entities.BankOpening) []models.BankOpeningItemModel {
+	out := make([]models.BankOpeningItemModel, len(o.Items))
+	for i, it := range o.Items {
+		out[i] = models.BankOpeningItemModel{ID: uuid.UUID(it.ID), OpeningID: uuid.UUID(o.ID), Seq: i + 1, Date: it.Data.Date,
+			Description: it.Data.Description, Reference: it.Data.Reference, Amount: it.Data.Amount}
+	}
+	return out
+}
+
+func OpeningToEntity(m models.BankOpeningModel, items []models.BankOpeningItemModel) *entities.BankOpening {
+	o := &entities.BankOpening{ID: vo.BankOpeningID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), CashAccountID: vo.CashAccountID(m.CashAccountID),
+		Date: dateOnly(m.Date), StatementBalance: m.StatementBalance, Items: make([]entities.OpeningItem, len(items)), CreatedBy: vo.UserID(m.CreatedBy),
+		CreatedAt: m.CreatedAt, UpdatedBy: vo.UserID(m.UpdatedBy), UpdatedAt: m.UpdatedAt}
+	for i, it := range items {
+		o.Items[i] = entities.OpeningItem{ID: vo.OpeningItemID(it.ID), Data: entities.OpeningItemData{Date: dateOnly(it.Date),
+			Description: it.Description, Reference: it.Reference, Amount: it.Amount}}
+	}
+	return o
 }

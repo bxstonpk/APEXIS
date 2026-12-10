@@ -29,6 +29,7 @@ import (
 func migrations() []migrate.Migration {
 	ms := []migrate.Migration{
 		{Version: "20261210000000", Name: "baseline", Up: baseline},
+		{Version: "20261211000000", Name: "opening balances (ledger / inventory / bank reconciliation)", Up: openingBalances},
 	}
 	return append(ms, forkMigrations()...)
 }
@@ -36,6 +37,17 @@ func migrations() []migrate.Migration {
 // forkMigrations: migration ของ module / ฟังก์ชันเฉพาะบริษัท (fork) — core ไม่ใช้ เพื่อให้ merge จาก core ไม่ชนกัน
 func forkMigrations() []migrate.Migration {
 	return nil
+}
+
+// openingBalances: ยอดยกมา ณ วันเริ่มใช้ระบบ — งบทดลองยกมา (ledger), สินค้ายกมา (inventory),
+// ยอดตั้งต้นกระทบยอดธนาคาร (finance) — AutoMigrate ของ 3 module นี้ (ทำซ้ำได้) + ตาราง audit
+func openingBalances(tx *gorm.DB) error {
+	for _, m := range []func(*gorm.DB) error{ledger.Migrate, inventory.Migrate, finance.Migrate} {
+		if err := m(tx); err != nil {
+			return err
+		}
+	}
+	return audit.Migrate(tx, auditTables()...)
 }
 
 // baseline: schema ทั้งระบบ ณ ตอนเริ่มใช้ versioned migration (ทำซ้ำได้ — AutoMigrate + แก้ข้อมูลเดิมแบบ idempotent)

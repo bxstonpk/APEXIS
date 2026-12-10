@@ -167,6 +167,8 @@ func AuditTables() []integration.AuditTable {
 		r("finance", "finance_transfers", "document_no"),
 		r("finance", "finance_tax_filings", ""),
 		r("finance", "finance_bank_reconciliations", ""),
+		r("finance", "finance_bank_openings", ""),
+		c("finance", "finance_bank_opening_items", "finance_bank_openings", "opening_id", "", "seq"),
 		k("finance", "finance_settings", ""),
 	}
 }

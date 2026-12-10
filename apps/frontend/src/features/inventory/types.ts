@@ -26,7 +26,7 @@ export type Item = Accounts & {
   status: Status
 }
 
-export type DocType = 'receipt' | 'issue' | 'transfer' | 'adjustment'
+export type DocType = 'receipt' | 'issue' | 'transfer' | 'adjustment' | 'opening'
 export type DocStatus = 'draft' | 'posted' | 'cancelled'
 
 export type StockDocSummary = {

@@ -43,6 +43,20 @@ type CreateDocument[D any] struct {
 	Post bool
 }
 
+// OpeningImport: นำเข้าสินค้ายกมา (POST /stock-documents/opening-imports) — สินค้า / คลังอ้างด้วยรหัส
+type OpeningImport struct {
+	Date        time.Time
+	Description string
+	Items       []OpeningImportItem
+}
+
+type OpeningImportItem struct {
+	ItemCode      string
+	WarehouseCode string
+	Quantity      vo.Quantity
+	UnitCost      vo.Money
+}
+
 // ---------- Filter (จาก URL query) ----------
 
 var (
