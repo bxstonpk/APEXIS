@@ -109,6 +109,32 @@ describe('RoleForm', () => {
     expect(bodyOf(fetch)).toEqual({ code: 'sales-staff', name: 'พนักงานขาย', description: '', permissions: ['sales.order:read', 'sales.order:manage'] })
   })
 
+  it('แม่แบบ: เติมรหัส / ชื่อ / สิทธิ์ (ไม่รวมอนุมัติ); เปลี่ยนแม่แบบแทนค่าเดิม แต่ไม่ทับชื่อที่พิมพ์เอง', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(201, { data: {} }))
+    const user = userEvent.setup()
+    const r = texts.roles
+    render(<RoleForm apiPath="/companies/c1/roles" listHref="/roles" catalog={catalog} canManage />)
+    const template = screen.getByLabelText(r.template)
+    await user.selectOptions(template, r.templates.sales)
+    expect(screen.getByLabelText(r.fields.code)).toHaveValue('sales-staff')
+    expect(screen.getByLabelText(r.fields.name)).toHaveValue(r.templates.sales)
+    await user.selectOptions(template, r.templates.salesManager)
+    expect(screen.getByLabelText(r.fields.code)).toHaveValue('sales-manager')
+    expect(screen.getByLabelText(r.fields.name)).toHaveValue(r.templates.salesManager)
+    await user.clear(screen.getByLabelText(r.fields.name))
+    await user.type(screen.getByLabelText(r.fields.name), 'ทีมขายภาคเหนือ')
+    await user.selectOptions(template, r.templates.sales)
+    expect(screen.getByLabelText(r.fields.name)).toHaveValue('ทีมขายภาคเหนือ')
+    await user.click(screen.getByRole('button', { name: texts.common.save }))
+    expect(bodyOf(fetch)).toEqual({ code: 'sales-staff', name: 'ทีมขายภาคเหนือ', description: '', permissions: ['sales.order:read', 'sales.order:manage', 'sales.report:read'] })
+  })
+
+  it('แก้บทบาทเดิม: ไม่มีช่องแม่แบบ', () => {
+    const role: Role = { id: 'r', company_id: 'c', code: 'x', name: 'X', description: '', permissions: ['sales.order:read'], is_system: false }
+    render(<RoleForm apiPath="/x" listHref="/roles" catalog={catalog} role={role} canManage />)
+    expect(screen.queryByLabelText(texts.roles.template)).toBeNull()
+  })
+
   it('ไม่เลือกสิทธิ์ = บันทึกไม่ได้; บทบาทของระบบ = อ่านอย่างเดียว ทุกช่องถูกเลือก', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch')
     const user = userEvent.setup()
