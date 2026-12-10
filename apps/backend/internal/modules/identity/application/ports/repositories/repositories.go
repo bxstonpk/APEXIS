@@ -11,6 +11,7 @@ package repositories
 
 import (
 	"context"
+	"time"
 
 	"apexis/backend/internal/modules/identity/application/dto"
 	"apexis/backend/internal/modules/identity/domain/entities"
@@ -46,6 +47,10 @@ type MembershipRepository interface {
 	Get(ctx context.Context, companyID vo.CompanyID, userID vo.UserID) (dto.Member, error)
 	// CompanyIDsOf คืน id ของบริษัทที่ user มี membership ที่ active
 	CompanyIDsOf(ctx context.Context, userID vo.UserID) ([]vo.CompanyID, error)
+	// CountOtherCompanies นับบริษัทอื่น (ทุกสถานะ) ที่ user เป็นสมาชิก นอกจาก except
+	CountOtherCompanies(ctx context.Context, userID vo.UserID, except vo.CompanyID) (int64, error)
+	// MarkPasswordReset บันทึกเวลาที่ผู้ดูแลรีเซ็ตรหัสผ่านของสมาชิก (ลง audit log ของบริษัท) — ต้องอยู่ใน transaction
+	MarkPasswordReset(ctx context.Context, companyID vo.CompanyID, userID vo.UserID, at time.Time) error
 	// MemberNames คืนชื่อผู้ใช้ที่เป็นสมาชิก active ของบริษัท (id ที่ไม่ใช่สมาชิก / พักใช้งานไม่อยู่ในผล)
 	MemberNames(ctx context.Context, companyID vo.CompanyID, userIDs []vo.UserID) (map[vo.UserID]string, error)
 }

@@ -154,6 +154,11 @@ func (m *Module) SeedUser(ctx context.Context, email, name, password string) (bo
 	return created, err
 }
 
+// ResetPassword ตั้งรหัสผ่านชั่วคราวให้บัญชี (คำสั่ง reset-password ของเซิร์ฟเวอร์) — ต้องเปลี่ยนเองหลังเข้าสู่ระบบ
+func (m *Module) ResetPassword(ctx context.Context, email, password string) error {
+	return m.UseCases.Auth.ResetPasswordByOperator(ctx, email, password)
+}
+
 // Migrate สร้างตารางของ identity
 func Migrate(db *gorm.DB) error { return models.AutoMigrate(db) }
 

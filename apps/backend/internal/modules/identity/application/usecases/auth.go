@@ -121,6 +121,32 @@ func (uc *AuthUseCases) ChangePassword(ctx context.Context, in dto.ChangePasswor
 	})
 }
 
+// ResetPasswordByOperator: ผู้ดูแลเซิร์ฟเวอร์ตั้งรหัสผ่านชั่วคราวผ่านคำสั่ง reset-password (owner / ผู้ดูแลระบบลืมรหัสผ่าน)
+// ไม่ผ่าน HTTP — ผู้ที่เข้าถึงเซิร์ฟเวอร์และฐานข้อมูลได้เท่านั้น ผู้ใช้ต้องเปลี่ยนรหัสผ่านเองหลังเข้าสู่ระบบ
+func (uc *AuthUseCases) ResetPasswordByOperator(ctx context.Context, emailAddr, password string) error {
+	email, err := vo.NewEmail(emailAddr)
+	if err != nil {
+		return err
+	}
+	if err := vo.ValidatePassword(password); err != nil {
+		return err
+	}
+	hash, err := uc.deps.Hasher.Hash(password)
+	if err != nil {
+		return err
+	}
+	return uc.deps.Tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		user, err := uc.deps.Users.FindByEmail(ctx, email)
+		if err != nil {
+			return err
+		}
+		if err := user.ResetPasswordHash(hash); err != nil {
+			return err
+		}
+		return uc.deps.Users.Update(ctx, user)
+	})
+}
+
 func (uc *AuthUseCases) GetMe(ctx context.Context, userID vo.UserID) (dto.User, error) {
 	u, err := uc.deps.Users.FindByID(ctx, userID)
 	if err != nil {

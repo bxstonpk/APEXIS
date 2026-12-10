@@ -84,6 +84,16 @@ func (u *User) ChangePasswordHash(hash string) error {
 	return nil
 }
 
+// ResetPasswordHash: ผู้ดูแลตั้งรหัสผ่านชั่วคราวให้ (ลืมรหัสผ่าน) — ต้องเปลี่ยนรหัสผ่านเองก่อนใช้งานบริษัทใด
+func (u *User) ResetPasswordHash(hash string) error {
+	if hash == "" {
+		return domain.ErrInvalidPassword
+	}
+	u.passwordHash = hash
+	u.mustChangePassword = true
+	return nil
+}
+
 func (u *User) Disable() { u.status = vo.UserStatusDisabled }
 func (u *User) Enable()  { u.status = vo.UserStatusActive }
 

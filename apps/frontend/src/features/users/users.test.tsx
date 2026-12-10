@@ -5,8 +5,9 @@ import { texts } from '@/config'
 import { ChangePasswordForm } from '@/features/auth/ChangePasswordForm'
 import { buildMatrix, expandGranted, toggle, toggleGroup, toList } from './matrix'
 import { generateTempPassword, MemberAddForm } from './MemberAddForm'
+import { MemberDetail } from './MemberDetail'
 import { RoleForm } from './RoleForm'
-import type { PermissionEntry, Role } from './types'
+import type { Member, PermissionEntry, Role } from './types'
 
 const push = vi.fn()
 const replace = vi.fn()
@@ -93,6 +94,59 @@ describe('MemberAddForm', () => {
 
   it('รหัสผ่านชั่วคราวไม่มีตัวอักษรที่สับสนง่าย', () => {
     for (let i = 0; i < 20; i++) expect(generateTempPassword()).toMatch(/^[A-HJ-NP-Za-km-z2-9]{12}$/)
+  })
+})
+
+describe('MemberDetail: รีเซ็ตรหัสผ่าน', () => {
+  const roles: Role[] = [{ id: 'r1', company_id: 'c1', code: 'sales', name: 'ฝ่ายขาย', description: '', permissions: ['sales.order:read'], is_system: false }]
+  const member: Member = {
+    user: { id: 'u2', email: 'staff@example.com', name: 'พนักงาน', status: 'active', must_change_password: false },
+    status: 'active',
+    role_ids: ['r1'],
+    joined_at: '2026-01-01T00:00:00Z',
+  }
+  const t = texts.members
+
+  it('สุ่มรหัสผ่าน → ยืนยัน → PUT /members/{id}/password', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const user = userEvent.setup()
+    render(<MemberDetail apiPath="/companies/c1/members" member={member} roles={roles} canManage isSelf={false} />)
+    const submit = screen.getByRole('button', { name: t.resetPassword.submit })
+    expect(submit).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: t.newAccount.generate }))
+    const pw = (screen.getByLabelText(t.newAccount.password) as HTMLInputElement).value
+    expect(pw).toHaveLength(12)
+    await user.click(submit)
+    expect(confirm).toHaveBeenCalled()
+    expect(String(fetch.mock.calls[0]![0])).toContain('/companies/c1/members/u2/password')
+    expect((fetch.mock.calls[0]![1] as RequestInit).method).toBe('PUT')
+    expect(bodyOf(fetch)).toEqual({ password: pw })
+  })
+
+  it('รหัสสั้นเกิน = ไม่ส่ง; ยกเลิกการยืนยัน = ไม่ส่ง; บริษัทอื่น = แสดงข้อความ', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json(422, { error: { code: 'user_is_a_member_of_other_companies', message: 'x' } }))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const user = userEvent.setup()
+    render(<MemberDetail apiPath="/companies/c1/members" member={member} roles={roles} canManage isSelf={false} />)
+    await user.type(screen.getByLabelText(t.newAccount.password), 'short')
+    await user.click(screen.getByRole('button', { name: t.resetPassword.submit }))
+    expect(screen.getByText(texts.auth.changePassword.tooShort)).toBeInTheDocument()
+    expect(confirm).not.toHaveBeenCalled()
+
+    await user.type(screen.getByLabelText(t.newAccount.password), '-long-enough')
+    await user.click(screen.getByRole('button', { name: t.resetPassword.submit }))
+    expect(fetch).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: t.resetPassword.submit }))
+    expect(await screen.findByText(texts.errors.user_is_a_member_of_other_companies!)).toBeInTheDocument()
+  })
+
+  it('ตัวเอง / ไม่มีสิทธิ์จัดการ = ไม่มีส่วนรีเซ็ตรหัสผ่าน', () => {
+    const { unmount } = render(<MemberDetail apiPath="/x" member={member} roles={roles} canManage isSelf />)
+    expect(screen.queryByRole('button', { name: t.resetPassword.submit })).toBeNull()
+    unmount()
+    render(<MemberDetail apiPath="/x" member={member} roles={roles} canManage={false} isSelf={false} />)
+    expect(screen.queryByRole('button', { name: t.resetPassword.submit })).toBeNull()
   })
 })
 

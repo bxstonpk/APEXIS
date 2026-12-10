@@ -81,10 +81,12 @@ frontend ใช้ query string ของหน้าเป็น state ขอ�
 | GET | `/companies/{companyID}/members/{userID}` | `identity.member:read` | สมาชิกหนึ่งคน (หน้าจัดการสมาชิก) |
 | PATCH | `/companies/{companyID}/members/{userID}` | `identity.member:manage` | `{status: "active"\|"suspended"}` |
 | PUT | `/companies/{companyID}/members/{userID}/roles` | `identity.member:manage` | `{role_ids[]}` แทนที่ทั้งชุด |
+| PUT | `/companies/{companyID}/members/{userID}/password` | `identity.member:manage` | `{password}` รหัสผ่านชั่วคราว → 204, ผู้ใช้ `must_change_password = true`; ตัวเอง = 422 `cannot_modify_your_own_membership`; สิทธิ์ไม่ครอบคลุมเป้าหมาย (เช่น owner) = 403; เป็นสมาชิกบริษัทอื่นด้วย (ทุกสถานะ) = 422 `user_is_a_member_of_other_companies` |
 
 ### รหัสผ่านชั่วคราว
 
-บัญชีที่ผู้ดูแลสร้างให้ (`new_user`) มี `must_change_password = true` จนกว่าจะเรียก `PUT /me/password`
+บัญชีที่ผู้ดูแลสร้างให้ (`new_user`) หรือถูกรีเซ็ตรหัสผ่าน (`PUT .../password`, คำสั่ง `reset-password`) มี `must_change_password = true` จนกว่าจะเรียก `PUT /me/password`
+- สถานะอยู่ที่บัญชี ไม่ใช่ token — session เดิมของผู้ใช้ก็ถูกบังคับให้เปลี่ยนรหัสผ่านด้วย
 - ระหว่างนั้นทุก API ใต้บริษัทตอบ 403 `password_change_required` (ตรวจใน access resolution เดียวกับสิทธิ์ — ไม่มีคิวรีเพิ่ม)
 - `/me`, `/me/password`, `/me/companies` ยังใช้ได้
 

@@ -403,3 +403,100 @@ func TestAddMemberWithNewAccount(t *testing.T) {
 	}
 	a.expect(a.do("GET", base+"/members", staff, nil), 200, "after password change")
 }
+
+// พนักงานลืมรหัสผ่าน: ผู้ดูแลบริษัทตั้งรหัสผ่านชั่วคราวให้ — ต้องเปลี่ยนเองก่อนใช้งานบริษัท
+// owner / ผู้ดูแลระบบลืมรหัสผ่าน: ผู้ดูแลเซิร์ฟเวอร์ใช้คำสั่ง reset-password (Module.ResetPassword)
+func TestResetMemberPassword(t *testing.T) {
+	a := setup(t)
+	ctx := context.Background()
+	a.register("owner@example.com", "Owner")
+	a.register("admin@example.com", "Admin")
+	a.register("viewer@example.com", "Viewer")
+	a.register("other-owner@example.com", "Other Owner")
+	owner := a.login("owner@example.com")
+	companyID := a.createCompany(owner)
+	base := "/api/v1/companies/" + companyID
+	viewerRole := a.expect(a.do("POST", base+"/roles", owner, map[string]any{
+		"code": "viewer", "name": "Viewer", "permissions": []string{"identity.member:read"},
+	}), 201, "viewer role").data()["id"].(string)
+	adminRole := a.expect(a.do("POST", base+"/roles", owner, map[string]any{
+		"code": "admin", "name": "Admin", "permissions": []string{"identity.member:read", "identity.member:manage"},
+	}), 201, "admin role").data()["id"].(string)
+	a.expect(a.do("POST", base+"/members", owner, map[string]any{"email": "admin@example.com", "role_ids": []string{adminRole}}), 201, "add admin")
+	a.expect(a.do("POST", base+"/members", owner, map[string]any{"email": "viewer@example.com", "role_ids": []string{viewerRole}}), 201, "add viewer")
+	a.expect(a.do("POST", base+"/members", owner, map[string]any{
+		"email": "staff@example.com", "role_ids": []string{viewerRole}, "new_user": map[string]any{"name": "Staff", "password": "temp-pass-123"},
+	}), 201, "add staff")
+	staffLogin := a.expect(a.do("POST", "/api/v1/auth/tokens", "", map[string]any{"email": "staff@example.com", "password": "temp-pass-123"}), 201, "staff first login")
+	staffID := staffLogin.data()["user"].(map[string]any)["id"].(string)
+	staffOld := staffLogin.data()["access_token"].(string)
+	a.expect(a.do("PUT", "/api/v1/me/password", staffOld, map[string]any{"old_password": "temp-pass-123", "new_password": "staff-own-pass"}), 204, "staff sets own password")
+	a.expect(a.do("GET", base+"/members", staffOld, nil), 200, "staff works normally")
+
+	admin := a.login("admin@example.com")
+	viewer := a.login("viewer@example.com")
+	me := func(token string) string {
+		return a.expect(a.do("GET", "/api/v1/me", token, nil), 200, "me").data()["id"].(string)
+	}
+	reset := func(token, userID string, body any) resp {
+		return a.do("PUT", base+"/members/"+userID+"/password", token, body)
+	}
+
+	// สิทธิ์และกฎการจัดการสมาชิก
+	a.expect(reset(viewer, staffID, map[string]any{"password": "new-temp-pass"}), 403, "viewer cannot reset")
+	a.expect(reset(admin, me(owner), map[string]any{"password": "new-temp-pass"}), 403, "admin cannot reset owner")
+	a.expect(reset(admin, me(admin), map[string]any{"password": "new-temp-pass"}), 422, "cannot reset self here")
+	a.expect(reset(admin, uuid.NewString(), map[string]any{"password": "new-temp-pass"}), 404, "non-member")
+	a.expect(reset(admin, staffID, map[string]any{"password": "short"}), 400, "weak password")
+	a.expect(reset(admin, staffID, map[string]any{}), 400, "missing password")
+
+	a.expect(reset(admin, staffID, map[string]any{"password": "admin-temp-123"}), 204, "admin resets staff")
+	a.expect(a.do("POST", "/api/v1/auth/tokens", "", map[string]any{"email": "staff@example.com", "password": "staff-own-pass"}), 401, "old password no longer works")
+	login := a.expect(a.do("POST", "/api/v1/auth/tokens", "", map[string]any{"email": "staff@example.com", "password": "admin-temp-123"}), 201, "login with temp password")
+	if login.data()["user"].(map[string]any)["must_change_password"] != true {
+		t.Fatalf("user after reset = %v", login.data()["user"])
+	}
+	// session เดิมก็ถูกบังคับให้เปลี่ยนรหัสผ่านก่อน (สถานะอยู่ที่บัญชี ไม่ใช่ที่ token)
+	if r := a.expect(a.do("GET", base+"/members", staffOld, nil), 403, "old session after reset"); r.body["error"].(map[string]any)["code"] != "password_change_required" {
+		t.Fatalf("error = %v", r.body)
+	}
+	staff := login.data()["access_token"].(string)
+	a.expect(a.do("PUT", "/api/v1/me/password", staff, map[string]any{"old_password": "admin-temp-123", "new_password": "staff-new-pass"}), 204, "staff changes again")
+	a.expect(a.do("GET", base+"/members", staff, nil), 200, "staff back to work")
+
+	// เวลาที่รีเซ็ตอยู่ที่ membership ของบริษัท (audit log ของบริษัทเห็นว่าใครรีเซ็ต)
+	var resetAt *time.Time
+	if err := a.db.Raw("SELECT password_reset_at FROM identity_memberships WHERE company_id = ? AND user_id = ?", companyID, staffID).Scan(&resetAt).Error; err != nil || resetAt == nil {
+		t.Fatalf("password_reset_at = %v err = %v", resetAt, err)
+	}
+
+	// บัญชีที่เป็นสมาชิกบริษัทอื่นด้วย — ผู้ดูแลบริษัทนี้รีเซ็ตไม่ได้ (บัญชีใช้ร่วมทุกบริษัท)
+	other := a.login("other-owner@example.com")
+	otherBase := "/api/v1/companies/" + a.createCompany(other)
+	otherRole := a.expect(a.do("POST", otherBase+"/roles", other, map[string]any{
+		"code": "viewer", "name": "Viewer", "permissions": []string{"identity.member:read"},
+	}), 201, "other role").data()["id"].(string)
+	a.expect(a.do("POST", otherBase+"/members", other, map[string]any{"email": "staff@example.com", "role_ids": []string{otherRole}}), 201, "staff joins other company")
+	if r := a.expect(reset(admin, staffID, map[string]any{"password": "admin-temp-456"}), 422, "member of other company"); r.body["error"] == nil {
+		t.Fatalf("body = %v", r.body)
+	}
+	// พักใช้งานในบริษัทอื่นก็ยังนับ (บัญชีเดียวกัน)
+	a.expect(a.do("PATCH", otherBase+"/members/"+staffID, other, map[string]any{"status": "suspended"}), 200, "suspend in other company")
+	a.expect(reset(admin, staffID, map[string]any{"password": "admin-temp-456"}), 422, "suspended in other company still counts")
+	a.expect(a.do("POST", "/api/v1/auth/tokens", "", map[string]any{"email": "staff@example.com", "password": "staff-new-pass"}), 201, "password unchanged after refusal")
+
+	// owner ลืมรหัสผ่าน — คำสั่ง reset-password ของเซิร์ฟเวอร์
+	if err := a.mod.ResetPassword(ctx, "Owner@Example.com", "operator-temp-1"); err != nil {
+		t.Fatal(err)
+	}
+	ownerLogin := a.expect(a.do("POST", "/api/v1/auth/tokens", "", map[string]any{"email": "owner@example.com", "password": "operator-temp-1"}), 201, "owner temp login")
+	if ownerLogin.data()["user"].(map[string]any)["must_change_password"] != true {
+		t.Fatalf("owner after operator reset = %v", ownerLogin.data()["user"])
+	}
+	if err := a.mod.ResetPassword(ctx, "nobody@example.com", "operator-temp-1"); err == nil {
+		t.Fatal("unknown email must fail")
+	}
+	if err := a.mod.ResetPassword(ctx, "owner@example.com", "short"); err == nil {
+		t.Fatal("weak password must fail")
+	}
+}

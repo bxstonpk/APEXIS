@@ -103,6 +103,30 @@ func (h *Handler) AssignMemberRoles(w http.ResponseWriter, r *http.Request) {
 	writeData(w, http.StatusOK, responses.FromMembership(m))
 }
 
+// PUT /api/v1/companies/{companyID}/members/{userID}/password — {"password": "..."} รหัสผ่านชั่วคราว
+func (h *Handler) ResetMemberPassword(w http.ResponseWriter, r *http.Request) {
+	actorID, companyID, target, err := actorCompanyAndMember(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var req requests.ResetMemberPassword
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	in, err := req.ToInput(actorID, companyID, target)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if err := h.uc.Members.ResetPassword(r.Context(), in); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // GET /api/v1/companies/{companyID}/members/{userID} — สมาชิกหนึ่งคน (หน้าแก้ไขสมาชิก)
 func (h *Handler) GetMember(w http.ResponseWriter, r *http.Request) {
 	actorID, companyID, target, err := actorCompanyAndMember(r)

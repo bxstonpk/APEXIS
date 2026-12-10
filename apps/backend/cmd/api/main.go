@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -33,6 +36,15 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
+
+	// apexis-api reset-password <email> — ตั้งรหัสผ่านชั่วคราว (อ่านจาก stdin) ให้บัญชีที่ลืมรหัสผ่าน แล้วจบโปรแกรม
+	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
+		if err := runResetPassword(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "reset-password:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if err := run(logger); err != nil {
 		logger.Error("server stopped", "err", err)
@@ -264,5 +276,50 @@ func seedInitialAdmin(identityModule *identity.Module, admin config.InitialAdmin
 	} else {
 		logger.Info("initial admin already exists", "email", admin.Email)
 	}
+	return nil
+}
+
+// runResetPassword: owner / ผู้ดูแลระบบลืมรหัสผ่าน (ไม่มีผู้ดูแลคนอื่นรีเซ็ตให้) — ผู้ดูแลเซิร์ฟเวอร์รันคำสั่งนี้
+// รหัสผ่านชั่วคราวอ่านจาก stdin (ไม่อยู่ใน argument / ประวัติคำสั่ง) และผู้ใช้ต้องเปลี่ยนรหัสผ่านเองหลังเข้าสู่ระบบ
+func runResetPassword(args []string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) != 1 {
+		return errors.New("usage: apexis-api reset-password <email>  (temporary password from stdin)")
+	}
+	fmt.Fprint(stdout, "temporary password: ")
+	line, err := bufio.NewReader(stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	password := strings.TrimRight(line, "\r\n")
+	fmt.Fprintln(stdout)
+
+	if err := config.LoadDotEnv(".env", "../../.env"); err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	db, err := database.Open(cfg.Database)
+	if err != nil {
+		return err
+	}
+	if err := identity.Migrate(db); err != nil {
+		return err
+	}
+	identityModule, err := identity.New(db, identity.Config{
+		JWTSecret: []byte(cfg.JWTSecret),
+		TokenTTL:  cfg.JWTTTL,
+		JWTIssuer: cfg.JWTIssuer,
+	})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := identityModule.ResetPassword(ctx, args[0], password); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "password reset — the user must change it after signing in")
 	return nil
 }

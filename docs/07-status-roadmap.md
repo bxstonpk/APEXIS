@@ -189,6 +189,11 @@
     - เพิ่ม integration test `TestInactiveCompanyReadOnly` ใน sales, purchasing, finance (รวมเงินสดย่อย), hr, manufacturing, assets: ปิดบริษัท → เขียนได้ 422 / อ่านได้ 200 → เปิดกลับ → เขียนได้
 47. **บทบาทสำเร็จรูป (ง3)** (2026-12-10, branch `feat/role-templates`) — ดู 01-requirements ID-05
     - frontend: ช่อง "แม่แบบบทบาท" ในหน้าสร้างบทบาท 9 แบบ — เติมรหัส / ชื่อ / สิทธิ์ แล้วปรับต่อได้; test ตรวจแม่แบบกับรายการสิทธิ์จริงของทุก module (รูปแบบที่ไม่ตรงสิทธิ์ใด = test ล้ม)
+48. **รีเซ็ตรหัสผ่าน (จ1)** (2026-12-10, branch `feat/password-reset`) — ดู 01-requirements ID-10
+    - identity: `PUT /companies/{id}/members/{userID}/password` — กฎเดียวกับจัดการสมาชิก + ปฏิเสธบัญชีที่เป็นสมาชิกบริษัทอื่นด้วย (ทุกสถานะ); ตั้ง `must_change_password`; `identity_memberships.password_reset_at` ให้ audit log ของบริษัทเห็นว่าใครรีเซ็ต
+    - คำสั่ง `apexis-api reset-password <email>` (รหัสผ่านจาก stdin) สำหรับ owner / ผู้ดูแลระบบ / บัญชีหลายบริษัท
+    - frontend: ส่วน "รหัสผ่าน" ในหน้าจัดการสมาชิก; session ที่เปิดค้างไว้ถูกพาไปหน้าเปลี่ยนรหัสผ่าน
+    - ยังไม่ทำ: ลืมรหัสผ่านด้วยตัวเองทางอีเมล (ยังไม่มีระบบส่งอีเมล)
 
 ## 7.3 ข้อเบี่ยงเบนจากสเปก / การตัดสินใจที่ควรรู้
 

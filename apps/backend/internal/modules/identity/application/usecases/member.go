@@ -143,6 +143,44 @@ func (uc *MemberUseCases) ChangeStatus(ctx context.Context, in dto.ChangeMemberS
 	return dto.FromMembership(membership), nil
 }
 
+// ResetPassword: ผู้ดูแลตั้งรหัสผ่านชั่วคราวให้สมาชิกที่ลืมรหัสผ่าน — สมาชิกต้องเปลี่ยนรหัสผ่านเองก่อนใช้งานบริษัทใด
+//   - กฎเดียวกับการจัดการสมาชิก (identity.member:manage, ไม่ใช่ตัวเอง, สิทธิ์ครอบคลุมเป้าหมาย)
+//   - บัญชีที่เป็นสมาชิกบริษัทอื่นด้วยรีเซ็ตไม่ได้ (บัญชีใช้ร่วมทุกบริษัท — กันผู้ดูแลบริษัทหนึ่งยึดบัญชีในบริษัทอื่น)
+func (uc *MemberUseCases) ResetPassword(ctx context.Context, in dto.ResetMemberPasswordInput) error {
+	if err := vo.ValidatePassword(in.Password); err != nil {
+		return err
+	}
+	hash, err := uc.deps.Hasher.Hash(in.Password)
+	if err != nil {
+		return err
+	}
+	err = uc.withManagedMember(ctx, in.ActorID, in.CompanyID, in.UserID, func(ctx context.Context, _ services.AccessContext, _ *entities.Membership) error {
+		others, err := uc.deps.Memberships.CountOtherCompanies(ctx, in.UserID, in.CompanyID)
+		if err != nil {
+			return err
+		}
+		if others > 0 {
+			return domain.ErrUserInOtherCompanies
+		}
+		user, err := uc.deps.Users.FindByID(ctx, in.UserID)
+		if err != nil {
+			return err
+		}
+		if err := user.ResetPasswordHash(hash); err != nil {
+			return err
+		}
+		if err := uc.deps.Users.Update(ctx, user); err != nil {
+			return err
+		}
+		return uc.deps.Memberships.MarkPasswordReset(ctx, in.CompanyID, in.UserID, uc.now())
+	})
+	if err != nil {
+		return err
+	}
+	uc.publish(ctx, events.MemberPasswordReset{CompanyID: in.CompanyID, UserID: in.UserID, By: in.ActorID, At: uc.now()})
+	return nil
+}
+
 // withManagedMember รวมกฎของการจัดการ member คนอื่น (ทำใน transaction เดียว):
 //   - actor ต้องมี identity.member:manage
 //   - ห้ามแก้ membership ของตัวเอง (กันล็อกตัวเองออก)

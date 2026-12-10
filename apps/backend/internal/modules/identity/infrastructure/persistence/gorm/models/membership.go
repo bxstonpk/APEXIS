@@ -13,8 +13,10 @@ type MembershipModel struct {
 	User      *UserModel            `gorm:"foreignKey:UserID;constraint:OnDelete:RESTRICT"`
 	Status    string                `gorm:"size:20;not null"`
 	Roles     []MembershipRoleModel `gorm:"foreignKey:MembershipID;constraint:OnDelete:CASCADE"`
-	CreatedAt time.Time             `gorm:"not null"`
-	UpdatedAt time.Time             `gorm:"not null"`
+	// PasswordResetAt: ผู้ดูแลบริษัทรีเซ็ตรหัสผ่านล่าสุด — เก็บที่ membership เพื่อให้ audit log ของบริษัทบันทึกว่าใครรีเซ็ต
+	PasswordResetAt *time.Time
+	CreatedAt       time.Time `gorm:"not null"`
+	UpdatedAt       time.Time `gorm:"not null"`
 }
 
 func (MembershipModel) TableName() string { return "identity_memberships" }

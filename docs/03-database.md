@@ -40,7 +40,7 @@ organization_companies                      ← tenant ของทั้งร�
 | `identity_users` | id, email, name, password_hash, status | UNIQUE `email` |
 | `identity_roles` | id, company_id, code, name, description, is_system | UNIQUE `(company_id, code)` |
 | `identity_role_permissions` | role_id, permission | PK `(role_id, permission)`, FK role CASCADE |
-| `identity_memberships` | id, company_id, user_id, status | UNIQUE `(company_id, user_id)`, index `user_id`, FK user RESTRICT |
+| `identity_memberships` | id, company_id, user_id, status, password_reset_at (ผู้ดูแลรีเซ็ตรหัสผ่านล่าสุด — audit log ของบริษัทเห็นว่าใครรีเซ็ต) | UNIQUE `(company_id, user_id)`, index `user_id`, FK user RESTRICT |
 | `identity_membership_roles` | membership_id, role_id | PK คู่, FK membership CASCADE, FK role **RESTRICT** (ลบ role ที่มีคนใช้ไม่ได้) |
 
 `company_id` ใน identity ไม่มี FK — บริษัทกับ owner ถูกสร้างใน transaction เดียวกันเสมอ จึงไม่มี membership ที่ไม่มีบริษัท
