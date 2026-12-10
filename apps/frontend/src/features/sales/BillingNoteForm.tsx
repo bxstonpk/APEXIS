@@ -15,7 +15,7 @@ import { addDays } from './SalesDocForm'
 import type { BillingNoteInvoice, InvoiceSummary, Ref } from './types'
 
 /**
- * ออกใบวางบิล — เลือกลูกค้าแล้วแสดงใบขายสินค้า / ใบแจ้งหนี้ที่ยังค้างชำระ (2 คำขอขนานกัน: /sales-invoices + /service-invoices)
+ * ออกใบวางบิล — เลือกลูกค้าแล้วแสดงใบขายสินค้า / ใบแจ้งหนี้ / ลูกหนี้ยกมาที่ยังค้างชำระ (3 คำขอขนานกัน: /sales-invoices + /service-invoices + /sales-openings)
  * ไม่มีผลทางบัญชี / ภาษี; ใบที่อยู่ในใบวางบิลอื่นที่ยังเปิด backend ปฏิเสธ (422)
  */
 export function BillingNoteForm({
@@ -23,6 +23,7 @@ export function BillingNoteForm({
   customersApi,
   invoicesApi,
   serviceInvoicesApi,
+  openingsApi,
   docsPath,
   listHref,
 }: {
@@ -30,6 +31,7 @@ export function BillingNoteForm({
   customersApi: string
   invoicesApi: string
   serviceInvoicesApi: string
+  openingsApi?: string
   docsPath: string
   listHref: string
 }) {
@@ -62,17 +64,17 @@ export function BillingNoteForm({
             .map((r) => ({ id: r.id, document_no: r.document_no, kind, date: r.date, due_date: r.due_date, gross: r.totals.gross, outstanding: r.outstanding })),
         () => [] as BillingNoteInvoice[],
       )
-    Promise.all([load(invoicesApi, 'invoice'), load(serviceInvoicesApi, 'service_invoice')])
-      .then(([a, s]) => {
+    Promise.all([load(invoicesApi, 'invoice'), load(serviceInvoicesApi, 'service_invoice'), openingsApi ? load(openingsApi, 'opening') : Promise.resolve([])])
+      .then(([a, s, o]) => {
         if (!live) return
-        setInvoices([...a, ...s].sort((x, y) => x.due_date.localeCompare(y.due_date)))
+        setInvoices([...o, ...a, ...s].sort((x, y) => x.due_date.localeCompare(y.due_date)))
         setPicked({})
       })
       .finally(() => live && setLoading(false))
     return () => {
       live = false
     }
-  }, [customer, invoicesApi, serviceInvoicesApi])
+  }, [customer, invoicesApi, serviceInvoicesApi, openingsApi])
 
   const chosen = (invoices ?? []).filter((i) => picked[i.id])
   const total = chosen.reduce((s, i) => s + toUnits(i.outstanding), 0n)

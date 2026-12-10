@@ -202,13 +202,25 @@ func NewInvoice(s InvoiceState, paymentTermDays int) (*Invoice, error) {
 	if s.Reference, s.Description, err = headerText(s.Reference, s.Description); err != nil {
 		return nil, err
 	}
-	s.DueDate = s.Date.AddDate(0, 0, paymentTermDays)
+	if s.Kind == vo.KindOpening {
+		if !vo.IsDateOnly(s.DueDate) {
+			return nil, domain.ErrInvalidDate
+		}
+	} else {
+		s.DueDate = s.Date.AddDate(0, 0, paymentTermDays)
+	}
 	if s.Discount.Kind == "" {
 		s.Discount = services.NoDiscount()
 	}
 	if s.Kind == vo.KindDeposit {
 		if len(s.Lines) > 0 || len(s.Deposits) > 0 || !s.Totals.Gross.IsPositive() || s.Totals.Net.IsNegative() || s.Totals.Vat.IsNegative() {
 			return nil, fmt.Errorf("%w: deposit amount must be greater than 0", domain.ErrInvalidAmount)
+		}
+	} else if s.Kind == vo.KindOpening {
+		// ยอดค้าง (รวม VAT) = Gross, ภาษีขายยังไม่ถึงกำหนด = Vat (0 = ภาษีถึงกำหนดแล้ว / ไม่มี VAT)
+		t := s.Totals
+		if len(s.Lines) > 0 || len(s.Deposits) > 0 || !t.Gross.IsPositive() || t.Vat.IsNegative() || !t.Vat.LessThan(t.Gross) || !t.Net.Equal(t.Gross.Sub(t.Vat)) {
+			return nil, fmt.Errorf("%w: opening amount must be greater than 0 and undue vat less than the amount", domain.ErrInvalidAmount)
 		}
 	} else {
 		if len(s.Lines) == 0 {
@@ -230,7 +242,7 @@ func NewInvoice(s InvoiceState, paymentTermDays int) (*Invoice, error) {
 		return nil, domain.ErrDepositExceedsSale
 	}
 	s.Deferral = zeroDeferral()
-	if s.Kind == vo.KindServiceInvoice {
+	if s.Kind == vo.KindServiceInvoice || (s.Kind == vo.KindOpening && s.Totals.Vat.IsPositive()) {
 		s.Deferral.Vat, s.Deferral.Base = s.Totals.Vat.Sub(depVat), s.Totals.Net.Sub(depBase)
 	}
 	s.Received = depBase.Add(depVat)
@@ -270,6 +282,7 @@ func (i *Invoice) DepositTotals() (vo.Money, vo.Money) {
 // JournalAccounts คือบัญชีที่ใช้ลงรายการเอกสารขาย
 type JournalAccounts struct {
 	AR, OutputVat, UndueVat, Deposit, Cogs vo.AccountID
+	Opening                                vo.AccountID // ลูกหนี้ยกมา: บัญชีคู่ (เช่น บัญชีพักยอดยกมา)
 }
 
 // Journal:
@@ -278,9 +291,15 @@ type JournalAccounts struct {
 //	ขายสินค้า: Dr ลูกหนี้ (หลังหักมัดจำ) + Dr เงินมัดจำรับ (ฐานที่หัก) / Cr รายได้ / Cr ภาษีขาย (หักภาษีของมัดจำ)
 //	                       [+ Dr ต้นทุนขาย / Cr สินค้าคงเหลือ เมื่อ perpetual]
 //	ขายบริการ: เหมือนขายสินค้า แต่ภาษีเข้า "ภาษีขายยังไม่ถึงกำหนด"
+//	ลูกหนี้ยกมา: Dr ลูกหนี้ / Cr บัญชีคู่ (ยอดรวม — ภาษีขายยังไม่ถึงกำหนดอยู่ในยอดยกมาของบัญชีแยกประเภทแล้ว)
 func (i *Invoice) Journal(a JournalAccounts) []services.JournalLine {
 	j := services.NewJournal()
 	t := i.s.Totals
+	if i.s.Kind == vo.KindOpening {
+		j.Debit(a.AR, t.Gross)
+		j.Credit(a.Opening, t.Gross)
+		return j.Lines()
+	}
 	if i.s.Kind == vo.KindDeposit {
 		j.Debit(a.AR, t.Gross)
 		j.Credit(a.Deposit, t.Net)
@@ -326,9 +345,14 @@ func (i *Invoice) Receive(customerID vo.CustomerID, amount vo.Money) error {
 
 func (i *Invoice) Unreceive(amount vo.Money) { i.s.Received = i.s.Received.Sub(amount) }
 
-// VatDue: ขายบริการที่ยังไม่ออกใบกำกับภาษีและยังมีภาษียังไม่ถึงกำหนด
+// deferrable: ใบที่มีภาษีขายยังไม่ถึงกำหนด — ขายบริการ หรือลูกหนี้ยกมาของใบบริการเดิม
+func (i *Invoice) deferrable() bool {
+	return i.s.Kind == vo.KindServiceInvoice || (i.s.Kind == vo.KindOpening && i.s.Deferral.Vat.IsPositive())
+}
+
+// VatDue: ขายบริการ (หรือลูกหนี้ยกมาที่มีภาษียังไม่ถึงกำหนด) ที่ยังไม่ออกใบกำกับภาษีและยังมีภาษียังไม่ถึงกำหนด
 func (i *Invoice) VatDue() bool {
-	return i.s.Kind == vo.KindServiceInvoice && i.s.TaxInvoice == nil && i.s.Deferral.RemainingVat().IsPositive()
+	return i.deferrable() && i.s.TaxInvoice == nil && i.s.Deferral.RemainingVat().IsPositive()
 }
 
 // Recognize: ภาษีที่ถึงกำหนดจากการรับชำระ amount (เรียกก่อน Receive)
@@ -359,7 +383,7 @@ func (i *Invoice) Unrecognize(base, vat vo.Money) {
 // IssueTaxInvoice: ใบกำกับภาษีก่อนรับเงิน — ภาษีที่ยังไม่ถึงกำหนดทั้งหมดถึงกำหนด ณ วันที่ใบกำกับ
 func (i *Invoice) IssueTaxInvoice(no string, date time.Time) (base, vat vo.Money, err error) {
 	switch {
-	case i.s.Kind != vo.KindServiceInvoice:
+	case !i.deferrable():
 		return base, vat, domain.ErrNotServiceInvoice
 	case i.s.Status != vo.DocPosted:
 		return base, vat, domain.ErrAlreadyCancelled
@@ -385,7 +409,7 @@ func (i *Invoice) SetTaxInvoiceEntry(id vo.EntryID, no string) {
 
 // CreditVatKind: ใบลดหนี้ของใบนี้ลดภาษีขายยังไม่ถึงกำหนด (ขายบริการที่ยังไม่ออกใบกำกับ) หรือภาษีขาย
 func (i *Invoice) CreditVatKind() vo.VatKind {
-	if i.s.Kind == vo.KindServiceInvoice && i.s.TaxInvoice == nil {
+	if i.deferrable() && i.s.TaxInvoice == nil {
 		return vo.VatUndue
 	}
 	return vo.VatOutput

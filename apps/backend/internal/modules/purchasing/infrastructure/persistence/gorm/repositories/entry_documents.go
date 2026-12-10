@@ -47,7 +47,7 @@ func (r *ReportRepository) EntryDocuments(ctx context.Context, companyID vo.Comp
 			UNION ALL
 			SELECT i.entry_id, CASE i.kind WHEN 'service' THEN 'service_invoice' ELSE 'supplier_invoice' END, i.id, i.document_no, i.supplier_id, i.order_id
 			FROM purchasing_invoices i
-			WHERE i.company_id = ? AND i.status = 'posted' AND i.entry_id IN ?
+			WHERE i.company_id = ? AND i.status = 'posted' AND i.kind <> 'opening' AND i.entry_id IN ?
 		) d
 		JOIN purchasing_suppliers s ON s.id = d.supplier_id
 		LEFT JOIN (

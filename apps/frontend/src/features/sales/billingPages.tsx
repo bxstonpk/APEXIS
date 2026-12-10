@@ -13,7 +13,7 @@ import { BillingNoteForm } from './BillingNoteForm'
 import { loadLetterhead, noCell, SalesStatus } from './pages'
 import { PrintDocument, printDate } from './PrintDocument'
 import { PrintToolbar } from './PrintToolbar'
-import { BILLING_QUERY_KEYS, perms, SALE_MENU, salesApi, salesPage, type BillingNote } from './types'
+import { BILLING_QUERY_KEYS, perms, RECEIVABLE_MENU, salesApi, salesPage, type BillingNote } from './types'
 import { dateText, EntryLink, Facts } from './Views'
 
 /** ใบวางบิล (server) — รวมใบค้างชำระของลูกค้า, ไม่มีผลทางบัญชี; รับชำระตามใบวางบิลที่แอปการเงิน */
@@ -66,6 +66,7 @@ export async function BillingNoteNewPage({ companyId }: { companyId: string }) {
         customersApi={salesApi.customers(companyId)}
         invoicesApi={salesApi.invoices(companyId)}
         serviceInvoicesApi={salesApi.serviceInvoices(companyId)}
+        openingsApi={salesApi.openings(companyId)}
         docsPath={path}
         listHref={path}
       />
@@ -130,7 +131,7 @@ export async function BillingNoteViewPage({ companyId, docId, sp }: { companyId:
                 <tr key={i.id} className="border-b border-line last:border-b-0">
                   <td className="px-3 py-2.5">
                     <span className="font-mono text-[13px]">
-                      <EntryLink href={`${salesPage(companyId, SALE_MENU[i.kind])}/${i.id}`} no={i.document_no} />
+                      <EntryLink href={`${salesPage(companyId, RECEIVABLE_MENU[i.kind])}/${i.id}`} no={i.document_no} />
                     </span>
                     <span className="ml-2">
                       <Badge tone={i.kind === 'service_invoice' ? 'info' : 'neutral'}>{t.kinds[i.kind] ?? i.kind}</Badge>

@@ -34,7 +34,7 @@ func (r *ReportRepository) Dashboard(ctx context.Context, companyID vo.CompanyID
 			COALESCE(SUM(total_net) FILTER (WHERE posting_date BETWEEN @prev_start AND @prev_end), 0) AS previous,
 			COUNT(*) FILTER (WHERE posting_date BETWEEN @start AND @end) AS invoice_count
 		FROM purchasing_invoices
-		WHERE company_id = @company AND status = 'posted' AND posting_date BETWEEN @prev_start AND @end`, args).Scan(&buy).Error; err != nil {
+		WHERE company_id = @company AND status = 'posted' AND kind <> 'opening' AND posting_date BETWEEN @prev_start AND @end`, args).Scan(&buy).Error; err != nil {
 		return out, err
 	}
 	out.PurchasesCurrent, out.PurchasesPrevious, out.InvoiceCount = buy.Current, buy.Previous, buy.InvoiceCount
@@ -45,7 +45,7 @@ func (r *ReportRepository) Dashboard(ctx context.Context, companyID vo.CompanyID
 	}
 	if err := db.Raw(`SELECT to_char(posting_date, 'YYYY-MM') AS month, SUM(total_net) AS net
 		FROM purchasing_invoices
-		WHERE company_id = @company AND status = 'posted' AND posting_date BETWEEN @trend_start AND @trend_end
+		WHERE company_id = @company AND status = 'posted' AND kind <> 'opening' AND posting_date BETWEEN @trend_start AND @trend_end
 		GROUP BY 1`, args).Scan(&months).Error; err != nil {
 		return out, err
 	}
@@ -114,7 +114,7 @@ func (r *ReportRepository) Dashboard(ctx context.Context, companyID vo.CompanyID
 	}
 	if err := db.Raw(`SELECT s.id, s.code, s.name, SUM(d.total_net) AS net
 		FROM purchasing_invoices AS d JOIN purchasing_suppliers AS s ON s.id = d.supplier_id
-		WHERE d.company_id = @company AND d.status = 'posted' AND d.posting_date BETWEEN @start AND @end
+		WHERE d.company_id = @company AND d.status = 'posted' AND d.kind <> 'opening' AND d.posting_date BETWEEN @start AND @end
 		GROUP BY s.id, s.code, s.name
 		ORDER BY net DESC, s.code
 		LIMIT 5`, args).Scan(&top).Error; err != nil {

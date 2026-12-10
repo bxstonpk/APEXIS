@@ -216,9 +216,10 @@ const (
 	DocServiceAcceptance DocType = "purchasing.service_acceptance"
 	DocServiceInvoice    DocType = "purchasing.service_invoice"
 	DocDeposit           DocType = "purchasing.deposit" // มัดจำจ่ายผู้ขาย
+	DocOpening           DocType = "purchasing.opening" // เจ้าหนี้ยกมา (ใบแจ้งหนี้ค้างจ่าย ณ วันเริ่มใช้ระบบ)
 )
 
-var DocTypes = []DocType{DocOrder, DocReceipt, DocInvoice, DocWorkOrder, DocServiceAcceptance, DocServiceInvoice, DocCreditNote, DocDeposit}
+var DocTypes = []DocType{DocOrder, DocReceipt, DocInvoice, DocWorkOrder, DocServiceAcceptance, DocServiceInvoice, DocCreditNote, DocDeposit, DocOpening}
 
 // Prefix คือ prefix เริ่มต้นของเลขที่ (บริษัทเปลี่ยนได้)
 func (t DocType) Prefix() string {
@@ -239,6 +240,8 @@ func (t DocType) Prefix() string {
 		return "SI"
 	case DocDeposit:
 		return "PD"
+	case DocOpening:
+		return "AP"
 	default:
 		return "PV"
 	}
@@ -262,6 +265,8 @@ func (t DocType) Name() string {
 		return "ซื้อบริการ (ใบแจ้งหนี้ค่าบริการผู้ขาย)"
 	case DocDeposit:
 		return "มัดจำจ่ายผู้ขาย"
+	case DocOpening:
+		return "เจ้าหนี้ยกมา"
 	default:
 		return "ใบจ่ายชำระ"
 	}
@@ -278,6 +283,9 @@ const (
 	KindService PurchaseKind = "service"
 	// KindDeposit: มัดจำ / เงินจ่ายล่วงหน้าตามใบสั่งซื้อ / ใบสั่งจ้าง (ไม่มีบรรทัด) — หักในซื้อสินค้า / ซื้อบริการภายหลัง
 	KindDeposit PurchaseKind = "deposit"
+	// KindOpening: เจ้าหนี้ยกมา — ใบที่ค้างจ่าย ณ วันเริ่มใช้ระบบ (ไม่มีใบสั่ง / บรรทัด, ไม่ใช่ยอดซื้อของงวด);
+	// ภาษีซื้อยังไม่ถึงกำหนดของใบบริการเดิมระบุได้ — ใช้สิทธิเมื่อบันทึกใบกำกับที่ได้รับเหมือนซื้อบริการ
+	KindOpening PurchaseKind = "opening"
 )
 
 // OrderDoc / ReceiptDoc / InvoiceDoc คือชนิดเลขที่ของเอกสารแต่ละสาย
@@ -301,6 +309,8 @@ func (k PurchaseKind) InvoiceDoc() DocType {
 		return DocServiceInvoice
 	case KindDeposit:
 		return DocDeposit
+	case KindOpening:
+		return DocOpening
 	}
 	return DocInvoice
 }
@@ -349,7 +359,7 @@ func (t PurchaseDocType) ReadPermission() Permission {
 
 // KindOrDefault: ค่าว่าง (ข้อมูลเดิมก่อนแยกสาย) = สินค้า
 func KindOrDefault(raw string) PurchaseKind {
-	if raw == string(KindService) || raw == string(KindDeposit) {
+	if raw == string(KindService) || raw == string(KindDeposit) || raw == string(KindOpening) {
 		return PurchaseKind(raw)
 	}
 	return KindGoods

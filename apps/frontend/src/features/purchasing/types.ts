@@ -119,7 +119,7 @@ export type GoodsReceipt = PostedDoc & {
 }
 
 export type SupplierInvoiceSummary = Omit<PostedDoc, 'kind'> & {
-  kind?: PurchaseKind | 'deposit'
+  kind?: PurchaseKind | 'deposit' | 'opening'
   supplier_invoice_no: string
   invoice_date: string
   due_date: string
@@ -211,7 +211,7 @@ export type InputVatRow = {
   date: string
   document_id: string
   document_no: string
-  kind: 'invoice' | 'service_invoice_with_tx' | 'tax_invoice' | 'credit_note' | 'deposit'
+  kind: 'invoice' | 'service_invoice_with_tx' | 'tax_invoice' | 'credit_note' | 'deposit' | 'opening'
   tax_invoice_no: string
   tax_invoice_date: string
   reference_no: string
@@ -229,6 +229,7 @@ export type UndueInputVatReport = {
   end_date: string
   rows: {
     invoice: { id: string; document_no: string; supplier_invoice_no: string }
+    kind: 'service' | 'deposit' | 'opening'
     date: string
     supplier: Ref
     gross: string
@@ -367,6 +368,7 @@ export const purchasingDocsApi = {
   receipts: (c: string) => `/companies/${c}/goods-receipts`,
   invoices: (c: string) => `/companies/${c}/supplier-invoices`,
   creditNotes: (c: string) => `/companies/${c}/supplier-credit-notes`,
+  openings: (c: string) => `/companies/${c}/purchase-openings`,
   settings: (c: string) => `/companies/${c}/purchasing-settings`,
   reports: (c: string) => `/companies/${c}/reports`,
   items: (c: string) => `/companies/${c}/items`,

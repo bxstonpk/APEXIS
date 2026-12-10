@@ -341,6 +341,20 @@ type DepositUse struct {
 	Vat      string `json:"vat"`
 }
 
+// DocumentRef: เอกสารที่สร้างแล้ว (POST /purchase-openings/import)
+type DocumentRef struct {
+	ID         string `json:"id"`
+	DocumentNo string `json:"document_no"`
+}
+
+func FromDocumentRefs(refs []dto.DocumentRef) []DocumentRef {
+	out := make([]DocumentRef, len(refs))
+	for i, r := range refs {
+		out[i] = DocumentRef{ID: r.ID.String(), DocumentNo: r.DocumentNo}
+	}
+	return out
+}
+
 // OpenDeposit คือมัดจำที่จ่ายครบแล้วและยังหักได้ (GET /supplier-deposits/open)
 type OpenDeposit struct {
 	ID         string `json:"id"`
@@ -602,6 +616,7 @@ func FromAging(book string, a dto.Aging) AgingBody {
 
 type UndueInputVatRow struct {
 	Invoice     InvoiceRef `json:"invoice"`
+	Kind        string     `json:"kind"` // service | deposit | opening
 	Date        string     `json:"date"`
 	Supplier    Ref        `json:"supplier"`
 	Gross       string     `json:"gross"`
@@ -635,7 +650,7 @@ func FromUndueInputVat(book string, u dto.UndueInputVat) UndueInputVatBody {
 	rows := make([]UndueInputVatRow, len(u.Rows.Items))
 	for i, r := range u.Rows.Items {
 		rows[i] = UndueInputVatRow{
-			Invoice: InvoiceRef{ID: r.Invoice.ID, DocumentNo: r.Invoice.Code, SupplierInvoiceNo: r.Invoice.Name}, Date: date(r.Date),
+			Invoice: InvoiceRef{ID: r.Invoice.ID, DocumentNo: r.Invoice.Code, SupplierInvoiceNo: r.Invoice.Name}, Kind: r.Kind, Date: date(r.Date),
 			Supplier: ref(r.Supplier), Gross: str(r.Gross), VatTotal: str(r.VatTotal), VatClaimed: str(r.VatRecognized),
 			VatCredited: str(r.VatCredited), VatUndue: str(r.VatUndue),
 		}

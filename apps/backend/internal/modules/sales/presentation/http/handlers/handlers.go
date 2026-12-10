@@ -582,6 +582,13 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler, authenticate func(http.Handl
 	handle("GET "+base+"/sales-deposits/{invoiceID}", saleGet(h, vo.KindDeposit))
 	handle("PATCH "+base+"/sales-deposits/{invoiceID}", saleCancel(h, vo.KindDeposit))
 
+	// ลูกหนี้ยกมา (วันเริ่มใช้ระบบ): Dr ลูกหนี้ / Cr บัญชีคู่ — รับชำระที่ finance, อยู่ในอายุลูกหนี้
+	handle("GET "+base+"/sales-openings", saleList(h, vo.KindOpening))
+	handle("POST "+base+"/sales-openings", create[requests.Opening](h, uc.Invoices.CreateOpening, responses.FromInvoice))
+	handle("POST "+base+"/sales-openings/import", create[requests.OpeningImport](h, uc.Invoices.ImportOpenings, responses.FromDocumentRefs))
+	handle("GET "+base+"/sales-openings/{invoiceID}", saleGet(h, vo.KindOpening))
+	handle("PATCH "+base+"/sales-openings/{invoiceID}", saleCancel(h, vo.KindOpening))
+
 	handle("GET "+base+"/billing-notes", list(h, docFilter(requests.KindBilling), uc.BillingNotes.List, responses.FromBillingNoteSummary))
 	handle("POST "+base+"/billing-notes", create[requests.BillingNote](h, uc.BillingNotes.Create, responses.FromBillingNote))
 	handle("GET "+base+"/billing-notes/{billingNoteID}", getOne(h, "billingNoteID", uc.BillingNotes.Get, responses.FromBillingNote))

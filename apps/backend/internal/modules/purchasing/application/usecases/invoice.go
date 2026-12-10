@@ -489,12 +489,14 @@ func (uc *InvoiceUseCases) Cancel(ctx context.Context, in dto.ByID[vo.InvoiceID]
 		if _, err := uc.openPeriod(ctx, in.CompanyID, s.Date); err != nil {
 			return err
 		}
-		o, err := uc.orders.FindForUpdate(ctx, in.CompanyID, s.OrderID)
-		if err != nil {
-			return err
-		}
-		if err := o.Uninvoice(inv.Deliveries()); err != nil {
-			return err
+		var o *entities.Order // เจ้าหนี้ยกมาไม่มีใบสั่ง
+		if s.OrderID != (vo.OrderID{}) {
+			if o, err = uc.orders.FindForUpdate(ctx, in.CompanyID, s.OrderID); err != nil {
+				return err
+			}
+			if err := o.Uninvoice(inv.Deliveries()); err != nil {
+				return err
+			}
 		}
 		for _, d := range s.Deposits {
 			dep, err := uc.invoices.FindForUpdate(ctx, in.CompanyID, d.DepositID)
@@ -518,6 +520,9 @@ func (uc *InvoiceUseCases) Cancel(ctx context.Context, in dto.ByID[vo.InvoiceID]
 		}
 		if err := uc.invoices.UpdateStatus(ctx, inv); err != nil {
 			return err
+		}
+		if o == nil {
+			return nil
 		}
 		return uc.orders.SaveProgress(ctx, o)
 	})

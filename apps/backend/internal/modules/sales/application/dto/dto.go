@@ -631,3 +631,28 @@ type OpenInvoice struct {
 	VatUndue    vo.Money // ขายบริการ: ภาษียังไม่ถึงกำหนดที่เหลือ
 	TaxInvoice  bool     // ขายบริการที่ออกใบกำกับภาษีแล้ว
 }
+
+// OpeningInput: ลูกหนี้ยกมาหนึ่งใบ — ใบแจ้งหนี้ที่ค้างรับ ณ วันเริ่มใช้ระบบ
+type OpeningInput struct {
+	CustomerID      vo.CustomerID
+	CustomerCode    string    // นำเข้า: ระบุลูกค้าด้วยรหัสแทน id ได้
+	Date            time.Time // วันที่ลงบัญชี (วันเริ่มใช้ระบบ — งวดต้องเปิด)
+	DueDate         time.Time // วันครบกำหนดเดิม (อายุลูกหนี้นับจากวันนี้ — ก่อนวันที่ได้)
+	Reference       string    // เลขที่ใบเดิม
+	Description     string
+	Amount          vo.Money // ยอดค้างรับรวม VAT
+	UndueVat        vo.Money // ภาษีขายยังไม่ถึงกำหนดในยอดค้าง (ใบบริการเดิม) — 0 = ไม่มี
+	OffsetAccountID vo.AccountID
+}
+
+// OpeningImportInput: นำเข้าลูกหนี้ยกมาหลายใบในทรานแซกชันเดียว (บัญชีคู่เดียวกัน)
+type OpeningImportInput struct {
+	OffsetAccountID vo.AccountID
+	Items           []OpeningInput
+}
+
+// DocumentRef: เลขที่เอกสารที่สร้าง
+type DocumentRef struct {
+	ID         vo.InvoiceID
+	DocumentNo string
+}

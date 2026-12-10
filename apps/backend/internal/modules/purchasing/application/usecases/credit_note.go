@@ -63,7 +63,7 @@ func (uc *CreditNoteUseCases) Create(ctx context.Context, in dto.Create[dto.Cred
 			return err
 		}
 		is := inv.State()
-		if is.Status != vo.DocPosted || inv.Kind() == vo.KindDeposit { // มัดจำ: ยกเลิกแล้วออกใหม่แทนการลดหนี้
+		if is.Status != vo.DocPosted || inv.Kind() == vo.KindDeposit || inv.Kind() == vo.KindOpening { // มัดจำ: ยกเลิกแล้วออกใหม่แทนการลดหนี้; เจ้าหนี้ยกมาไม่มีบรรทัด
 			return domain.ErrInvoiceNotCreditable
 		}
 		service := inv.Kind() == vo.KindService

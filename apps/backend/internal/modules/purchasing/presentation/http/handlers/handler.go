@@ -53,6 +53,7 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	{Err: domain.ErrInvalidTerm, Status: badRequest},
 	{Err: domain.ErrInvalidVatRate, Status: badRequest},
 	{Err: domain.ErrInvalidLine, Status: badRequest},
+	{Err: domain.ErrInvalidAmount, Status: badRequest},
 	{Err: domain.ErrInvalidTaxType, Status: badRequest},
 	{Err: domain.ErrInvalidKind, Status: badRequest},
 	{Err: domain.ErrInvalidReason, Status: badRequest},
@@ -126,7 +127,7 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	domain.ErrOverPayment,
 	domain.ErrInvoiceNotPayable, domain.ErrInactiveRef, domain.ErrOverCredit, domain.ErrOverRecognition, domain.ErrCreditExceedsUndueVat,
 	domain.ErrGoodsDocumentServiceLine, domain.ErrServiceDocumentGoodsLine, domain.ErrCreditNotFound, domain.ErrCreditNotUsable, domain.ErrOverCreditUse, domain.ErrCreditUsed,
-	domain.ErrDepositNotUsable, domain.ErrDepositNotPaid, domain.ErrDepositOverApplied)
+	domain.ErrDepositNotUsable, domain.ErrDepositNotPaid, domain.ErrDepositOverApplied, domain.ErrInvalidAmount)
 
 // serve: อ่าน actor (user + {companyID}) -> fn -> เขียน response (fn คืน body ที่ห่อ envelope แล้ว หรือ nil สำหรับ 204)
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, status int, fn func(a dto.Actor) (any, error)) {

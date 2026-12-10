@@ -454,6 +454,108 @@ func (r Deposit) ToInput() (dto.DepositDocInput, error) {
 	}, nil
 }
 
+// Opening: POST /purchase-openings — เจ้าหนี้ยกมาหนึ่งใบ (amount รวม VAT; undue_vat = ภาษีซื้อยังไม่ถึงกำหนดในยอดนั้น)
+type Opening struct {
+	SupplierID        string   `json:"supplier_id"`
+	SupplierInvoiceNo string   `json:"supplier_invoice_no"`
+	InvoiceDate       string   `json:"invoice_date"`
+	Date              string   `json:"date"`
+	DueDate           string   `json:"due_date"`
+	Description       string   `json:"description"`
+	Amount            *Decimal `json:"amount"`
+	UndueVat          *Decimal `json:"undue_vat"`
+	OffsetAccountID   string   `json:"offset_account_id"`
+}
+
+func (r Opening) ToInput() (dto.OpeningInput, error) {
+	if err := required(map[string]string{"supplier_id": r.SupplierID, "offset_account_id": r.OffsetAccountID}); err != nil {
+		return dto.OpeningInput{}, err
+	}
+	in, err := r.item("")
+	if err != nil {
+		return dto.OpeningInput{}, err
+	}
+	if in.OffsetAccountID, err = id[vo.AccountID]("offset_account_id", r.OffsetAccountID); err != nil {
+		return dto.OpeningInput{}, err
+	}
+	return in, nil
+}
+
+// item: ฟิลด์ของใบ (prefix = "items[n]." เมื่อนำเข้า) — ผู้ขายตรวจโดยผู้เรียก
+func (r Opening) item(prefix string) (dto.OpeningInput, error) {
+	if err := required(map[string]string{prefix + "supplier_invoice_no": r.SupplierInvoiceNo, prefix + "date": r.Date, prefix + "due_date": r.DueDate}); err != nil {
+		return dto.OpeningInput{}, err
+	}
+	var in dto.OpeningInput
+	var err error
+	if r.SupplierID != "" {
+		if in.SupplierID, err = id[vo.SupplierID](prefix+"supplier_id", r.SupplierID); err != nil {
+			return in, err
+		}
+	}
+	if in.Date, err = date(prefix+"date", r.Date); err != nil {
+		return in, err
+	}
+	if in.DueDate, err = date(prefix+"due_date", r.DueDate); err != nil {
+		return in, err
+	}
+	if in.InvoiceDate, err = optionalDate(prefix+"invoice_date", &r.InvoiceDate); err != nil {
+		return in, err
+	}
+	if in.Amount, err = r.Amount.required(prefix + "amount"); err != nil {
+		return in, err
+	}
+	undue, err := r.UndueVat.parse(prefix + "undue_vat")
+	if err != nil {
+		return in, err
+	}
+	if undue != nil {
+		in.UndueVat = *undue
+	}
+	in.SupplierInvoiceNo, in.Description = strings.TrimSpace(r.SupplierInvoiceNo), r.Description
+	return in, nil
+}
+
+// OpeningImportItem: ใบในชุดนำเข้า — ระบุผู้ขายด้วย supplier_id หรือ supplier_code อย่างใดอย่างหนึ่ง
+type OpeningImportItem struct {
+	Opening
+	SupplierCode string `json:"supplier_code"`
+}
+
+// OpeningImport: POST /purchase-openings/import — หลายใบ บัญชีคู่เดียวกัน (ใบใดผิด = ไม่บันทึกทั้งชุด)
+type OpeningImport struct {
+	OffsetAccountID string              `json:"offset_account_id"`
+	Items           []OpeningImportItem `json:"items"`
+}
+
+func (r OpeningImport) ToInput() (dto.OpeningImportInput, error) {
+	if err := required(map[string]string{"offset_account_id": r.OffsetAccountID}); err != nil {
+		return dto.OpeningImportInput{}, err
+	}
+	offset, err := id[vo.AccountID]("offset_account_id", r.OffsetAccountID)
+	if err != nil {
+		return dto.OpeningImportInput{}, err
+	}
+	if len(r.Items) == 0 {
+		return dto.OpeningImportInput{}, invalid("items is required")
+	}
+	out := dto.OpeningImportInput{OffsetAccountID: offset, Items: make([]dto.OpeningInput, len(r.Items))}
+	for n, it := range r.Items {
+		prefix := fmt.Sprintf("items[%d].", n)
+		code := strings.TrimSpace(it.SupplierCode)
+		if (strings.TrimSpace(it.SupplierID) == "") == (code == "") {
+			return dto.OpeningImportInput{}, invalid("%ssupplier_id or supplier_code is required", prefix)
+		}
+		in, err := it.item(prefix)
+		if err != nil {
+			return dto.OpeningImportInput{}, err
+		}
+		in.SupplierCode = code
+		out.Items[n] = in
+	}
+	return out, nil
+}
+
 // Direct: ไม่ส่ง order_id = ซื้อตรง
 func (r Invoice) Direct() bool { return r.OrderID == "" }
 

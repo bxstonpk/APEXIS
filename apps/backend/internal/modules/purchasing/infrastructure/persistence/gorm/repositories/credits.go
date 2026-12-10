@@ -144,4 +144,6 @@ func (r *CreditRepository) Open(ctx context.Context, companyID vo.CompanyID, sup
 }
 
 // creditDay: วันที่จาก DB เป็นเที่ยงคืน UTC
-func creditDay(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+func creditDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}

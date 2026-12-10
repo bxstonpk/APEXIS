@@ -59,7 +59,7 @@ describe('สายเอกสาร', () => {
 
   it('เมนูจัดซื้อ: เอกสารซื้อเมนูเดียวรวม 6 ชนิด — แท็บเน้นในหน้าเอกสารทุกชนิด', () => {
     const menu = findApp('purchasing')!.menu
-    expect(menu.map((m) => m.path)).toEqual(['dashboard', 'documents', 'deposits', 'credit-notes', 'suppliers', 'reports', 'settings'])
+    expect(menu.map((m) => m.path)).toEqual(['dashboard', 'documents', 'deposits', 'credit-notes', 'openings', 'suppliers', 'reports', 'settings'])
     expect(texts.apps.purchasing.menu.documents).toBe('เอกสารซื้อ')
     const docs = menu.find((m) => m.path === 'documents')!
     expect(docs.also).toEqual(['orders', 'receipts', 'invoices', 'work-orders', 'service-acceptances', 'service-invoices'])

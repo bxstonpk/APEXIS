@@ -141,7 +141,7 @@ export default async function Page({ params, searchParams }: Props) {
 
   if ('data' in res && book === 'input-vat') {
     const x = res.data as InputVatReport
-    const menuOf = { credit_note: 'credit-notes', invoice: 'invoices', service_invoice_with_tx: 'service-invoices', tax_invoice: 'service-invoices', deposit: 'deposits' } as const
+    const menuOf = { credit_note: 'credit-notes', invoice: 'invoices', service_invoice_with_tx: 'service-invoices', tax_invoice: 'service-invoices', deposit: 'deposits', opening: 'openings' } as const
     const docHref = (r: InputVatReport['rows'][number]) => `${purchasingPage(companyId, menuOf[r.kind])}/${r.document_id}`
     csv = [
       ...head,
@@ -196,6 +196,7 @@ export default async function Page({ params, searchParams }: Props) {
 
   if ('data' in res && book === 'undue-input-vat') {
     const u = res.data as UndueInputVatReport
+    const undueMenu: Record<string, string> = { service: 'service-invoices', deposit: 'deposits', opening: 'openings' }
     const keys = ['gross', 'vat_total', 'vat_claimed', 'vat_credited', 'vat_undue'] as const
     const labels = [c.gross, c.vatTotal, c.vatClaimed, c.vatCredited, c.vatUndue]
     csv = [
@@ -226,7 +227,7 @@ export default async function Page({ params, searchParams }: Props) {
         {u.rows.map((r) => (
           <tr key={r.invoice.id} className="border-b border-line break-inside-avoid">
             <td className="px-3 py-2 whitespace-nowrap">
-              <Link href={`${purchasingPage(companyId, 'service-invoices')}/${r.invoice.id}`} className="font-mono text-[13px] text-primary hover:underline print:text-ink">
+              <Link href={`${purchasingPage(companyId, undueMenu[r.kind] ?? 'service-invoices')}/${r.invoice.id}`} className="font-mono text-[13px] text-primary hover:underline print:text-ink">
                 {r.invoice.document_no}
               </Link>
               {r.invoice.supplier_invoice_no && <span className="block text-[12px] text-ink-muted">{r.invoice.supplier_invoice_no}</span>}

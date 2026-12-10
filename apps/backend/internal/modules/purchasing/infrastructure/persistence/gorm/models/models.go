@@ -175,7 +175,7 @@ type InvoiceModel struct {
 	DocumentNo        string          `gorm:"size:30;not null;uniqueIndex:uq_pur_invoices_no,priority:2"`
 	FiscalYear        int             `gorm:"not null"`
 	FiscalPeriodID    uuid.UUID       `gorm:"type:uuid;not null"`
-	OrderID           uuid.UUID       `gorm:"type:uuid;not null;index"`
+	OrderID           *uuid.UUID      `gorm:"type:uuid;index;check:chk_pur_invoices_order,kind = 'opening' OR order_id IS NOT NULL"` // เจ้าหนี้ยกมา = ไม่มีใบสั่ง
 	Order             *OrderModel     `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
 	SupplierID        uuid.UUID       `gorm:"type:uuid;not null;index;uniqueIndex:uq_pur_invoices_supplier_no,priority:2,where:status = 'posted'"`
 	Supplier          *SupplierModel  `gorm:"foreignKey:SupplierID;constraint:OnDelete:RESTRICT"`
@@ -186,7 +186,7 @@ type InvoiceModel struct {
 	BillFromAddress   string          `gorm:"size:500;not null;default:''"`
 	InvoiceDate       time.Time       `gorm:"type:date;not null"`
 	PostingDate       time.Time       `gorm:"type:date;not null;index:idx_pur_invoices_date,priority:2"`
-	DueDate           time.Time       `gorm:"type:date;not null;check:chk_pur_invoices_due,due_date >= posting_date"`
+	DueDate           time.Time       `gorm:"type:date;not null;check:chk_pur_invoices_due2,kind = 'opening' OR due_date >= posting_date"`
 	Description       string          `gorm:"size:500;not null;default:''"`
 	VatRate           decimal.Decimal `gorm:"type:numeric(5,2);not null"`
 	PriceIncludesVat  bool            `gorm:"not null"`
@@ -195,7 +195,7 @@ type InvoiceModel struct {
 	TotalGross        decimal.Decimal `gorm:"type:numeric(24,6);not null;check:chk_pur_invoices_total,total_gross = total_net + total_vat"`
 	PaidAmount        decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:chk_pur_invoices_paid,paid_amount >= 0 AND paid_amount <= total_gross"`
 	// Kind: goods = ซื้อสินค้า, service = ซื้อบริการ, deposit = มัดจำจ่ายผู้ขาย; TaxInvoiceNo / Date = ใบกำกับที่มาพร้อมใบแจ้งหนี้ค่าบริการ / มัดจำ
-	Kind           string     `gorm:"size:10;not null;default:'goods';check:chk_pur_invoices_kind2,kind IN ('goods','service','deposit')"`
+	Kind           string     `gorm:"size:10;not null;default:'goods';check:chk_pur_invoices_kind3,kind IN ('goods','service','deposit','opening')"`
 	TaxInvoiceNo   string     `gorm:"size:50;not null;default:''"`
 	TaxInvoiceDate *time.Time `gorm:"type:date"`
 	// ภาษีซื้อยังไม่ถึงกำหนด: false = ยังไม่ได้รับใบกำกับภาษี (ซื้อบริการ) — ใบเดิมทั้งหมด = ได้รับแล้ว
@@ -399,9 +399,17 @@ func AutoMigrate(db *gorm.DB) error {
 	); err != nil {
 		return err
 	}
-	// kind เพิ่ม deposit: constraint ชื่อใหม่ (AutoMigrate สร้างให้) — ลบตัวเดิมที่ไม่รับ deposit
-	if err := db.Exec(`ALTER TABLE purchasing_invoices DROP CONSTRAINT IF EXISTS chk_pur_invoices_kind`).Error; err != nil {
-		return err
+	// kind เพิ่ม deposit / opening: constraint ชื่อใหม่ (AutoMigrate สร้างให้) — ลบตัวเดิม
+	// เจ้าหนี้ยกมา: ไม่มีใบสั่ง (order_id ว่างได้), วันครบกำหนดเดิมก่อนวันที่ลงบัญชีได้
+	for _, sql := range []string{
+		`ALTER TABLE purchasing_invoices DROP CONSTRAINT IF EXISTS chk_pur_invoices_kind`,
+		`ALTER TABLE purchasing_invoices DROP CONSTRAINT IF EXISTS chk_pur_invoices_kind2`,
+		`ALTER TABLE purchasing_invoices DROP CONSTRAINT IF EXISTS chk_pur_invoices_due`,
+		`ALTER TABLE purchasing_invoices ALTER COLUMN order_id DROP NOT NULL`,
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			return err
+		}
 	}
 	// ใบจ่ายชำระ / ประเภทภาษีหัก ณ ที่จ่ายย้ายไป finance (ตัดสินใจ 2026-11-23: ข้อมูลทดสอบเดิมไม่ย้าย)
 	for _, t := range []string{"purchasing_payment_methods", "purchasing_payment_lines", "purchasing_payments", "purchasing_wht_types"} {
