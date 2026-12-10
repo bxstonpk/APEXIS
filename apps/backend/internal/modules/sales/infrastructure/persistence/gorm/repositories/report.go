@@ -291,7 +291,7 @@ func (r *ReportRepository) VatTotals(ctx context.Context, companyID vo.CompanyID
 // = ตั้งไว้ - ถึงกำหนด (รับเงิน / ใบกำกับ) ถึงวันที่ - ใบลดหนี้ภาษียังไม่ถึงกำหนดถึงวันที่; window function รวมยอด
 func (r *ReportRepository) UndueVat(ctx context.Context, companyID vo.CompanyID, f dto.UndueVatFilter) (listing.Result[dto.UndueVatRow], dto.UndueVatRow, error) {
 	c := uuidOf(companyID)
-	where := "i.company_id = ? AND i.kind = 'service_invoice' AND i.status = 'posted' AND i.doc_date <= ?"
+	where := "i.company_id = ? AND i.kind IN ('service_invoice', 'opening') AND i.vat_deferred > 0 AND i.status = 'posted' AND i.doc_date <= ?"
 	args := []any{f.End, f.End, c, f.End}
 	if f.CustomerID != nil {
 		where += " AND i.customer_id = ?"

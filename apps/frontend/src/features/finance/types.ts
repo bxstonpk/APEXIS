@@ -111,7 +111,7 @@ export type OpenInvoice = {
   gross: string
   outstanding: string
   /** credit = เครดิตของคู่ค้า (id = id เครดิต, partner_ref = ที่มา); ขาย: invoice = ขายสินค้า, service_invoice = ใบแจ้งหนี้ค่าบริการ, deposit = ใบรับเงินมัดจำ; จัดซื้อ: goods = ซื้อสินค้า, service = ซื้อบริการ */
-  kind?: 'invoice' | 'service_invoice' | 'deposit' | 'goods' | 'service' | 'wages' | 'credit'
+  kind?: 'invoice' | 'service_invoice' | 'deposit' | 'opening' | 'goods' | 'service' | 'wages' | 'credit'
   /** ค่าแรงผู้รับเหมา: อัตราภาษีหัก ณ ที่จ่ายที่แนะนำ (%) */
   wht_rate?: string
   /** ภาษีขายยังไม่ถึงกำหนด — รับเงินครั้งนี้จะออกใบเสร็จรับเงิน / ใบกำกับภาษี */

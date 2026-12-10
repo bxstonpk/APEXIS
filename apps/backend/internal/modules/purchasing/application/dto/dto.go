@@ -94,6 +94,33 @@ type DepositDocInput struct {
 	TaxInvoiceDate    *time.Time
 }
 
+// OpeningInput: เจ้าหนี้ยกมาหนึ่งใบ — Amount รวม VAT; UndueVat = ภาษีซื้อยังไม่ถึงกำหนดในยอดนั้น (0 = ไม่มี)
+// ผู้ขายระบุด้วย SupplierID หรือ SupplierCode (นำเข้าเท่านั้น); InvoiceDate ว่าง = Date
+type OpeningInput struct {
+	SupplierID        vo.SupplierID
+	SupplierCode      string
+	SupplierInvoiceNo string
+	InvoiceDate       *time.Time
+	Date              time.Time
+	DueDate           time.Time
+	Description       string
+	Amount            vo.Money
+	UndueVat          vo.Money
+	OffsetAccountID   vo.AccountID
+}
+
+// OpeningImportInput: นำเข้าเจ้าหนี้ยกมาหลายใบ บัญชีคู่เดียวกันทั้งชุด
+type OpeningImportInput struct {
+	OffsetAccountID vo.AccountID
+	Items           []OpeningInput
+}
+
+// DocumentRef: เอกสารที่สร้างแล้ว (id + เลขที่)
+type DocumentRef struct {
+	ID         vo.InvoiceID
+	DocumentNo string
+}
+
 // OpenDeposit คือมัดจำที่จ่ายครบแล้วและยังหักได้ (ฐานก่อน VAT)
 type OpenDeposit struct {
 	ID         string
@@ -460,7 +487,8 @@ type UndueInputVatFilter struct {
 
 // UndueInputVatRow: ใบแจ้งหนี้ผู้ขายที่ยังรอใบกำกับภาษี ณ วันที่
 type UndueInputVatRow struct {
-	Invoice       Ref // Code = เลขที่ในระบบ, Name = เลขที่ใบแจ้งหนี้ของผู้ขาย
+	Invoice       Ref    // Code = เลขที่ในระบบ, Name = เลขที่ใบแจ้งหนี้ของผู้ขาย
+	Kind          string // service | deposit | opening
 	Date          time.Time
 	Supplier      Ref
 	Gross         vo.Money

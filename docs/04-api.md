@@ -374,6 +374,19 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 | ใบรับสินค้า | `GET`, `POST /goods-receipts`; `GET`, `PATCH /goods-receipts/{receiptID}` | `status, supplier_id, order_id, start_date, end_date` | `purchasing.receipt:read\|post` |
 | ใบแจ้งหนี้ | `GET`, `POST /supplier-invoices`; `GET`, `PATCH /supplier-invoices/{invoiceID}` | เหมือนใบรับสินค้า | `purchasing.invoice:read\|post` |
 | ใบลดหนี้ผู้ขาย | `GET`, `POST /supplier-credit-notes`; `GET`, `PATCH /supplier-credit-notes/{creditNoteID}` | `status, supplier_id, invoice_id, start_date, end_date`; sort `date\|document_no` | `purchasing.invoice:read\|post` |
+| เจ้าหนี้ยกมา | `GET`, `POST /purchase-openings`; `POST /purchase-openings/import`; `GET`, `PATCH /purchase-openings/{invoiceID}`; `POST /purchase-openings/{id}/tax-invoices`, `PATCH .../tax-invoices/{tiID}` | `status, supplier_id, start_date, end_date, q` | `purchasing.invoice:read\|post` |
+
+ยอดยกมา (ลูกหนี้ / เจ้าหนี้):
+
+```text
+POST /sales-openings    {customer_id, reference?, date, due_date, description?, amount, undue_vat?, offset_account_id}
+POST /purchase-openings {supplier_id, supplier_invoice_no, invoice_date?, date, due_date, description?, amount, undue_vat?, offset_account_id}
+  amount = ยอดค้างรวม VAT (> 0); undue_vat = ภาษียังไม่ถึงกำหนดในยอด (0 ≤ x < amount) — 400 เมื่อผิด
+POST /sales-openings/import    {offset_account_id, items: [{customer_code | customer_id, ...}]}
+POST /purchase-openings/import {offset_account_id, items: [{supplier_code | supplier_id, ...}]}
+  ≤ 500 ใบ, ทรานแซกชันเดียว — error.message ขึ้นต้น "item N:" (N นับจาก 1) → 201 {data: [{id, code}]}
+ใบลดหนี้อ้างใบยกมา = 422; ยกเลิกใบที่รับ / จ่ายแล้ว = 422
+```
 
 - ใบสั่งซื้อ `PATCH` รับ `approved` / `closed` / `cancelled`; ใบรับ / ใบแจ้งหนี้ `PATCH` รับเฉพาะ `cancelled`
 - ใบรับ / ใบแจ้งหนี้ไม่มี draft — `POST` = ลงบัญชีทันที (response มี `entry_no` ของ ledger, ใบรับมี `stock_document_no` ของ inventory)
@@ -459,6 +472,7 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 | รับเงินมัดจำ (DP: ใบรับเงินมัดจำ / ใบกำกับภาษี) | `GET`, `POST /sales-deposits`; `GET /sales-deposits/open?customer_id=`; `GET`, `PATCH /sales-deposits/{invoiceID}` | เหมือนขายสินค้า | `sales.invoice:read\|post` |
 | ใบวางบิล (BN) | `GET`, `POST /billing-notes`; `GET`, `PATCH /billing-notes/{billingNoteID}` | `status` (open,paid,cancelled), `customer_id, start_date, end_date` | `sales.billing_note:read\|manage` |
 | ใบลดหนี้ | `GET`, `POST /sales-credit-notes`; `GET`, `PATCH /sales-credit-notes/{creditNoteID}` | `status, customer_id, invoice_id, start_date, end_date` | `sales.invoice:read\|post` |
+| ลูกหนี้ยกมา | `GET`, `POST /sales-openings`; `POST /sales-openings/import`; `GET`, `PATCH /sales-openings/{invoiceID}` (`{"status":"cancelled"}` — ยังไม่รับเงิน) | `status, customer_id, start_date, end_date, q` | `sales.invoice:read\|post` |
 
 - ลูกค้า / ผู้ขาย: ที่อยู่ส่งเป็น `address_detail` ตามแบบกรมสรรพากร `{building, room_no, floor_no, village, house_no, moo, soi, yaek, street, sub_district, district, province, postal_code}` ("-" = ว่าง, รหัสไปรษณีย์ 5 หลัก, ผิด = 400 `invalid_address`); response มี `address` = ข้อความที่ประกอบแล้ว (กรุงเทพฯ ใช้ แขวง / เขต) ใช้พิมพ์ใบกำกับภาษีและเก็บ snapshot ในเอกสารการเงิน
 

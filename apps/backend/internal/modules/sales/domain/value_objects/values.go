@@ -227,14 +227,15 @@ const (
 	DocDeposit        DocType = "sales.deposit"         // รับเงินมัดจำ: ใบรับเงินมัดจำ / ใบกำกับภาษี
 	DocBillingNote    DocType = "sales.billing_note"    // ใบวางบิล (ไม่มีผลทางบัญชี)
 	DocCreditNote     DocType = "sales.credit_note"     // ใบลดหนี้ (รับคืนสินค้า / ลดราคา)
+	DocOpening        DocType = "sales.opening"         // ลูกหนี้ยกมา (ใบแจ้งหนี้ค้างรับ ณ วันเริ่มใช้ระบบ)
 )
 
-var DocTypes = []DocType{DocQuotation, DocOrder, DocInvoice, DocServiceInvoice, DocTaxInvoice, DocDeposit, DocBillingNote, DocCreditNote}
+var DocTypes = []DocType{DocQuotation, DocOrder, DocInvoice, DocServiceInvoice, DocTaxInvoice, DocDeposit, DocBillingNote, DocCreditNote, DocOpening}
 
 func (t DocType) Prefix() string {
 	return map[DocType]string{
 		DocQuotation: "QT", DocOrder: "SO", DocInvoice: "IV", DocServiceInvoice: "SV", DocTaxInvoice: "TX",
-		DocDeposit: "DP", DocBillingNote: "BN", DocCreditNote: "CN",
+		DocDeposit: "DP", DocBillingNote: "BN", DocCreditNote: "CN", DocOpening: "AR",
 	}[t]
 }
 
@@ -243,6 +244,7 @@ func (t DocType) Name() string {
 		DocQuotation: "ใบเสนอราคา", DocOrder: "ใบสั่งขาย", DocInvoice: "ขายสินค้า (ใบส่งของ / ใบแจ้งหนี้ / ใบกำกับภาษี)",
 		DocServiceInvoice: "ขายบริการ (ใบแจ้งหนี้)", DocTaxInvoice: "ใบกำกับภาษี (ขายบริการ)",
 		DocDeposit: "ใบรับเงินมัดจำ / ใบกำกับภาษี", DocBillingNote: "ใบวางบิล", DocCreditNote: "ใบลดหนี้",
+		DocOpening: "ลูกหนี้ยกมา",
 	}[t]
 }
 
@@ -251,16 +253,19 @@ func (t DocType) Name() string {
 //	invoice: ขายสินค้า — ภาษีขายเกิดทันที (ม.78) ตัดสต็อกพร้อมกัน
 //	service_invoice: ขายบริการ — ภาษีขายยังไม่ถึงกำหนดจนรับชำระ / ออกใบกำกับก่อน (ม.78/1)
 //	deposit: ใบรับเงินมัดจำ / ใบกำกับภาษี — ภาษีเกิดตามวันที่ใบ; รับเงินที่ finance แล้วหักในเอกสารขายภายหลัง
+//	opening: ลูกหนี้ยกมา — ใบที่ค้างรับ ณ วันเริ่มใช้ระบบ (ไม่มีบรรทัด, ไม่ใช่ยอดขาย / ภาษีขายของงวด);
+//	         ภาษีขายยังไม่ถึงกำหนดของใบบริการเดิมระบุได้ — ถึงกำหนดเมื่อรับชำระเหมือนขายบริการ
 type InvoiceKind string
 
 const (
 	KindInvoice        InvoiceKind = "invoice"
 	KindServiceInvoice InvoiceKind = "service_invoice"
 	KindDeposit        InvoiceKind = "deposit"
+	KindOpening        InvoiceKind = "opening"
 )
 
 func (k InvoiceKind) DocType() DocType {
-	return map[InvoiceKind]DocType{KindInvoice: DocInvoice, KindServiceInvoice: DocServiceInvoice, KindDeposit: DocDeposit}[k]
+	return map[InvoiceKind]DocType{KindInvoice: DocInvoice, KindServiceInvoice: DocServiceInvoice, KindDeposit: DocDeposit, KindOpening: DocOpening}[k]
 }
 
 // VatKind คือบัญชีภาษีของใบลดหนี้: output = ภาษีขาย (ใบลดหนี้ / ใบกำกับภาษี), undue = ภาษีขายยังไม่ถึงกำหนด (ใบลดหนี้ธรรมดา)

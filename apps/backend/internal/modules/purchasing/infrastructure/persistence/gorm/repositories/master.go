@@ -3,6 +3,7 @@ package repositories
 import (
 	"apexis/backend/internal/platform/thaiaddress"
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -154,6 +155,28 @@ func (r *SupplierRepository) FindByID(ctx context.Context, companyID vo.CompanyI
 		return nil, err
 	}
 	return gp.SupplierToEntity(m, branches...), nil
+}
+
+// IDsByCode: ค้นรหัสทั้งชุดในคิวรีเดียว (ไม่สนตัวพิมพ์, ไม่รวมที่ลบแล้ว — soft delete ของ gorm)
+func (r *SupplierRepository) IDsByCode(ctx context.Context, companyID vo.CompanyID, codes []string) (map[string]vo.SupplierID, error) {
+	keys := make([]string, 0, len(codes))
+	for _, c := range codes {
+		keys = append(keys, strings.ToLower(strings.TrimSpace(c)))
+	}
+	var rows []struct {
+		ID   uuid.UUID
+		Code string
+	}
+	err := database.Conn(ctx, r.db).Model(&models.SupplierModel{}).Select("id, code").
+		Where("company_id = ? AND LOWER(code) IN ?", uuidOf(companyID), keys).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]vo.SupplierID, len(rows))
+	for _, row := range rows {
+		out[strings.ToLower(row.Code)] = vo.SupplierID(row.ID)
+	}
+	return out, nil
 }
 
 // InUse: มีใบสั่งซื้อ (ทุกสถานะ) หรือใบลดหนี้ของผู้ขายนี้

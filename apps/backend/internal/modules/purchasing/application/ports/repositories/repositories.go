@@ -33,6 +33,8 @@ type SupplierRepository interface {
 	TaxIDOwner(ctx context.Context, companyID vo.CompanyID, taxID string, except *vo.SupplierID) (string, error)
 	Get(ctx context.Context, companyID vo.CompanyID, id vo.SupplierID) (dto.Supplier, error)
 	List(ctx context.Context, companyID vo.CompanyID, f dto.SupplierFilter) (listing.Result[dto.Supplier], error)
+	// IDsByCode: รหัส (ตัวพิมพ์เล็ก) -> id ของผู้ขายที่ยังไม่ถูกลบ — คิวรีเดียว; รหัสที่ไม่พบไม่อยู่ใน map
+	IDsByCode(ctx context.Context, companyID vo.CompanyID, codes []string) (map[string]vo.SupplierID, error)
 }
 
 // Sequence: เลขลำดับถัดไปต่อชนิดเอกสาร + คีย์ช่วงนับ (numbering.Format.PeriodKey)

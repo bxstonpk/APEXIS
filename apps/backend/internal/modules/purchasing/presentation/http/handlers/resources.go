@@ -383,6 +383,38 @@ func (h *Handler) CreateDeposit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// CreateOpening: POST /purchase-openings — เจ้าหนี้ยกมา (Dr บัญชีคู่ / Cr เจ้าหนี้; จ่ายเงินที่ finance)
+func (h *Handler) CreateOpening(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusCreated, func(a dto.Actor) (any, error) {
+		req, err := decode[requests.Opening](w, r)
+		if err != nil {
+			return nil, err
+		}
+		in, err := req.ToInput()
+		if err != nil {
+			return nil, err
+		}
+		inv, err := h.uc.Invoices.CreateOpening(r.Context(), dto.Create[dto.OpeningInput]{Actor: a, Data: in})
+		return one(responses.FromInvoice(inv), err)
+	})
+}
+
+// ImportOpenings: POST /purchase-openings/import — เจ้าหนี้ยกมาหลายใบในทรานแซกชันเดียว
+func (h *Handler) ImportOpenings(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusCreated, func(a dto.Actor) (any, error) {
+		req, err := decode[requests.OpeningImport](w, r)
+		if err != nil {
+			return nil, err
+		}
+		in, err := req.ToInput()
+		if err != nil {
+			return nil, err
+		}
+		refs, err := h.uc.Invoices.ImportOpenings(r.Context(), dto.Create[dto.OpeningImportInput]{Actor: a, Data: in})
+		return one(responses.FromDocumentRefs(refs), err)
+	})
+}
+
 // OpenDeposits: GET /supplier-deposits/open?supplier_id= — มัดจำที่จ่ายครบแล้วและยังหักได้
 func (h *Handler) OpenDeposits(w http.ResponseWriter, r *http.Request) {
 	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {

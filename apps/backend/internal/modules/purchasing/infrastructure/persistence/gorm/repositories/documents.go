@@ -49,9 +49,12 @@ type DocRow struct {
 func (r DocRow) summary() dto.DocumentSummary {
 	out := dto.DocumentSummary{
 		Kind: string(vo.KindOrDefault(r.DocKind)),
-		ID:   r.ID.String(), DocumentNo: r.DocumentNo, Date: gp.DateUTC(r.DocDate), Order: dto.Ref{ID: r.OrderID.String()},
+		ID:   r.ID.String(), DocumentNo: r.DocumentNo, Date: gp.DateUTC(r.DocDate),
 		Supplier: dto.Ref{ID: r.SupplierID.String(), Code: r.SupplierCode, Name: r.SupplierName},
 		Status:   r.Status, EntryID: optString(r.EntryID), EntryNo: r.EntryNo, CancelledAt: r.CancelledAt,
+	}
+	if r.OrderID != uuid.Nil { // เจ้าหนี้ยกมาไม่มีใบสั่ง
+		out.Order.ID = r.OrderID.String()
 	}
 	if r.OrderNo != nil {
 		out.Order.Code = *r.OrderNo
@@ -66,7 +69,7 @@ func (t docTable) columns(extra string) string {
 
 func (t docTable) base(ctx context.Context, db *gorm.DB, companyID vo.CompanyID) *gorm.DB {
 	return database.Conn(ctx, db).Table(t.table+" AS d").
-		Joins("JOIN purchasing_orders AS o ON o.id = d.order_id").
+		Joins("LEFT JOIN purchasing_orders AS o ON o.id = d.order_id"). // เจ้าหนี้ยกมาไม่มีใบสั่ง
 		Joins("JOIN purchasing_suppliers AS s ON s.id = d.supplier_id").
 		Where("d.company_id = ?", uuidOf(companyID))
 }

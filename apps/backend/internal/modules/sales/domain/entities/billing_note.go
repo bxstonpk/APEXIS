@@ -67,8 +67,8 @@ func NewBillingNote(s BillingNoteState, invoices map[vo.InvoiceID]BillableInvoic
 		switch {
 		case inv.CustomerID != s.CustomerID:
 			return nil, fmt.Errorf("%w: %s belongs to another customer", domain.ErrBillingInvoice, inv.DocumentNo)
-		case inv.Kind != vo.KindInvoice && inv.Kind != vo.KindServiceInvoice:
-			return nil, fmt.Errorf("%w: %s is not a goods or service invoice", domain.ErrBillingInvoice, inv.DocumentNo)
+		case inv.Kind != vo.KindInvoice && inv.Kind != vo.KindServiceInvoice && inv.Kind != vo.KindOpening:
+			return nil, fmt.Errorf("%w: %s is not a goods / service invoice or opening receivable", domain.ErrBillingInvoice, inv.DocumentNo)
 		case inv.Status != vo.DocPosted || !inv.Outstanding.IsPositive():
 			return nil, fmt.Errorf("%w: %s has no outstanding balance", domain.ErrBillingInvoice, inv.DocumentNo)
 		case inv.OnOpenNote:

@@ -3,6 +3,7 @@ package repositories
 import (
 	"apexis/backend/internal/platform/thaiaddress"
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -152,6 +153,28 @@ func (r *CustomerRepository) FindByID(ctx context.Context, companyID vo.CompanyI
 		return nil, err
 	}
 	return gp.CustomerToEntity(m, branches...), nil
+}
+
+// IDsByCode — 1 query
+func (r *CustomerRepository) IDsByCode(ctx context.Context, companyID vo.CompanyID, codes []string) (map[string]vo.CustomerID, error) {
+	out := map[string]vo.CustomerID{}
+	if len(codes) == 0 {
+		return out, nil
+	}
+	upper := make([]string, len(codes))
+	for i, c := range codes {
+		upper[i] = strings.ToUpper(strings.TrimSpace(c))
+	}
+	var rows []struct {
+		ID   uuid.UUID
+		Code string
+	}
+	err := database.Conn(ctx, r.db).Model(&models.CustomerModel{}).Select("id, code").
+		Where("company_id = ? AND UPPER(code) IN ?", uuidOf(companyID), upper).Scan(&rows).Error
+	for _, x := range rows {
+		out[strings.ToUpper(x.Code)] = vo.CustomerID(x.ID)
+	}
+	return out, err
 }
 
 // InUse: มีใบเสนอราคา / ใบสั่งขาย / ใบแจ้งหนี้ของลูกค้านี้ — query เดียว

@@ -241,7 +241,7 @@ func InvoiceToModel(inv *entities.Invoice) models.InvoiceModel {
 	s := inv.State()
 	m := models.InvoiceModel{
 		ID: uuid.UUID(s.ID), CompanyID: uuid.UUID(s.CompanyID), DocumentNo: s.Posting.DocumentNo, FiscalYear: s.Posting.FiscalYear,
-		FiscalPeriodID: uuid.UUID(s.Posting.PeriodID), OrderID: uuid.UUID(s.OrderID), SupplierID: uuid.UUID(s.SupplierID),
+		FiscalPeriodID: uuid.UUID(s.Posting.PeriodID), OrderID: optOrder(s.OrderID), SupplierID: uuid.UUID(s.SupplierID),
 		SupplierInvoiceNo: s.SupplierInvoiceNo, InvoiceDate: s.InvoiceDate, PostingDate: s.Date, DueDate: s.DueDate,
 		BillFromName: s.BillFrom.Name, BillFromTaxID: s.BillFrom.TaxID, BillFromBranchNo: s.BillFrom.BranchNo, BillFromAddress: s.BillFrom.Address,
 		Description: s.Description, VatRate: s.Vat.Rate, PriceIncludesVat: s.Vat.Inclusive,
@@ -284,7 +284,7 @@ func DepositUsesToModel(inv *entities.Invoice) []models.DepositUseModel {
 // InvoiceToEntity: deposits = มัดจำที่หัก (nil = ไม่ได้โหลด — ใช้ยอดรวม deposit_base / deposit_vat ของหัวเอกสารแทน)
 func InvoiceToEntity(m models.InvoiceModel, deposits []DepositUseRow) *entities.Invoice {
 	s := entities.InvoiceState{
-		ID: vo.InvoiceID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), OrderID: vo.OrderID(m.OrderID), SupplierID: vo.SupplierID(m.SupplierID),
+		ID: vo.InvoiceID(m.ID), CompanyID: vo.CompanyID(m.CompanyID), OrderID: orderOf(m.OrderID), SupplierID: vo.SupplierID(m.SupplierID),
 		SupplierInvoiceNo: m.SupplierInvoiceNo, InvoiceDate: DateUTC(m.InvoiceDate), Date: DateUTC(m.PostingDate),
 		DueDate: DateUTC(m.DueDate), Description: m.Description,
 		BillFrom: entities.BillFrom{Name: m.BillFromName, TaxID: m.BillFromTaxID, BranchNo: m.BillFromBranchNo, Address: m.BillFromAddress},
@@ -382,4 +382,20 @@ func vatKind(k string) string {
 		return "output"
 	}
 	return k
+}
+
+// optOrder / orderOf: ใบสั่งของใบแจ้งหนี้ — เจ้าหนี้ยกมาไม่มีใบสั่ง (zero <-> NULL)
+func optOrder(id vo.OrderID) *uuid.UUID {
+	if id == (vo.OrderID{}) {
+		return nil
+	}
+	u := uuid.UUID(id)
+	return &u
+}
+
+func orderOf(id *uuid.UUID) vo.OrderID {
+	if id == nil {
+		return vo.OrderID{}
+	}
+	return vo.OrderID(*id)
 }

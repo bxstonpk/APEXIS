@@ -31,6 +31,8 @@ type CustomerRepository interface {
 	TaxIDOwner(ctx context.Context, companyID vo.CompanyID, taxID string, except *vo.CustomerID) (string, error)
 	Get(ctx context.Context, companyID vo.CompanyID, id vo.CustomerID) (dto.Customer, error)
 	List(ctx context.Context, companyID vo.CompanyID, f dto.CustomerFilter) (listing.Result[dto.Customer], error)
+	// IDsByCode: id ของลูกค้าตามรหัส (ไม่สนตัวพิมพ์ — key เป็นตัวพิมพ์ใหญ่) — รหัสที่ไม่พบไม่อยู่ในผล
+	IDsByCode(ctx context.Context, companyID vo.CompanyID, codes []string) (map[string]vo.CustomerID, error)
 }
 
 // PriceGroupRepository: กลุ่มราคา — FindForUpdate ล็อกแถว (กันราคาช่วงทับกันตอนบันทึกพร้อมกัน)

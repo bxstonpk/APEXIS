@@ -228,10 +228,23 @@ func NewInvoice(s InvoiceState, paymentTermDays int) (*Invoice, error) {
 	default:
 		s.TaxInvoiceReceived, s.TaxInvoiceDate = false, nil
 	}
-	s.DueDate = s.Date.AddDate(0, 0, paymentTermDays)
+	if s.Kind == vo.KindOpening {
+		// วันครบกำหนดเดิม (ก่อนวันที่ลงบัญชีได้ — อายุเจ้าหนี้นับจากวันนี้)
+		if !vo.IsDateOnly(s.DueDate) {
+			return nil, domain.ErrInvalidDate
+		}
+	} else {
+		s.DueDate = s.Date.AddDate(0, 0, paymentTermDays)
+	}
 	if s.Kind == vo.KindDeposit {
 		if len(s.Lines) > 0 || len(s.Deposits) > 0 || !s.Totals.Gross.IsPositive() || s.Totals.Net.IsNegative() || s.Totals.Vat.IsNegative() {
 			return nil, fmt.Errorf("%w: deposit amount must be greater than 0", domain.ErrInvalidAmount)
+		}
+	} else if s.Kind == vo.KindOpening {
+		// ยอดค้าง (รวม VAT) = Gross, ภาษีซื้อยังไม่ถึงกำหนด = Vat (0 = ใช้สิทธิแล้ว / ไม่มี VAT)
+		t := s.Totals
+		if len(s.Lines) > 0 || len(s.Deposits) > 0 || !t.Gross.IsPositive() || t.Vat.IsNegative() || !t.Vat.LessThan(t.Gross) || !t.Net.Equal(t.Gross.Sub(t.Vat)) {
+			return nil, fmt.Errorf("%w: opening amount must be greater than 0 and undue vat less than the amount", domain.ErrInvalidAmount)
 		}
 	} else {
 		s.Totals = services.ZeroAmounts()
@@ -288,6 +301,9 @@ func (i *Invoice) DepositTotals() (vo.Money, vo.Money) { return depositTotals(i.
 func (i *Invoice) Journal(grir, vatAccount, ap, deposit vo.AccountID) []services.JournalLine {
 	j := services.NewJournal()
 	t := i.s.Totals
+	if i.s.Kind == vo.KindOpening {
+		return nil // ใช้ OpeningJournal
+	}
 	if i.s.Kind == vo.KindDeposit {
 		j.Debit(deposit, t.Net)
 		j.Debit(vatAccount, t.Vat)
@@ -304,6 +320,14 @@ func (i *Invoice) Journal(grir, vatAccount, ap, deposit vo.AccountID) []services
 	j.Debit(vatAccount, t.Vat.Sub(depVat))
 	j.Credit(deposit, depBase)
 	j.Credit(ap, t.Gross.Sub(depBase).Sub(depVat))
+	return j.Lines()
+}
+
+// OpeningJournal: เจ้าหนี้ยกมา — Dr บัญชีคู่ (เช่น บัญชีพักยอดยกมา) / Cr เจ้าหนี้ (ยอดรวม — ภาษีซื้อยังไม่ถึงกำหนดอยู่ในยอดยกมาของบัญชีแยกประเภทแล้ว)
+func (i *Invoice) OpeningJournal(offset, ap vo.AccountID) []services.JournalLine {
+	j := services.NewJournal()
+	j.Debit(offset, i.s.Totals.Gross)
+	j.Credit(ap, i.s.Totals.Gross)
 	return j.Lines()
 }
 

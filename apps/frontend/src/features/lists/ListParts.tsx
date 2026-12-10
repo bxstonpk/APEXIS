@@ -11,18 +11,27 @@ import { withQuery } from '@/lib/url'
  * แม่แบบ: หัวหน้า + ปุ่มสร้าง / แถบค้นหา (GET form → URL) / กรอบตาราง (เรียงด้วยลิงก์) + แบ่งหน้าท้ายกรอบ
  */
 
-export function ListHeader({ title, createHref, count }: { title: string; createHref?: string | false; count?: number }) {
+/** actions: ปุ่มเพิ่มเติมก่อนปุ่มสร้าง (เช่น นำเข้า) */
+export function ListHeader({ title, createHref, count, actions }: { title: string; createHref?: string | false; count?: number; actions?: ReactNode }) {
   const countText = count === undefined ? undefined : format(texts.common.count, { n: count.toLocaleString('th-TH') })
+  const create = createHref && (
+    <ButtonLink href={createHref}>
+      <Plus aria-hidden />
+      {texts.common.create}
+    </ButtonLink>
+  )
   return (
     <PageHeader
       title={title}
       description={countText}
       actions={
-        createHref && (
-          <ButtonLink href={createHref}>
-            <Plus aria-hidden />
-            {texts.common.create}
-          </ButtonLink>
+        actions ? (
+          <span className="flex flex-wrap gap-2">
+            {actions}
+            {create}
+          </span>
+        ) : (
+          create
         )
       }
     />

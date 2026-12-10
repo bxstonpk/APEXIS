@@ -79,6 +79,17 @@ func RegisterRoutes(mux *nethttp.ServeMux, h *handlers.Handler, authenticate fun
 	handle("POST "+base+"/supplier-deposits/{invoiceID}/tax-invoices", dep(h.RecordTaxInvoice))
 	handle("PATCH "+base+"/supplier-deposits/{invoiceID}/tax-invoices/{taxInvoiceID}", dep(h.CancelTaxInvoice))
 
+	// เจ้าหนี้ยกมา (ยอดค้างจ่ายก่อนเริ่มใช้ระบบ): สร้าง / นำเข้า = ตั้งเจ้าหนี้ + ลงบัญชี -> จ่ายที่ finance
+	// -> PATCH status=cancelled (เมื่อยังไม่จ่าย); undue_vat > 0 -> รับใบกำกับภาษีภายหลัง
+	op := func(fn nethttp.HandlerFunc) nethttp.HandlerFunc { return handlers.WithKind(vo.KindOpening, fn) }
+	handle("GET "+base+"/purchase-openings", op(h.ListInvoices))
+	handle("POST "+base+"/purchase-openings", h.CreateOpening)
+	handle("POST "+base+"/purchase-openings/import", h.ImportOpenings)
+	handle("GET "+base+"/purchase-openings/{invoiceID}", op(h.GetInvoice))
+	handle("PATCH "+base+"/purchase-openings/{invoiceID}", op(h.CancelInvoice))
+	handle("POST "+base+"/purchase-openings/{invoiceID}/tax-invoices", op(h.RecordTaxInvoice))
+	handle("PATCH "+base+"/purchase-openings/{invoiceID}/tax-invoices/{taxInvoiceID}", op(h.CancelTaxInvoice))
+
 	// ใบลดหนี้ผู้ขาย (ส่งคืนสินค้า / ลดราคา) อ้างใบแจ้งหนี้เดิม: สร้าง = ลงบัญชี + ตัดยอดเจ้าหนี้ทันที -> PATCH status=cancelled
 	handle("GET "+base+"/supplier-credit-notes", h.ListCreditNotes)
 	handle("POST "+base+"/supplier-credit-notes", h.CreateCreditNote)

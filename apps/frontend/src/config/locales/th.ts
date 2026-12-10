@@ -244,6 +244,7 @@ export const th = {
         documents: 'เอกสารซื้อ',
         deposits: 'มัดจำจ่าย',
         'credit-notes': 'ใบลดหนี้ผู้ขาย',
+        openings: 'เจ้าหนี้ยกมา',
         suppliers: 'ผู้ขาย',
         reports: 'รายงาน',
         settings: 'ตั้งค่า',
@@ -260,6 +261,7 @@ export const th = {
         deposits: 'รับเงินมัดจำ',
         'billing-notes': 'ใบวางบิล',
         'credit-notes': 'ใบลดหนี้',
+        openings: 'ลูกหนี้ยกมา',
         customers: 'ลูกค้า',
         'price-groups': 'กลุ่มราคา',
         prices: 'ราคาขาย',
@@ -322,6 +324,43 @@ export const th = {
   },
 
   /** ช่องเลือกข้อมูลอ้างอิง (พิมพ์ค้นหา) */
+  /** ลูกหนี้ / เจ้าหนี้ยกมา (วันเริ่มใช้ระบบ) — ใช้ร่วมกันของแอปขายและจัดซื้อ */
+  opening: {
+    fields: {
+      date: 'วันที่ลงบัญชี',
+      dueDate: 'วันครบกำหนด',
+      reference: 'เลขที่ใบเดิม',
+      description: 'รายละเอียด',
+      amount: 'ยอดค้าง (รวม VAT)',
+      undueVat: 'ภาษียังไม่ถึงกำหนด',
+      offsetAccount: 'บัญชีคู่',
+      outstanding: 'คงค้าง',
+      settled: 'ชำระแล้ว',
+      code: 'รหัส',
+    },
+    sections: { doc: 'ข้อมูลเอกสาร', amounts: 'ยอดเงิน', file: 'ไฟล์' },
+    errors: {
+      amount: 'ยอดค้างต้องมากกว่า 0',
+      undueVat: 'ภาษีต้องไม่ติดลบและน้อยกว่ายอดค้าง',
+    },
+    import: {
+      action: 'นำเข้า CSV',
+      file: 'ไฟล์ CSV',
+      template: 'ดาวน์โหลดแบบฟอร์ม',
+      templateName: 'opening-balances.csv',
+      header: ['รหัส', 'เลขที่ใบเดิม', 'วันครบกำหนด', 'ยอดค้าง (รวม VAT)', 'ภาษียังไม่ถึงกำหนด', 'รายละเอียด'],
+      rows: '{n} รายการ · รวม {total}',
+      invalid: 'แถวที่ข้อมูลไม่ถูกต้อง: {rows}',
+      empty: 'ไม่พบรายการในไฟล์',
+      tooMany: 'นำเข้าได้ครั้งละไม่เกิน {max} รายการ',
+      submit: 'นำเข้า {n} รายการ',
+      done: 'นำเข้า {n} รายการแล้ว',
+      line: 'แถว',
+    },
+    create: 'บันทึก',
+    posted: 'บันทึก {no} แล้ว',
+  },
+
   reference: {
     placeholder: '— เลือก —',
     searching: 'กำลังค้นหา...',
@@ -437,6 +476,8 @@ export const th = {
       'sales.tax_invoice': 'ใบกำกับภาษี (บริการ ออกก่อนรับเงิน)',
       'sales.deposit': 'ใบรับเงินมัดจำ / ใบกำกับภาษี',
       'sales.billing_note': 'ใบวางบิล',
+      'sales.opening': 'ลูกหนี้ยกมา',
+      'purchasing.opening': 'เจ้าหนี้ยกมา',
     } as Record<string, string>,
     invalid: {
       prefix: 'คำนำหน้าใช้ได้เฉพาะ A–Z, 0–9, . _ / - ไม่เกิน 10 ตัว',
@@ -1550,7 +1591,7 @@ export const th = {
       newTitle: 'บันทึกรับเงิน',
       notFound: 'ไม่พบเอกสารรับเงิน',
       billingNote: 'ใบวางบิล',
-      kindBadge: { invoice: 'ขายสินค้า', service_invoice: 'ใบแจ้งหนี้', deposit: 'มัดจำ', goods: 'ซื้อสินค้า', service: 'ซื้อบริการ', wages: 'ค่าแรง', credit: 'เครดิต' } as Record<string, string>,
+      kindBadge: { invoice: 'ขายสินค้า', service_invoice: 'ใบแจ้งหนี้', deposit: 'มัดจำ', opening: 'ยกมา', goods: 'ซื้อสินค้า', service: 'ซื้อบริการ', wages: 'ค่าแรง', credit: 'เครดิต' } as Record<string, string>,
       vatUndue: 'ภาษียังไม่ถึงกำหนด {vat}',
       vatUndueHint: 'รับเงินครั้งนี้ออกใบเสร็จรับเงิน / ใบกำกับภาษี',
       taxInvoiceIssued: 'ออกใบกำกับภาษีแล้ว',
@@ -3097,6 +3138,13 @@ export const th = {
       newTitle: 'ตรวจรับงาน',
       notFound: 'ไม่พบใบตรวจรับงาน',
     },
+    openings: {
+      pageTitle: 'เจ้าหนี้ยกมา',
+      heading: 'เจ้าหนี้ยกมา',
+      newTitle: 'บันทึกเจ้าหนี้ยกมา',
+      importTitle: 'นำเข้าเจ้าหนี้ยกมา',
+      notFound: 'ไม่พบเจ้าหนี้ยกมา',
+    },
     deposits: {
       pageTitle: 'มัดจำจ่ายผู้ขาย',
       heading: 'มัดจำจ่ายผู้ขาย',
@@ -3182,7 +3230,7 @@ export const th = {
         'input-vat': 'รายงานภาษีซื้อ',
         'undue-input-vat': 'ภาษีซื้อยังไม่ถึงกำหนด',
       } as Record<string, string>,
-      kinds: { invoice: 'ซื้อสินค้า', service_invoice_with_tx: 'ซื้อบริการ', tax_invoice: 'ใบกำกับที่ได้รับ', credit_note: 'ใบลดหนี้', deposit: 'มัดจำจ่าย' } as Record<string, string>,
+      kinds: { invoice: 'ซื้อสินค้า', service_invoice_with_tx: 'ซื้อบริการ', tax_invoice: 'ใบกำกับที่ได้รับ', credit_note: 'ใบลดหนี้', deposit: 'มัดจำจ่าย', opening: 'เจ้าหนี้ยกมา' } as Record<string, string>,
       kind: 'ประเภท',
       fields: { book: 'รายงาน', asOf: 'ณ วันที่', start: 'ตั้งแต่วันที่บันทึก', end: 'ถึงวันที่' },
       columns: {
@@ -3258,7 +3306,14 @@ export const th = {
     },
     /** จุดเกิดภาษีขาย (tax point) ของเอกสาร */
     vatStatus: { output: 'ภาษีขายเกิดแล้ว', undue: 'ภาษียังไม่ถึงกำหนด', partial: 'ภาษีเกิดบางส่วน' } as Record<string, string>,
-    kinds: { invoice: 'ขายสินค้า', service_invoice: 'ใบแจ้งหนี้' } as Record<string, string>,
+    kinds: { invoice: 'ขายสินค้า', service_invoice: 'ใบแจ้งหนี้', opening: 'ลูกหนี้ยกมา' } as Record<string, string>,
+    openings: {
+      pageTitle: 'ลูกหนี้ยกมา',
+      heading: 'ลูกหนี้ยกมา',
+      newTitle: 'บันทึกลูกหนี้ยกมา',
+      importTitle: 'นำเข้าลูกหนี้ยกมา',
+      notFound: 'ไม่พบลูกหนี้ยกมา',
+    },
     columns: {
       no: 'เลขที่',
       date: 'วันที่',

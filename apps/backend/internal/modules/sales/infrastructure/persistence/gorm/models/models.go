@@ -193,7 +193,7 @@ type InvoiceModel struct {
 	CompanyID  uuid.UUID   `gorm:"type:uuid;not null;index:idx_sal_invoices_date,priority:1;uniqueIndex:uq_sal_invoices_no,priority:1;index:idx_sal_invoices_customer,priority:1"`
 	DocumentNo string      `gorm:"size:30;not null;uniqueIndex:uq_sal_invoices_no,priority:2"`
 	DocDate    time.Time   `gorm:"type:date;not null;index:idx_sal_invoices_date,priority:2"`
-	Kind       string      `gorm:"size:20;not null;default:'invoice';index:idx_sal_invoices_customer,priority:3;check:chk_sal_invoices_kind,kind IN ('invoice','service_invoice','deposit')"`
+	Kind       string      `gorm:"size:20;not null;default:'invoice';index:idx_sal_invoices_customer,priority:3;check:chk_sal_invoices_kind2,kind IN ('invoice','service_invoice','deposit','opening')"`
 	OrderID    *uuid.UUID  `gorm:"type:uuid;index"`
 	Order      *OrderModel `gorm:"foreignKey:OrderID;constraint:OnDelete:RESTRICT"`
 	PostedModel
@@ -427,6 +427,10 @@ func AutoMigrate(db *gorm.DB) error {
 		&InvoiceModel{}, &InvoiceLineModel{}, &DepositUseModel{}, &VatRecognitionModel{}, &BillingNoteModel{}, &BillingNoteInvoiceModel{},
 		&CreditNoteModel{}, &CreditNoteLineModel{}, &SettlementModel{}, &CreditModel{}, &CreditUseModel{}, &SequenceModel{},
 	); err != nil {
+		return err
+	}
+	// kind เพิ่ม opening (ลูกหนี้ยกมา): constraint ชื่อใหม่ (AutoMigrate สร้างให้) — ลบตัวเดิมที่ไม่รับ opening
+	if err := db.Exec(`ALTER TABLE sales_invoices DROP CONSTRAINT IF EXISTS chk_sal_invoices_kind`).Error; err != nil {
 		return err
 	}
 	// ขายแบบใหม่ (ตัดสินใจ 2026-11-26): ไม่มีใบส่งของแยก — ขายสินค้าตัดสต็อกพร้อมออกใบกำกับภาษีเสมอ

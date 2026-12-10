@@ -788,3 +788,17 @@ func FromDashboard(d dto.Dashboard) Dashboard {
 	}
 	return out
 }
+
+// DocumentRef: เอกสารที่สร้างจากการนำเข้า
+type DocumentRef struct {
+	ID         string `json:"id"`
+	DocumentNo string `json:"document_no"`
+}
+
+func FromDocumentRefs(rows []dto.DocumentRef) []DocumentRef {
+	out := make([]DocumentRef, len(rows))
+	for i, x := range rows {
+		out[i] = DocumentRef{ID: x.ID.String(), DocumentNo: x.DocumentNo}
+	}
+	return out
+}

@@ -213,7 +213,7 @@ export type Deposit = {
 /** GET /sales-deposits/open?customer_id= — มัดจำที่รับเงินครบแล้วและยังหักได้ */
 export type OpenDeposit = Pick<Deposit, 'id' | 'document_no' | 'date' | 'vat_rate' | 'base' | 'vat' | 'remaining_amount'>
 
-export type BillingNoteInvoice = { id: string; document_no: string; kind: 'invoice' | 'service_invoice'; date: string; due_date: string; gross: string; outstanding: string }
+export type BillingNoteInvoice = { id: string; document_no: string; kind: 'invoice' | 'service_invoice' | 'opening'; date: string; due_date: string; gross: string; outstanding: string }
 
 /** GET /billing-notes — ใบวางบิล (ไม่มีผลทางบัญชี) */
 export type BillingNote = {
@@ -272,6 +272,7 @@ export const salesApi = {
   invoices: (c: string) => `/companies/${c}/sales-invoices`,
   serviceInvoices: (c: string) => `/companies/${c}/service-invoices`,
   deposits: (c: string) => `/companies/${c}/sales-deposits`,
+  openings: (c: string) => `/companies/${c}/sales-openings`,
   billingNotes: (c: string) => `/companies/${c}/billing-notes`,
   creditNotes: (c: string) => `/companies/${c}/sales-credit-notes`,
   settings: (c: string) => `/companies/${c}/sales-settings`,
@@ -287,6 +288,8 @@ export const salesPage = (c: string, menu: string) => companyPath(c, 'sales', me
 
 /** เมนูของเอกสารขายแต่ละชนิด (ใช้สร้างลิงก์ข้ามเอกสาร) */
 export const SALE_MENU: Record<SaleKind, string> = { invoice: 'invoices', service_invoice: 'service-invoices' }
+/** เมนูของใบที่ตั้งลูกหนี้ (ใบวางบิล) — รวมลูกหนี้ยกมา */
+export const RECEIVABLE_MENU: Record<BillingNoteInvoice['kind'], string> = { ...SALE_MENU, opening: 'openings' }
 export const saleApi = (c: string, kind: SaleKind) => (kind === 'invoice' ? salesApi.invoices(c) : salesApi.serviceInvoices(c))
 
 // ---------- รายงาน (GET /reports?book=) ----------

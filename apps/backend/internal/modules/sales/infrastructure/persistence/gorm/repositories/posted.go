@@ -281,7 +281,7 @@ func (r InvoiceRow) summary() dto.InvoiceSummary {
 		Received: r.ReceivedAmount.Sub(r.CreditSettled).Sub(depGross), Credited: r.CreditedAmount, DepositGross: depGross,
 		Outstanding: r.TotalGross.Sub(r.ReceivedAmount), VatStatus: "output", VatRecognized: decimal.Zero, VatUndue: decimal.Zero,
 	}
-	if r.Kind == string(vo.KindServiceInvoice) {
+	if r.Kind == string(vo.KindServiceInvoice) || (r.Kind == string(vo.KindOpening) && r.VatDeferred.IsPositive()) {
 		undue := r.VatDeferred.Sub(r.VatRecognized).Sub(r.VatCredited)
 		out.VatRecognized, out.VatUndue = r.VatRecognized, undue
 		switch {
