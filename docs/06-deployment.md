@@ -46,8 +46,8 @@ cd apps/backend
 go run ./cmd/api reset-password owner@example.com     # หรือ ./apexis-api reset-password ...
 ```
 
-ลำดับการเริ่มโปรแกรม (`cmd/api/main.go`): โหลด config → เปิด DB → `identity.Migrate` → `organization.Migrate`
-→ สร้าง identity module → ผูก route ของ identity และ organization → `ListenAndServe`
+ลำดับการเริ่มโปรแกรม (`cmd/api/main.go`): โหลด config → เปิด DB → รัน migration ที่ยังไม่ได้รัน (§6.4)
+→ สร้างทุก module → ผูก route / hook / รายงาน / สิทธิ์ → `ListenAndServe`
 ปิดโปรแกรมด้วย SIGINT / SIGTERM แบบ graceful (รอ request ค้างได้ 10 วินาที)
 
 HTTP server timeout: read header 10s, read 30s, write 30s, idle 120s
@@ -65,9 +65,27 @@ Frontend: Next.js (ดู [08-frontend.md §8.6](08-frontend.md)) — server ข
 
 ## 6.4 Migration
 
-ตอนนี้ใช้ GORM `AutoMigrate` ทุกครั้งที่เริ่มโปรแกรม — เพิ่มตาราง / คอลัมน์ / index ได้ แต่ **ไม่ลบหรือเปลี่ยนชนิดคอลัมน์** และไม่มีประวัติ version
+Versioned migration (`internal/platform/migrate`) — รายการอยู่ที่ `cmd/api/migrations.go`
 
-ก่อนขึ้น production ควรเปลี่ยนเป็น versioned migration (เช่น goose หรือ golang-migrate) และแยกขั้นตอน migrate ออกจากการเริ่ม server
+| เรื่อง | กติกา |
+|---|---|
+| เวอร์ชัน | เวลา UTC ตอนเขียน `YYYYMMDDHHMMSS` + ชื่อ — ซ้ำ / รูปแบบผิด = เริ่มโปรแกรมไม่ได้ |
+| ตาราง `schema_migrations` | `version`, `name`, `applied_at` — รันเฉพาะเวอร์ชันที่ยังไม่มี ตามลำดับเวอร์ชัน |
+| ทรานแซกชัน | ขั้นละหนึ่งทรานแซกชัน: ล้ม = rollback ทั้งขั้น ไม่บันทึกเวอร์ชัน และหยุด (ขั้นถัดไปไม่รัน) |
+| หลาย process | ถือ `pg_advisory_lock` ระหว่างรัน — เริ่มหลาย instance พร้อมกันได้ แต่ละขั้นรันครั้งเดียว |
+| เวอร์ชันที่โค้ดไม่รู้จัก | (เช่นสลับ branch) log เตือน `database has schema migrations this build does not know` — ไม่หยุด |
+| baseline `20261210000000` | schema ทั้งระบบ ณ วันเริ่มใช้: `Migrate` (GORM `AutoMigrate`) ของทุก module + แก้ข้อมูลเดิม + สิทธิ์ที่ย้าย module + trigger ของ audit — ทำซ้ำได้ |
+| ฐานข้อมูลเดิม (ก่อนมี `schema_migrations`) | เริ่มโปรแกรมครั้งแรก = รัน baseline หนึ่งครั้ง (ปรับให้ตรง model ล่าสุดเหมือนการเริ่มแบบเดิม — ข้อมูลอยู่ครบ) แล้วบันทึกเวอร์ชัน |
+| แก้ schema หลัง baseline | **เพิ่มขั้นใหม่** ท้ายรายการ (ห้ามแก้ / ลบขั้นที่ merge แล้ว) และแก้ GORM model ให้ตรง — ฐานข้อมูลใหม่ได้ schema จาก model ใน baseline แล้วจึงรันขั้นนั้นต่อ ดังนั้นขั้นหลัง baseline ต้องรันซ้ำบน schema ที่มีของนั้นแล้วได้ (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `DROP ... IF EXISTS`) |
+| fork | ขั้นของบริษัทอยู่ใน `forkMigrations()` — ดู [09-extending.md §9.6](09-extending.md) |
+
+คำสั่ง (ใน `apps/backend`):
+
+```bash
+go run ./cmd/api migrate          # รัน migration ที่รออยู่แล้วจบ (ก่อน deploy / เปิด server)
+go run ./cmd/api migrate status   # applied / pending ทีละเวอร์ชัน
+go run ./cmd/api                  # เริ่ม server (รัน migration ที่รอก่อนเสมอ)
+```
 
 > **ฐานข้อมูล dev ที่สร้างก่อนย้ายบริษัทมา organization (2026-11-11)** ยังมีตาราง `identity_companies`,
 > `organization_company_profiles` และ FK จาก `identity_roles` / `identity_memberships` ไป `identity_companies`
@@ -84,7 +102,7 @@ Frontend: Next.js (ดู [08-frontend.md §8.6](08-frontend.md)) — server ข
 
 - [ ] Dockerfile / image สำหรับ backend
 - [ ] CI: `go vet`, `go test`, integration test กับ Postgres
-- [ ] Versioned migration
+- [x] Versioned migration (§6.4)
 - [ ] `DATABASE_SSLMODE=verify-full`, เก็บ `JWT_SECRET` ใน secret manager
 - [ ] CORS (เมื่อมี frontend), rate limit ที่ `/auth/tokens`
 - [ ] Audit log ของการแก้ข้อมูล

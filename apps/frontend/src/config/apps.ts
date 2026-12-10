@@ -1,3 +1,4 @@
+import { brand } from './brand'
 import {
   Armchair,
   BookOpenCheck,
@@ -292,5 +293,5 @@ export function companyPath(companyId: string, ...segments: string[]): string {
 
 /** ชื่อแท็บของเบราว์เซอร์ที่ใช้เปิดแอป — กดไอคอนเดิมซ้ำ = กลับไปแท็บเดิม ไม่เปิดแท็บซ้ำ */
 export function appWindowName(companyId: string, app: AppKey): string {
-  return `apexis-${companyId}-${app}`
+  return `${brand.key}-${companyId}-${app}`
 }

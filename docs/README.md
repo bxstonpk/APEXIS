@@ -18,6 +18,7 @@ APEXIS คือระบบ ERP แบบ multi-company (หนึ่งผู�
 | 6 | [Deployment & Operations](06-deployment.md) | config / env, การรัน, migration, ข้อควรทำก่อนขึ้น production |
 | 7 | [Status & Roadmap](07-status-roadmap.md) | สถานะแต่ละส่วน, ข้อเบี่ยงเบนจากสเปก, งานค้าง |
 | 8 | [Frontend](08-frontend.md) | React component, ข้อความจาก config, Tailwind, หน้า login |
+| 9 | [แตกระบบเป็นของบริษัท](09-extending.md) | fork, เพิ่ม module / แอป, จุดเชื่อม, แบรนด์, migration ของ fork |
 
 ## ภาพรวมสถานะ
 
@@ -34,7 +35,7 @@ APEXIS คือระบบ ERP แบบ multi-company (หนึ่งผู�
 | Backend — platform (config, database, httpx, listing, numeric, reports) | ✅ ใช้ร่วมกันทุก module |
 | Frontend (`apps/frontend`) — React + Tailwind | 🟡 หน้า login + หน้าหลักชั่วคราว, มี test |
 | `services/` | ⬜ ยังว่าง |
-| CI/CD, Dockerfile, versioned migration, audit log | ⬜ ยังไม่มี |
+| CI/CD, Dockerfile | ⬜ ยังไม่มี (versioned migration / audit log มีแล้ว) |
 
 ## โครงสร้าง repo
 

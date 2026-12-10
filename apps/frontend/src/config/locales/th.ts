@@ -1,3 +1,5 @@
+import { brand } from '../brand'
+
 /**
  * ข้อความทั้งหมดที่แสดงบนหน้าจอ (ภาษาไทย)
  *
@@ -8,11 +10,11 @@
  */
 export const th = {
   app: {
-    name: 'APEXIS',
+    name: brand.name,
     tagline: 'ระบบบริหารจัดการองค์กร',
     /** ภาพแผงแบรนด์หน้า login (ในภาพมีข้อความ — alt จึงบอกข้อความเดียวกัน) */
-    loginHeroAlt: 'APEXIS — ERP สำหรับธุรกิจไทย: ทุกงานของธุรกิจในระบบเดียว เอกสารเดินต่อกันอัตโนมัติตั้งแต่ใบเสนอราคาจนถึงงบการเงิน',
-    logoAlt: 'APEXIS — Enterprise Resource Planning',
+    loginHeroAlt: `${brand.name} — ERP สำหรับธุรกิจไทย: ทุกงานของธุรกิจในระบบเดียว เอกสารเดินต่อกันอัตโนมัติตั้งแต่ใบเสนอราคาจนถึงงบการเงิน`,
+    logoAlt: `${brand.name} — Enterprise Resource Planning`,
   },
 
   common: {
@@ -3703,7 +3705,7 @@ export const th = {
   },
 
   footer: {
-    copyright: '© {year} APEXIS',
+    copyright: `© {year} ${brand.name}`,
   },
 
   payroll: {
