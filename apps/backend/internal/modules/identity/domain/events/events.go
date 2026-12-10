@@ -55,6 +55,16 @@ type MemberStatusChanged struct {
 func (e MemberStatusChanged) EventName() string     { return "identity.member.status_changed" }
 func (e MemberStatusChanged) OccurredAt() time.Time { return e.At }
 
+type MemberPasswordReset struct {
+	CompanyID vo.CompanyID
+	UserID    vo.UserID
+	By        vo.UserID
+	At        time.Time
+}
+
+func (e MemberPasswordReset) EventName() string     { return "identity.member.password_reset" }
+func (e MemberPasswordReset) OccurredAt() time.Time { return e.At }
+
 type RoleChanged struct {
 	CompanyID vo.CompanyID
 	RoleID    vo.RoleID

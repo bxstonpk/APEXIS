@@ -45,5 +45,7 @@ var (
 	ErrMembershipInactive  = errors.New("membership is inactive")
 	ErrInvalidMemberStatus = errors.New("invalid membership status")
 	ErrCannotModifySelf    = errors.New("cannot modify your own membership")
-	ErrForbidden           = errors.New("permission denied")
+	// ErrUserInOtherCompanies: บัญชีที่เป็นสมาชิกบริษัทอื่นด้วย — ผู้ดูแลบริษัทเดียวรีเซ็ตรหัสผ่านไม่ได้ (กันยึดบัญชีข้ามบริษัท)
+	ErrUserInOtherCompanies = errors.New("user is a member of other companies")
+	ErrForbidden            = errors.New("permission denied")
 )

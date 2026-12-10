@@ -35,6 +35,17 @@ go run ./cmd/api
 curl http://localhost:8080/healthz   # 200
 ```
 
+### ผู้ใช้ลืมรหัสผ่าน
+
+- พนักงาน: ผู้ดูแลบริษัทรีเซ็ตที่หน้าสมาชิก (ส่วน "รหัสผ่าน")
+- owner / ผู้ดูแลระบบ หรือบัญชีที่เป็นสมาชิกหลายบริษัท: ผู้ดูแลเซิร์ฟเวอร์รันคำสั่งด้านล่าง (ใช้ `.env` เดียวกับ API) แล้วพิมพ์รหัสผ่านชั่วคราว
+  (อ่านจาก stdin — ไม่อยู่ในประวัติคำสั่ง) ผู้ใช้ต้องเปลี่ยนรหัสผ่านเองหลังเข้าสู่ระบบ
+
+```bash
+cd apps/backend
+go run ./cmd/api reset-password owner@example.com     # หรือ ./apexis-api reset-password ...
+```
+
 ลำดับการเริ่มโปรแกรม (`cmd/api/main.go`): โหลด config → เปิด DB → `identity.Migrate` → `organization.Migrate`
 → สร้าง identity module → ผูก route ของ identity และ organization → `ListenAndServe`
 ปิดโปรแกรมด้วย SIGINT / SIGTERM แบบ graceful (รอ request ค้างได้ 10 วินาที)

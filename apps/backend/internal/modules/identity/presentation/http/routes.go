@@ -40,4 +40,5 @@ func RegisterRoutes(mux *nethttp.ServeMux, h *handlers.Handler, mw *handlers.Mid
 	mux.Handle("GET /api/v1/companies/{companyID}/members/{userID}", auth(h.GetMember))
 	mux.Handle("PATCH /api/v1/companies/{companyID}/members/{userID}", auth(h.UpdateMember)) // {"status": ...}
 	mux.Handle("PUT /api/v1/companies/{companyID}/members/{userID}/roles", auth(h.AssignMemberRoles))
+	mux.Handle("PUT /api/v1/companies/{companyID}/members/{userID}/password", auth(h.ResetMemberPassword))
 }

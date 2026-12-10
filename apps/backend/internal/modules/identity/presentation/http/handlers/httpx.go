@@ -54,6 +54,7 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	{Err: domain.ErrSystemRoleImmutable, Status: http.StatusUnprocessableEntity},
 	{Err: domain.ErrRoleCompanyMismatch, Status: http.StatusUnprocessableEntity},
 	{Err: domain.ErrCannotModifySelf, Status: http.StatusUnprocessableEntity},
+	{Err: domain.ErrUserInOtherCompanies, Status: http.StatusUnprocessableEntity},
 }, requests.ErrValidation)
 
 func pathCompanyID(r *http.Request) (vo.CompanyID, error) {

@@ -106,6 +106,31 @@ func (r *MembershipRepository) CompanyIDsOf(ctx context.Context, userID vo.UserI
 	return out, nil
 }
 
+func (r *MembershipRepository) CountOtherCompanies(ctx context.Context, userID vo.UserID, except vo.CompanyID) (int64, error) {
+	var n int64
+	err := database.Conn(ctx, r.db).Model(&models.MembershipModel{}).
+		Where("user_id = ? AND company_id <> ?", uuid.UUID(userID), uuid.UUID(except)).
+		Count(&n).Error
+	return n, err
+}
+
+func (r *MembershipRepository) MarkPasswordReset(ctx context.Context, companyID vo.CompanyID, userID vo.UserID, at time.Time) error {
+	tx, err := database.TxConn(ctx)
+	if err != nil {
+		return err
+	}
+	res := tx.Model(&models.MembershipModel{}).
+		Where("company_id = ? AND user_id = ?", uuid.UUID(companyID), uuid.UUID(userID)).
+		Updates(map[string]any{"password_reset_at": at, "updated_at": at})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrMembershipNotFound
+	}
+	return nil
+}
+
 // MemberNames — 1 query: memberships JOIN users (เฉพาะสมาชิก active)
 func (r *MembershipRepository) MemberNames(ctx context.Context, companyID vo.CompanyID, userIDs []vo.UserID) (map[vo.UserID]string, error) {
 	out := make(map[vo.UserID]string, len(userIDs))

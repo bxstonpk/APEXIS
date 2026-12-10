@@ -11,6 +11,7 @@ export type ListMeta = { page: number; page_size: number; total: number }
  * อ่านข้อมูลจาก backend ใน server component — เรียกตรงพร้อม token จาก cookie (ไม่ต้องผ่าน /api/v1 proxy)
  *
  * - ไม่มี session → ไปหน้า login; backend ตอบ 401 → ลบ cookie แล้วไปหน้า login
+ * - backend ตอบ 403 password_change_required (ผู้ดูแลรีเซ็ตรหัสผ่านระหว่างที่ยังเข้าสู่ระบบอยู่) → หน้าเปลี่ยนรหัสผ่าน
  * - error อื่น → throw ApiError (ใช้ errorMessage() แสดงข้อความจาก config)
  * - ใช้กับการอ่าน (GET) เท่านั้น — การเขียนทำจาก client ผ่าน /api/v1 (มีตรวจ origin)
  */
@@ -33,6 +34,7 @@ export async function backendGet<T>(path: string, query?: URLSearchParams): Prom
   const payload = (await res.json().catch(() => null)) as
     | { data: T; meta?: ListMeta; error?: { code?: string; message?: string } }
     | null
+  if (res.status === 403 && payload?.error?.code === 'password_change_required') redirect(appConfig.routes.passwordRequired)
   if (!res.ok || !payload) {
     throw new ApiError(res.status, payload?.error?.code ?? 'unknown', payload?.error?.message ?? res.statusText)
   }

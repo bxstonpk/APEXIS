@@ -25,6 +25,8 @@ export const appConfig = {
     changePassword: '/change-password',
     /** route handler ที่ลบ cookie แล้วพาไปหน้า login (ใช้เมื่อ backend ตอบ 401 ระหว่าง render ฝั่ง server) */
     sessionExpired: '/api/session/expired',
+    /** route handler ที่ตั้งสถานะ "ต้องเปลี่ยนรหัสผ่าน" ใน cookie (backend ตอบ 403 password_change_required — ผู้ดูแลรีเซ็ตรหัสผ่าน) */
+    passwordRequired: '/api/session/password-required',
     companies: '/companies',
     newCompany: '/companies/new',
   },

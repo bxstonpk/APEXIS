@@ -152,6 +152,18 @@ func (r AssignRoles) ToInput(actor vo.UserID, company vo.CompanyID, user vo.User
 	return dto.AssignMemberRolesInput{ActorID: actor, CompanyID: company, UserID: user, RoleIDs: ids}, nil
 }
 
+// PUT /api/v1/companies/{companyID}/members/{userID}/password — ผู้ดูแลตั้งรหัสผ่านชั่วคราวให้
+type ResetMemberPassword struct {
+	Password string `json:"password"`
+}
+
+func (r ResetMemberPassword) ToInput(actor vo.UserID, company vo.CompanyID, user vo.UserID) (dto.ResetMemberPasswordInput, error) {
+	if err := required(map[string]string{"password": r.Password}); err != nil {
+		return dto.ResetMemberPasswordInput{}, err
+	}
+	return dto.ResetMemberPasswordInput{ActorID: actor, CompanyID: company, UserID: user, Password: r.Password}, nil
+}
+
 // PATCH /api/v1/companies/{companyID}/members/{userID} — แก้บางส่วนของ member (ตอนนี้คือ status)
 type UpdateMember struct {
 	Status string `json:"status"`

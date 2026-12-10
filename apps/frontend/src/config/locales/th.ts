@@ -607,6 +607,7 @@ export const th = {
       account: 'บัญชีผู้ใช้',
       roles: 'บทบาท',
       status: 'สถานะการเข้าใช้งาน',
+      password: 'รหัสผ่าน',
     },
     fields: {
       email: 'อีเมล',
@@ -632,6 +633,11 @@ export const th = {
     activated: 'เปิดใช้งาน {name} แล้ว',
     added: 'เพิ่ม {name} เป็นสมาชิกแล้ว',
     rolesSaved: 'บันทึกบทบาทของ {name} แล้ว',
+    resetPassword: {
+      submit: 'รีเซ็ตรหัสผ่าน',
+      confirm: 'ตั้งรหัสผ่านชั่วคราวให้ {name}?\nรหัสผ่านเดิมจะใช้ไม่ได้ และผู้ใช้ต้องเปลี่ยนรหัสผ่านเองหลังเข้าสู่ระบบ',
+      done: 'รีเซ็ตรหัสผ่านของ {name} แล้ว',
+    },
   },
 
   roles: {
@@ -917,6 +923,7 @@ export const th = {
       fiscal_period_id: 'งวดบัญชี',
       role_id: 'บทบาท',
       permission: 'สิทธิ์',
+      password_reset_at: 'รีเซ็ตรหัสผ่านเมื่อ',
       tax_id: 'เลขประจำตัวผู้เสียภาษี',
       branch_no: 'สาขาที่',
       address: 'ที่อยู่',
@@ -4106,6 +4113,7 @@ export const th = {
     user_is_already_a_member_of_company: 'ผู้ใช้นี้เป็นสมาชิกของบริษัทอยู่แล้ว',
     membership_is_inactive: 'สมาชิกถูกพักใช้งาน',
     cannot_modify_your_own_membership: 'แก้ไขบทบาทหรือสถานะของตัวเองไม่ได้',
+    user_is_a_member_of_other_companies: 'ผู้ใช้นี้เป็นสมาชิกบริษัทอื่นด้วย จึงรีเซ็ตรหัสผ่านจากบริษัทนี้ไม่ได้',
     business_unit_not_found: 'ไม่พบหน่วยธุรกิจ',
     department_not_found: 'ไม่พบแผนก',
     cost_center_not_found: 'ไม่พบศูนย์ต้นทุน',

@@ -130,6 +130,13 @@ type AssignMemberRolesInput struct {
 	RoleIDs   []vo.RoleID
 }
 
+type ResetMemberPasswordInput struct {
+	ActorID   vo.UserID
+	CompanyID vo.CompanyID
+	UserID    vo.UserID
+	Password  string
+}
+
 type ChangeMemberStatusInput struct {
 	ActorID   vo.UserID
 	CompanyID vo.CompanyID
