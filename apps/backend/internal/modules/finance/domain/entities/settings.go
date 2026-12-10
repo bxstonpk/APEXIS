@@ -22,11 +22,14 @@ type Settings struct {
 	WhtReceivedAccountID *vo.GLAccountID // ภาษีถูกหัก ณ ที่จ่าย (สินทรัพย์)
 	WhtPnd3AccountID     *vo.GLAccountID // ภาษีหัก ณ ที่จ่ายค้างจ่าย ภ.ง.ด.3
 	WhtPnd53AccountID    *vo.GLAccountID // ภาษีหัก ณ ที่จ่ายค้างจ่าย ภ.ง.ด.53
+	// บัญชีเริ่มต้นของรายการบัญชีจากรายการธนาคาร (หน้ากระทบยอด) — เงินออก = ค่าธรรมเนียม, เงินเข้า = ดอกเบี้ยรับ
+	BankFeeAccountID        *vo.GLAccountID
+	InterestIncomeAccountID *vo.GLAccountID
 }
 
 func (s Settings) AccountIDs() []vo.GLAccountID {
 	var out []vo.GLAccountID
-	for _, p := range []*vo.GLAccountID{s.WhtReceivedAccountID, s.WhtPnd3AccountID, s.WhtPnd53AccountID} {
+	for _, p := range []*vo.GLAccountID{s.WhtReceivedAccountID, s.WhtPnd3AccountID, s.WhtPnd53AccountID, s.BankFeeAccountID, s.InterestIncomeAccountID} {
 		if p != nil {
 			out = append(out, *p)
 		}

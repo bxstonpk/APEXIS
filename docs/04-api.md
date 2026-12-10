@@ -548,7 +548,9 @@ prefix: `/api/v1/companies/{companyID}` — การเขียนทุกต
 ```jsonc
 // PUT /finance-settings
 { "receipt_journal_id": "<CRJ>", "payment_journal_id": "<CDJ>", "transfer_journal_id": "<GEN>",
-  "wht_received_account_id": "…", "wht_pnd3_account_id": "…", "wht_pnd53_account_id": "…" }
+  "wht_received_account_id": "…", "wht_pnd3_account_id": "…", "wht_pnd53_account_id": "…",
+  // บัญชีเริ่มต้นของการบันทึกบัญชีจากรายการธนาคาร (หน้าเว็บเลือกให้ — backend ไม่บังคับ); บริษัทใหม่ได้ 5310010000 / 4201000000
+  "bank_fee_account_id": "…", "interest_income_account_id": "…" }
 // POST /receipts — รับชำระหนี้: wht = ภาษีที่ลูกค้าหัก (ไม่ส่ง = 0); ยอดรวม methods = ยอดรวม lines - wht
 { "kind": "customer", "customer_id": "…", "date": "2026-03-20",
   "lines": [ { "invoice_id": "…", "amount": "321", "wht": "9" } ],

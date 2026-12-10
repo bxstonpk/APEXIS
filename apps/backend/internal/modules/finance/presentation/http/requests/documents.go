@@ -159,7 +159,7 @@ type ReceiptLine struct {
 	AccountID   *string  `json:"account_id"` // รับเงินอื่น
 	Description string   `json:"description"`
 	Amount      *Decimal `json:"amount"`
-	Wht         *Decimal `json:"wht"` // ภาษีที่ลูกค้าหัก ณ ที่จ่าย (ไม่ส่ง = 0)
+	Wht         *Decimal `json:"wht"`    // ภาษีที่ลูกค้าหัก ณ ที่จ่าย (ไม่ส่ง = 0)
 	Credit      bool     `json:"credit"` // true = invoice_id คือ id เครดิตของคู่ค้า (หักกลบ / รับเงินคืน)
 }
 
@@ -362,12 +362,14 @@ func (r Cancel) Validate() error {
 
 // Settings: PUT /finance-settings (ทุก field ไม่บังคับ — null = ไม่ได้ตั้ง)
 type Settings struct {
-	ReceiptJournalID     *string `json:"receipt_journal_id"`
-	PaymentJournalID     *string `json:"payment_journal_id"`
-	TransferJournalID    *string `json:"transfer_journal_id"`
-	WhtReceivedAccountID *string `json:"wht_received_account_id"`
-	WhtPnd3AccountID     *string `json:"wht_pnd3_account_id"`
-	WhtPnd53AccountID    *string `json:"wht_pnd53_account_id"`
+	ReceiptJournalID        *string `json:"receipt_journal_id"`
+	PaymentJournalID        *string `json:"payment_journal_id"`
+	TransferJournalID       *string `json:"transfer_journal_id"`
+	WhtReceivedAccountID    *string `json:"wht_received_account_id"`
+	WhtPnd3AccountID        *string `json:"wht_pnd3_account_id"`
+	WhtPnd53AccountID       *string `json:"wht_pnd53_account_id"`
+	BankFeeAccountID        *string `json:"bank_fee_account_id"`
+	InterestIncomeAccountID *string `json:"interest_income_account_id"`
 }
 
 func (r Settings) ToSettings() (entities.Settings, error) {
@@ -388,7 +390,8 @@ func (r Settings) ToSettings() (entities.Settings, error) {
 		raw  *string
 		dst  **vo.GLAccountID
 	}{{"wht_received_account_id", r.WhtReceivedAccountID, &out.WhtReceivedAccountID},
-		{"wht_pnd3_account_id", r.WhtPnd3AccountID, &out.WhtPnd3AccountID}, {"wht_pnd53_account_id", r.WhtPnd53AccountID, &out.WhtPnd53AccountID}} {
+		{"wht_pnd3_account_id", r.WhtPnd3AccountID, &out.WhtPnd3AccountID}, {"wht_pnd53_account_id", r.WhtPnd53AccountID, &out.WhtPnd53AccountID},
+		{"bank_fee_account_id", r.BankFeeAccountID, &out.BankFeeAccountID}, {"interest_income_account_id", r.InterestIncomeAccountID, &out.InterestIncomeAccountID}} {
 		if *a.dst, err = optID[vo.GLAccountID](a.name, a.raw); err != nil {
 			return out, err
 		}

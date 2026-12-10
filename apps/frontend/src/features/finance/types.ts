@@ -97,6 +97,8 @@ export type FinanceSettings = {
   wht_received_account_id: string | null
   wht_pnd3_account_id: string | null
   wht_pnd53_account_id: string | null
+  bank_fee_account_id: string | null
+  interest_income_account_id: string | null
 }
 
 export type OpenInvoice = {

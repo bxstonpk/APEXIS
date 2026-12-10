@@ -38,6 +38,7 @@ func SettingsToModel(companyID vo.CompanyID, s entities.Settings) models.Setting
 		CompanyID: uuid.UUID(companyID), ReceiptJournalID: OptUUID(s.ReceiptJournalID), PaymentJournalID: OptUUID(s.PaymentJournalID),
 		TransferJournalID: OptUUID(s.TransferJournalID), WhtReceivedAccountID: OptUUID(s.WhtReceivedAccountID),
 		WhtPnd3AccountID: OptUUID(s.WhtPnd3AccountID), WhtPnd53AccountID: OptUUID(s.WhtPnd53AccountID),
+		BankFeeAccountID: OptUUID(s.BankFeeAccountID), InterestIncomeAccountID: OptUUID(s.InterestIncomeAccountID),
 	}
 }
 
@@ -46,6 +47,7 @@ func SettingsToEntity(m models.SettingsModel) entities.Settings {
 		ReceiptJournalID: OptID[vo.JournalID](m.ReceiptJournalID), PaymentJournalID: OptID[vo.JournalID](m.PaymentJournalID),
 		TransferJournalID: OptID[vo.JournalID](m.TransferJournalID), WhtReceivedAccountID: OptID[vo.GLAccountID](m.WhtReceivedAccountID),
 		WhtPnd3AccountID: OptID[vo.GLAccountID](m.WhtPnd3AccountID), WhtPnd53AccountID: OptID[vo.GLAccountID](m.WhtPnd53AccountID),
+		BankFeeAccountID: OptID[vo.GLAccountID](m.BankFeeAccountID), InterestIncomeAccountID: OptID[vo.GLAccountID](m.InterestIncomeAccountID),
 	}
 }
 

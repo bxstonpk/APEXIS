@@ -15,6 +15,7 @@ import {
   postBody,
   postDifference,
   postLineValid,
+  presetLine,
   shiftMonth,
   type BookRow,
   type StatementRow,
@@ -196,6 +197,30 @@ describe('กระทบยอดธนาคาร', () => {
     await user.click(screen.getByText(t.matches.title))
     await user.click(screen.getByRole('button', { name: t.actions.unmatch }))
     expect(confirm).toHaveBeenCalledWith(t.confirm.unmatchEntry)
+  })
+
+  it('บัญชีเริ่มต้น: เงินออก = ค่าธรรมเนียม, เงินเข้า = ดอกเบี้ยรับ; บรรทัดสำเร็จรูปเติมยอดที่ทำให้สมดุล', async () => {
+    const acc = (id: string) => ({ id, code: id, name: id })
+    const defaults = { fee: acc('fee'), interest: acc('int'), whtReceived: acc('wht') }
+    expect(initialPostLine('-50', 'l1', defaults).account?.id).toBe('fee')
+    expect(initialPostLine('99', 'l1', defaults).account?.id).toBe('int')
+    expect(initialPostLine('99', 'l1', { ...defaults, interest: null }).account).toBeNull()
+    expect(presetLine('k', acc('wht'), -1_000_000n)).toMatchObject({ debit: '1', credit: '' })
+    expect(presetLine('k', acc('int'), 500_000n)).toMatchObject({ debit: '', credit: '0.5' })
+    expect(presetLine('k', acc('x'), 0n)).toMatchObject({ debit: '', credit: '' })
+
+    // ดอกเบี้ย 100 ถูกหัก 1 → ธนาคารรับ 99: แก้ดอกเบี้ยเป็น 100 แล้วกด "ภาษีถูกหัก" = เดบิต 1
+    const user = userEvent.setup()
+    render(<ReconWorkspace companyId="c1" data={workspace({ statement: [stmt('s5', '99')] })} canManage importHref="/import" docBase="/docs" postDefaults={defaults} />)
+    await user.click(within(screen.getByRole('region', { name: t.statement })).getByRole('button', { name: new RegExp(t.actions.post) }))
+    const form = screen.getByRole('region', { name: t.post.title })
+    expect(within(form).getByRole('button', { name: `${t.post.account} บรรทัด 1` })).toHaveTextContent('int')
+    const credit = within(form).getByRole('textbox', { name: `${t.post.credit} บรรทัด 1` })
+    await user.clear(credit)
+    await user.type(credit, '100')
+    await user.click(within(form).getByRole('button', { name: t.post.presets.whtReceived }))
+    expect(within(form).getByRole('textbox', { name: `${t.post.debit} บรรทัด 2` })).toHaveValue('1')
+    expect(within(form).getByRole('button', { name: t.post.presets.fee })).toBeInTheDocument()
   })
 
   it('อ่านอย่างเดียว: ไม่มีช่องเลือก / ปุ่มจับคู่อัตโนมัติ / ปิดกระทบยอด', () => {

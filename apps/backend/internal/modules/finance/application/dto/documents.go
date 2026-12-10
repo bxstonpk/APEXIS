@@ -252,12 +252,14 @@ type WhtType struct {
 }
 
 type Settings struct {
-	ReceiptJournalID     *string
-	PaymentJournalID     *string
-	TransferJournalID    *string
-	WhtReceivedAccountID *string
-	WhtPnd3AccountID     *string
-	WhtPnd53AccountID    *string
+	ReceiptJournalID        *string
+	PaymentJournalID        *string
+	TransferJournalID       *string
+	WhtReceivedAccountID    *string
+	WhtPnd3AccountID        *string
+	WhtPnd53AccountID       *string
+	BankFeeAccountID        *string
+	InterestIncomeAccountID *string
 }
 
 type OpenInvoice struct {

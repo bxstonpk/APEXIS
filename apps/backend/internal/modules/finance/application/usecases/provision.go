@@ -16,6 +16,8 @@ const (
 	codeWhtReceived     = "1106030000" // ภาษีถูกหัก ณ ที่จ่ายรอนำเครดิต
 	codeWhtPnd3         = "2102020700" // ภาษีเงินได้หัก ณ ที่จ่าย ภงด.3
 	codeWhtPnd53        = "2102020800" // ภาษีเงินได้หัก ณ ที่จ่าย ภงด.53
+	codeBankFee         = "5310010000" // ค่าธรรมเนียมธนาคาร
+	codeInterestIncome  = "4201000000" // ดอกเบี้ยรับ
 )
 
 // Provision ตั้งค่าการเงินเริ่มต้นของบริษัทใหม่ (สมุดรับ / จ่าย / โอน, บัญชีภาษีหัก ณ ที่จ่าย)
@@ -23,7 +25,7 @@ const (
 // query: บัญชีตามรหัส 1 + สมุดตามรหัส 1 + UPSERT ค่าตั้ง 1
 func (uc *SettingsUseCases) Provision(ctx context.Context, companyID vo.CompanyID, _ integration.BusinessType) error {
 	return uc.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		accounts, err := uc.ledger.AccountsByCode(ctx, companyID, []string{codeWhtReceived, codeWhtPnd3, codeWhtPnd53})
+		accounts, err := uc.ledger.AccountsByCode(ctx, companyID, []string{codeWhtReceived, codeWhtPnd3, codeWhtPnd53, codeBankFee, codeInterestIncome})
 		if err != nil {
 			return err
 		}
@@ -32,12 +34,14 @@ func (uc *SettingsUseCases) Provision(ctx context.Context, companyID vo.CompanyI
 			return err
 		}
 		return uc.settings.Save(ctx, companyID, entities.Settings{
-			ReceiptJournalID:     pick(journals, codeReceiptJournal),
-			PaymentJournalID:     pick(journals, codePaymentJournal),
-			TransferJournalID:    pick(journals, codeTransferJournal),
-			WhtReceivedAccountID: pick(accounts, codeWhtReceived),
-			WhtPnd3AccountID:     pick(accounts, codeWhtPnd3),
-			WhtPnd53AccountID:    pick(accounts, codeWhtPnd53),
+			ReceiptJournalID:        pick(journals, codeReceiptJournal),
+			PaymentJournalID:        pick(journals, codePaymentJournal),
+			TransferJournalID:       pick(journals, codeTransferJournal),
+			WhtReceivedAccountID:    pick(accounts, codeWhtReceived),
+			WhtPnd3AccountID:        pick(accounts, codeWhtPnd3),
+			WhtPnd53AccountID:       pick(accounts, codeWhtPnd53),
+			BankFeeAccountID:        pick(accounts, codeBankFee),
+			InterestIncomeAccountID: pick(accounts, codeInterestIncome),
 		})
 	})
 }
