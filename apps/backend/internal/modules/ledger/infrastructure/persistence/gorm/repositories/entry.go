@@ -34,6 +34,9 @@ func (r *EntryRepository) Create(ctx context.Context, e *entities.Entry) error {
 	}
 	m := gp.EntryToModel(e)
 	if err := tx.Omit(clause.Associations).Create(&m).Error; err != nil {
+		if database.UniqueConstraint(err) == "uq_ledger_entries_opening" {
+			return domain.ErrOpeningExists // กันการลงยกมาซ้อนกัน 2 คำขอ (ด่านสุดท้าย)
+		}
 		if database.IsUniqueViolation(err) {
 			return domain.ErrEntryNoUsed // เลขที่ซ้ำ — เกิดได้เมื่อเปลี่ยนรูปแบบเลขที่ของสมุดจนชนเลขเดิม
 		}
@@ -124,25 +127,26 @@ func (r *EntryRepository) FindForUpdate(ctx context.Context, companyID vo.Compan
 }
 
 type entryRow struct {
-	ID             uuid.UUID
-	EntryNo        *string
-	EntryDate      time.Time
-	JournalID      uuid.UUID
-	JournalCode    string
-	JournalName    string
-	Description    string
-	Reference      string
-	Status         string
-	TotalDebit     decimal.Decimal
-	TotalCredit    decimal.Decimal
-	PostedAt       *time.Time
-	FiscalPeriodID *uuid.UUID
-	ReversalOfID   *uuid.UUID
-	ReversedByID   *uuid.UUID
-	CreatedBy      uuid.UUID
-	PostedBy       *uuid.UUID
+	ID              uuid.UUID
+	EntryNo         *string
+	EntryDate       time.Time
+	JournalID       uuid.UUID
+	JournalCode     string
+	JournalName     string
+	Description     string
+	Reference       string
+	Status          string
+	TotalDebit      decimal.Decimal
+	TotalCredit     decimal.Decimal
+	PostedAt        *time.Time
+	FiscalPeriodID  *uuid.UUID
+	ReversalOfID    *uuid.UUID
+	ReversedByID    *uuid.UUID
+	CreatedBy       uuid.UUID
+	PostedBy        *uuid.UUID
 	AdjustingPeriod bool
 	IsClosing       bool
+	IsOpening       bool
 	Template        string
 	AutoReverse     bool
 	IsAutoReversal  bool
@@ -159,7 +163,7 @@ func (r entryRow) summary() dto.EntrySummary {
 		Journal:     dto.Ref{ID: r.JournalID.String(), Code: r.JournalCode, Name: r.JournalName},
 		Description: r.Description, Reference: r.Reference, Status: r.Status,
 		TotalDebit: r.TotalDebit, TotalCredit: r.TotalCredit, PostedAt: r.PostedAt,
-		AdjustingPeriod: r.AdjustingPeriod, Closing: r.IsClosing, Template: r.Template,
+		AdjustingPeriod: r.AdjustingPeriod, Closing: r.IsClosing, Opening: r.IsOpening, Template: r.Template,
 		AutoReverse: r.AutoReverse, AutoReversal: r.IsAutoReversal,
 	}
 	if r.EntryNo != nil {
@@ -176,7 +180,7 @@ func (r entryRow) summary() dto.EntrySummary {
 
 const entrySummaryColumns = `e.id, e.entry_no, e.entry_date, e.journal_id, j.code AS journal_code, j.name AS journal_name,
 	e.description, e.reference, e.status, e.total_debit, e.total_credit, e.posted_at,
-	e.adjusting_period, e.is_closing, e.template, e.auto_reverse, e.is_auto_reversal,
+	e.adjusting_period, e.is_closing, e.is_opening, e.template, e.auto_reverse, e.is_auto_reversal,
 	rv.id AS rev_id, rv.entry_no AS rev_no, rv.entry_date AS rev_date, rv.status AS rev_status`
 
 // base: รายการ JOIN สมุด + LEFT JOIN รายการกลับอัตโนมัติ (1:1)
@@ -185,6 +189,19 @@ func (r *EntryRepository) base(ctx context.Context, companyID vo.CompanyID) *gor
 		Joins("JOIN ledger_journals AS j ON j.id = e.journal_id").
 		Joins("LEFT JOIN ledger_journal_entries AS rv ON rv.id = e.auto_reversal_id").
 		Where("e.company_id = ?", uuidOf(companyID))
+}
+
+// ActiveOpening: id ของงบทดลองยกมาที่ผ่านแล้ว (nil = ยังไม่มี) — ใช้ partial unique index uq_ledger_entries_opening
+func (r *EntryRepository) ActiveOpening(ctx context.Context, companyID vo.CompanyID) (*vo.EntryID, error) {
+	var ids []uuid.UUID
+	err := database.Conn(ctx, r.db).Model(&models.EntryModel{}).
+		Where("company_id = ? AND is_opening AND status = ?", uuidOf(companyID), vo.EntryPosted).
+		Limit(1).Pluck("id", &ids).Error
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	id := vo.EntryID(ids[0])
+	return &id, nil
 }
 
 // PendingAutoReversals: รายการกลับอัตโนมัติที่ยังรอผ่าน (draft) ลงวันที่ไม่เกิน until — เรียงตามวันที่

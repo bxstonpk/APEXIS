@@ -88,7 +88,7 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	// กฎของ module อื่น (เช่น ledger ปฏิเสธรายการปรับปรุงสิ้นงวด) — ข้อความมาจาก domain error ของ module นั้น
 	{Err: integration.ErrRejected, Status: http.StatusUnprocessableEntity},
 }, requests.ErrValidation, domain.ErrInvalidQuantity, domain.ErrInvalidLine, domain.ErrItemNotFound,
-	domain.ErrItemNotStocked, domain.ErrInsufficientStock, domain.ErrStockAlreadyUsed,
+	domain.ErrWarehouseNotFound, domain.ErrWarehouseInactive, domain.ErrItemNotStocked, domain.ErrInsufficientStock, domain.ErrStockAlreadyUsed,
 	domain.ErrAccountInvalid, domain.ErrSettingsMissing, domain.ErrCountCostRequired, integration.ErrRejected)
 
 // serve: อ่าน actor (user + {companyID}) -> fn -> เขียน response (fn คืน body ที่ห่อ envelope แล้ว หรือ nil สำหรับ 204)

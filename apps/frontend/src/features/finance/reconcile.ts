@@ -15,9 +15,12 @@ export type StatementRow = {
   match: MatchRef | null
 }
 
+/** source = opening: รายการค้างยกมา (entry_id / line_no = null, ใช้ opening_item_id) */
 export type BookRow = {
-  entry_id: string
-  line_no: number
+  source?: 'ledger' | 'opening'
+  entry_id: string | null
+  line_no: number | null
+  opening_item_id?: string | null
   entry_no: string
   date: string
   reference: string
@@ -62,6 +65,7 @@ export type ReconItem = {
   entry_id: string | null
   line_no: number | null
   statement_line_id: string | null
+  opening_item_id?: string | null
   date: string
   entry_no: string
   description: string
@@ -76,6 +80,8 @@ export type Workspace = {
   period: string
   end_date: string
   latest: ReconSummary | null
+  /** ยอดยกมาของบัญชี — เดือนแรกที่กระทบยอดได้คือเดือนถัดจากวันยกมา */
+  opening?: { id: string; date: string; statement_balance: string } | null
   last_imported_balance: string | null
   totals: ReconTotals
   statement: StatementRow[]
@@ -118,6 +124,7 @@ export const reconApi = {
   matches: (c: string) => `/companies/${c}/bank-matches`,
   entries: (c: string, line: string) => `/companies/${c}/bank-statement-lines/${line}/entries`,
   cashAccounts: (c: string) => `/companies/${c}/cash-accounts`,
+  openings: (c: string, account: string) => `/companies/${c}/bank-reconciliation-openings/${account}`,
 }
 
 export const reconPerms = { read: 'finance.reconciliation:read', manage: 'finance.reconciliation:manage' } as const
@@ -131,8 +138,22 @@ export const RECON_QUERY_KEYS = ['cash_account_id', 'year', 'status', 'sort', 'p
 /** ป้ายบัญชีธนาคาร: "BANK · KBANK 111-1-11111-1" */
 export const accountLabel = (a: AccountRef) => [a.code, a.name, a.bank_name && `${a.bank_name} ${a.account_no}`].filter(Boolean).join(' · ')
 
-/** key ของบรรทัดบัญชี (entry + line) */
-export const bookKey = (b: { entry_id: string; line_no: number }) => `${b.entry_id}:${b.line_no}`
+/** key ของบรรทัดบัญชี (entry + line) — รายการค้างยกมาใช้ id ของรายการ */
+export const bookKey = (b: Pick<BookRow, 'entry_id' | 'line_no' | 'opening_item_id'>) => (b.opening_item_id ? `opening:${b.opening_item_id}` : `${b.entry_id}:${b.line_no}`)
+
+/** ยอดยกมาสำหรับกระทบยอด (GET /bank-reconciliation-openings/{account} — null = ยังไม่ตั้ง) */
+export type BankOpeningItem = { id: string; date: string; description: string; reference: string; amount: string; match: MatchRef | null }
+export type BankOpening = {
+  id: string
+  cash_account: AccountRef
+  date: string
+  statement_balance: string
+  items: BankOpeningItem[]
+  items_total: string
+  book_balance: string
+  difference: string
+  editable: boolean
+}
 
 /** ผลรวมของบรรทัดที่เลือก (หน่วยย่อย) */
 export function selectionTotals(statement: readonly StatementRow[], book: readonly BookRow[]) {

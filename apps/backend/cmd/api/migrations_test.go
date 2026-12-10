@@ -71,7 +71,7 @@ func TestBaselineFreshDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Ran) != 1 || res.Ran[0] != "20261210000000" {
+	if len(res.Ran) != len(migrations()) || res.Ran[0] != "20261210000000" {
 		t.Fatalf("ran = %v", res.Ran)
 	}
 	for _, table := range []string{"identity_users", "organization_companies", "ledger_accounts", "sales_invoices", "purchasing_invoices", "finance_receipts", "hr_employees", "audit_logs"} {
@@ -99,14 +99,14 @@ func TestBaselineExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := migrate.Run(ctx, db, migrations())
-	if err != nil || len(res.Ran) != 1 {
+	if err != nil || len(res.Ran) != len(migrations()) {
 		t.Fatalf("baseline on existing database = %+v, %v", res, err)
 	}
 	if count(t, db, `SELECT COUNT(*) FROM identity_users WHERE email = 'old@example.com'`) != 1 {
 		t.Fatal("existing data must survive baseline")
 	}
 	applied, pending, err := migrate.Status(ctx, db, migrations())
-	if err != nil || len(applied) != 1 || applied[0].Name != "baseline" || len(pending) != 0 {
+	if err != nil || len(applied) != len(migrations()) || applied[0].Name != "baseline" || len(pending) != 0 {
 		t.Fatalf("status = %v / %v / %v", applied, pending, err)
 	}
 }

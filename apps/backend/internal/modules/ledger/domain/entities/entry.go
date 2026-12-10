@@ -99,6 +99,7 @@ type EntryState struct {
 	ReversedBy *vo.EntryID // รายการนี้ถูกกลับโดย id นี้
 	CreatedBy  vo.UserID
 	Closing    bool // รายการปิดบัญชีสิ้นปี (และรายการกลับของมัน)
+	Opening    bool // งบทดลองยกมา ณ วันเริ่มใช้ระบบ (รายการกลับของมันไม่ใช่)
 	// AutoReversalID: รายการกลับอัตโนมัติของรายการปรับปรุงนี้ (draft = รอผ่านเมื่อมีงวดถัดไป)
 	AutoReversalID *vo.EntryID
 	// AutoReversal: รายการนี้คือรายการกลับอัตโนมัติ (ReversalOf = รายการปรับปรุงต้นฉบับ)
@@ -260,6 +261,11 @@ func (e *Entry) AutoReversalOf() *vo.EntryID { return e.s.AutoReversalID }
 func (e *Entry) MarkClosing() { e.s.Closing = true }
 
 func (e *Entry) IsClosing() bool { return e.s.Closing }
+
+// MarkOpening: งบทดลองยกมา — บริษัทมีรายการยกมาที่ผ่านแล้วได้ครั้งละ 1 รายการ (กลับรายการก่อนจึงลงใหม่ได้)
+func (e *Entry) MarkOpening() { e.s.Opening = true }
+
+func (e *Entry) IsOpening() bool { return e.s.Opening }
 
 func (e *Entry) MarkReversed(by vo.EntryID) error {
 	if e.s.Status != vo.EntryPosted {

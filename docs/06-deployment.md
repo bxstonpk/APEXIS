@@ -75,6 +75,7 @@ Versioned migration (`internal/platform/migrate`) — รายการอย�
 | หลาย process | ถือ `pg_advisory_lock` ระหว่างรัน — เริ่มหลาย instance พร้อมกันได้ แต่ละขั้นรันครั้งเดียว |
 | เวอร์ชันที่โค้ดไม่รู้จัก | (เช่นสลับ branch) log เตือน `database has schema migrations this build does not know` — ไม่หยุด |
 | baseline `20261210000000` | schema ทั้งระบบ ณ วันเริ่มใช้: `Migrate` (GORM `AutoMigrate`) ของทุก module + แก้ข้อมูลเดิม + สิทธิ์ที่ย้าย module + trigger ของ audit — ทำซ้ำได้ |
+| `20261211000000` ยอดยกมา | `Migrate` ของ ledger / inventory / finance + ตาราง audit — คอลัมน์ `ledger_journal_entries.is_opening` + unique index, CHECK ชนิดเอกสารสต็อกใหม่ (`opening`), ตารางยอดยกมาสำหรับกระทบยอดธนาคาร — ทำซ้ำได้ |
 | ฐานข้อมูลเดิม (ก่อนมี `schema_migrations`) | เริ่มโปรแกรมครั้งแรก = รัน baseline หนึ่งครั้ง (ปรับให้ตรง model ล่าสุดเหมือนการเริ่มแบบเดิม — ข้อมูลอยู่ครบ) แล้วบันทึกเวอร์ชัน |
 | แก้ schema หลัง baseline | **เพิ่มขั้นใหม่** ท้ายรายการ (ห้ามแก้ / ลบขั้นที่ merge แล้ว) และแก้ GORM model ให้ตรง — ฐานข้อมูลใหม่ได้ schema จาก model ใน baseline แล้วจึงรันขั้นนั้นต่อ ดังนั้นขั้นหลัง baseline ต้องรันซ้ำบน schema ที่มีของนั้นแล้วได้ (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `DROP ... IF EXISTS`) |
 | fork | ขั้นของบริษัทอยู่ใน `forkMigrations()` — ดู [09-extending.md §9.6](09-extending.md) |

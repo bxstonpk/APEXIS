@@ -150,9 +150,12 @@ const (
 	DocIssue      DocumentType = "issue"      // เบิกออก (ต้นทุน FIFO)
 	DocTransfer   DocumentType = "transfer"   // โอนระหว่างคลัง (ต้นทุนตามชั้นที่ตัดออก)
 	DocAdjustment DocumentType = "adjustment" // ปรับปรุงยอด: จำนวนบวก = เพิ่ม (มีต้นทุน), ลบ = ลด (FIFO)
+	// DocOpening: สินค้ายกมา ณ วันเริ่มใช้ระบบ — ขาเข้าแบบเดียวกับ receipt (สร้างชั้น FIFO ลงวันที่เอกสาร)
+	// แต่ไม่ลงบัญชีใดๆ ทั้งระบบ perpetual / periodic (ยอดบัญชีสินค้าคงเหลือยกมามาจากงบทดลองยกมาของ ledger)
+	DocOpening DocumentType = "opening"
 )
 
-var DocumentTypes = []DocumentType{DocReceipt, DocIssue, DocTransfer, DocAdjustment}
+var DocumentTypes = []DocumentType{DocReceipt, DocIssue, DocTransfer, DocAdjustment, DocOpening}
 
 func ParseDocumentType(raw string) (DocumentType, error) {
 	return parseEnum(raw, DocumentTypes, domain.ErrInvalidDocType)
@@ -167,6 +170,8 @@ func (t DocumentType) Prefix() string {
 		return "GI"
 	case DocTransfer:
 		return "TR"
+	case DocOpening:
+		return "OB"
 	default:
 		return "AJ"
 	}
@@ -184,6 +189,8 @@ func (t DocumentType) Name() string {
 		return "ใบเบิกสินค้า"
 	case DocTransfer:
 		return "ใบโอนสินค้า"
+	case DocOpening:
+		return "ใบสินค้ายกมา"
 	default:
 		return "ใบปรับปรุงสินค้า"
 	}

@@ -155,7 +155,7 @@ describe('กระทบยอดธนาคาร', () => {
     await user.click(match())
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toContain('/companies/c1/bank-matches')
-    expect(JSON.parse(String(init.body))).toEqual({ cash_account_id: 'acc', statement_line_ids: ['s1'], book_lines: [{ entry_id: 'e1', line_no: 1 }] })
+    expect(JSON.parse(String(init.body))).toEqual({ cash_account_id: 'acc', statement_line_ids: ['s1'], book_lines: [{ entry_id: 'e1', line_no: 1 }], opening_item_ids: [] })
     expect(refresh).toHaveBeenCalled()
   })
 

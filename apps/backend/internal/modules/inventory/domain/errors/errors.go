@@ -24,8 +24,8 @@ var (
 var (
 	ErrUomNotFound       = errors.New("unit of measure not found")
 	ErrCategoryNotFound  = errors.New("item category not found")
-	ErrItemNotFound      = errors.New("item not found") // detailed
-	ErrWarehouseNotFound = errors.New("warehouse not found")
+	ErrItemNotFound      = errors.New("item not found")      // detailed
+	ErrWarehouseNotFound = errors.New("warehouse not found") // detailed
 	ErrDocumentNotFound  = errors.New("stock document not found")
 	ErrBranchNotFound    = errors.New("branch not found")
 	ErrClosingNotFound   = errors.New("inventory period closing not found")
@@ -44,7 +44,7 @@ var (
 var (
 	ErrCompanyInactive   = errors.New("company is inactive (read-only)")
 	ErrItemNotStocked    = errors.New("item is not a stock item or is inactive") // detailed
-	ErrWarehouseInactive = errors.New("warehouse is inactive")
+	ErrWarehouseInactive = errors.New("warehouse is inactive")                   // detailed
 	ErrSameWarehouse     = errors.New("transfer requires a different destination warehouse")
 	ErrDocumentNotDraft  = errors.New("only draft documents can be changed")
 	ErrDocumentNotPosted = errors.New("only posted documents can be cancelled")

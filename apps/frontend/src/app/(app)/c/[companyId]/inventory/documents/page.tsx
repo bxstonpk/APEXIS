@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Badge, SelectField, TextField, type Column } from '@/components'
+import { FileUp } from 'lucide-react'
+import { Badge, ButtonLink, SelectField, TextField, type Column } from '@/components'
 import { format, texts } from '@/config'
 import { formatAmount } from '@/features/accounting/money'
 import { DOC_QUERY_KEYS, invApi, inventoryPage, invPerms, type StockDocSummary } from '@/features/inventory/types'
@@ -69,7 +70,20 @@ export default async function Page({ params, searchParams }: Props) {
   ]
   return (
     <>
-      <ListHeader title={t.heading}createHref={createHref} count={list.error ? undefined : list.meta.total} />
+      <ListHeader
+        title={t.heading}
+        createHref={createHref}
+        count={list.error ? undefined : list.meta.total}
+        actions={
+          createHref &&
+          can(ctx.permissions, invPerms.documentPost) && (
+            <ButtonLink href={`${path}/opening-import`} variant="secondary">
+              <FileUp aria-hidden />
+              {t.openingImport.action}
+            </ButtonLink>
+          )
+        }
+      />
       <ListToolbar q={param(sp, 'q')} keep={{ sort: param(sp, 'sort'), page_size: param(sp, 'page_size') }}>
         <SelectField
           name="type"

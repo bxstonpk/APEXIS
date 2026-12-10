@@ -98,6 +98,6 @@ describe('งบตามแบบกรมพัฒนาธุรกิจก�
 
   it('เมนูแอปบัญชีมีรายการปรับปรุงและปิดบัญชีสิ้นปี', () => {
     const acc = apps.find((a) => a.key === 'accounting')!
-    expect(acc.menu.map((m) => m.path)).toEqual(['dashboard', 'entries', 'adjustments', 'accounts', 'journals', 'reports', 'year-end'])
+    expect(acc.menu.map((m) => m.path)).toEqual(['dashboard', 'entries', 'adjustments', 'accounts', 'journals', 'reports', 'year-end', 'opening'])
   })
 })

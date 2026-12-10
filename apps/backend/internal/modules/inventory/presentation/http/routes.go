@@ -32,6 +32,8 @@ func RegisterRoutes(mux *nethttp.ServeMux, h *handlers.Handler, authenticate fun
 	handle("PUT "+base+"/stock-documents/{documentID}", h.UpdateDocument)
 	handle("PATCH "+base+"/stock-documents/{documentID}", h.UpdateDocumentStatus)
 	handle("DELETE "+base+"/stock-documents/{documentID}", h.DeleteDocument)
+	// สินค้ายกมา (type=opening): สร้าง / แก้ / ผ่าน / ยกเลิกทีละใบผ่าน route ข้างบน, นำเข้าทั้งไฟล์ (สร้าง + ผ่าน) ที่นี่
+	handle("POST "+base+"/stock-documents/opening-imports", h.ImportOpening)
 
 	// ใบตรวจนับ: draft (PUT บันทึกยอดนับ) -> (PATCH status=confirmed ออกใบปรับปรุง) -> confirmed -> (PATCH status=cancelled) -> cancelled
 	handle("GET "+base+"/stock-counts", h.ListCounts)

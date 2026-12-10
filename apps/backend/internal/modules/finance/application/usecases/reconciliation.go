@@ -19,6 +19,9 @@ import (
 //   - ทุกการเขียนล็อกแถวทะเบียนธนาคาร (FOR UPDATE) — การนำเข้า / จับคู่ / ปิดเดือนของบัญชีเดียวกันจึงเรียงกัน
 //   - เดือนที่ปิดแล้วล็อก: บรรทัด statement ที่ลงวันที่ถึงสิ้นเดือนนั้น และการจับคู่ที่ลงวันที่ถึงสิ้นเดือนนั้นแก้ไม่ได้
 //   - ฝั่งบัญชีอ่านจาก ledger (query เดียว) แล้วตัดบรรทัดที่จับคู่แล้วออก
+//   - ยอดยกมาสำหรับกระทบยอด (ถ้ามี): บรรทัดสองฝั่งที่ลงวันที่ถึงวันที่ยกมาไม่อยู่ในการกระทบยอด (ยกเว้นบรรทัดบัญชีที่ลงย้อนหลัง
+//     หลังบันทึกยอดยกมา), ยอดตาม statement เริ่มจากยอดยกมา, รายการค้างของยอดยกมาเป็นบรรทัดฝั่งบัญชีที่จับคู่ได้
+//     และเดือนที่ปิดก่อนวันที่ยกมาไม่นับเป็นเดือนล่าสุด (เดือนแรกที่ปิดได้ = เดือนของวันถัดจากวันที่ยกมา)
 type ReconcileUseCases struct {
 	base
 	bank repositories.BankRepository
@@ -60,6 +63,40 @@ func (u *ReconcileUseCases) lockedEnd(ctx context.Context, companyID vo.CompanyI
 	return &end, nil
 }
 
+// reconState: เดือนล่าสุดที่ปิด (ไม่นับเดือนที่สิ้นสุดถึงวันที่ยกมา) + ยอดยกมาและการจับคู่ของรายการค้าง
+// locked = สิ้นเดือนล่าสุดที่ปิด (นับทุกเดือน — เหมือน lockedEnd)
+type reconState struct {
+	locked         *time.Time
+	latest         *entities.Reconciliation
+	opening        *entities.BankOpening
+	openingMatches map[vo.OpeningItemID]dto.MatchRef
+}
+
+func (u *ReconcileUseCases) state(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID) (reconState, error) {
+	latest, err := u.bank.LatestClosed(ctx, companyID, account)
+	if err != nil {
+		return reconState{}, err
+	}
+	opening, matched, err := u.bank.Opening(ctx, companyID, account)
+	if err != nil {
+		return reconState{}, err
+	}
+	st := reconState{latest: latest, opening: opening, openingMatches: matched}
+	if latest != nil {
+		end := latest.Period.End()
+		st.locked = &end
+		if opening != nil && opening.Covers(end) {
+			st.latest = nil
+		}
+	}
+	return st, nil
+}
+
+// beforeOpening: วันที่อยู่ในช่วงที่ยอดยกมาสรุปไว้แล้ว
+func (st reconState) beforeOpening(t time.Time) bool {
+	return st.opening != nil && st.opening.Covers(t)
+}
+
 func checkOpen(locked *time.Time, dates ...time.Time) error {
 	for _, d := range dates {
 		if locked != nil && !d.After(*locked) {
@@ -80,21 +117,32 @@ func reconSummary(r *entities.Reconciliation, acct dto.AccountRef) dto.ReconSumm
 //
 // ฝั่งบัญชี = บรรทัดถึงสิ้นเดือนที่ลงวันที่หลังเดือนที่ปิดล่าสุด + บรรทัดที่ผ่านหลังเวลาปิด (ย้อนวันที่)
 // + บรรทัดค้างของเอกสารที่ปิดล่าสุด แล้วตัดบรรทัดที่จับคู่เสร็จถึงสิ้นเดือนออก
+//
+// มียอดยกมา: บรรทัดบัญชีหลังวันที่ยกมา + บรรทัดที่ผ่านหลังบันทึกยอดยกมา (ลงย้อนหลัง) + รายการค้างของยอดยกมาที่ยังไม่จับคู่ถึงสิ้นเดือน;
+// บรรทัด statement / ยอดตาม statement นับเฉพาะหลังวันที่ยกมา (+ ยอด statement ยกมา)
 func (u *ReconcileUseCases) workspace(ctx context.Context, companyID vo.CompanyID, acct *entities.CashAccount, p vo.Period,
-	latest *entities.Reconciliation) (dto.Workspace, error) {
+	st reconState) (dto.Workspace, error) {
+	latest, opening := st.latest, st.opening
 	if latest != nil && !latest.Period.Before(p) {
 		return dto.Workspace{}, domain.ErrMonthReconciled
+	}
+	if st.beforeOpening(p.End()) {
+		return dto.Workspace{}, domain.ErrMonthBeforeOpening
 	}
 	end := p.End()
 	gl := acct.Data().GLAccountID
 	q := ports.BankLineQuery{GLAccountID: gl, To: end}
-	var from *time.Time
+	var from, stmtAfter *time.Time
+	if opening != nil {
+		f, at, d := opening.Date.AddDate(0, 0, 1), opening.UpdatedAt, opening.Date
+		q.From, q.PostedAfter, from, stmtAfter = &f, &at, &f, &d
+	}
 	if latest != nil {
 		f := latest.Period.End().AddDate(0, 0, 1)
 		at := latest.ClosedAt
 		q.From, q.PostedAfter, from = &f, &at, &f
 		for _, it := range latest.Items {
-			if it.Book != nil {
+			if it.Book != nil && !it.Book.IsOpening() {
 				q.Keys = append(q.Keys, *it.Book)
 			}
 		}
@@ -112,6 +160,21 @@ func (u *ReconcileUseCases) workspace(ctx context.Context, companyID vo.CompanyI
 		return dto.Workspace{}, err
 	}
 	w := dto.Workspace{Account: accountRef(acct), Period: p, Book: []dto.BookRow{}}
+	if opening != nil {
+		w.Opening = &dto.OpeningRef{ID: opening.ID.String(), Date: opening.Date, StatementBalance: opening.StatementBalance}
+		for _, it := range opening.Items {
+			m, ok := st.openingMatches[it.ID]
+			if ok && !m.Date.After(end) {
+				continue
+			}
+			row := dto.BookRow{Key: vo.OpeningKey(it.ID), Date: it.Data.Date, Reference: it.Data.Reference, Description: it.Data.Description,
+				Amount: it.Data.Amount}
+			if ok {
+				row.Match = &m
+			}
+			w.Book = append(w.Book, row)
+		}
+	}
 	for _, l := range lines {
 		m, ok := matched[l.Key]
 		if ok && !m.Date.After(end) {
@@ -124,7 +187,7 @@ func (u *ReconcileUseCases) workspace(ctx context.Context, companyID vo.CompanyI
 		}
 		w.Book = append(w.Book, row)
 	}
-	if w.Statement, err = u.bank.OutstandingStatement(ctx, companyID, acct.ID(), end); err != nil {
+	if w.Statement, err = u.bank.OutstandingStatement(ctx, companyID, acct.ID(), stmtAfter, end); err != nil {
 		return dto.Workspace{}, err
 	}
 	if w.Matches, err = u.bank.Matches(ctx, companyID, acct.ID(), from, end); err != nil {
@@ -134,9 +197,12 @@ func (u *ReconcileUseCases) workspace(ctx context.Context, companyID vo.CompanyI
 	if err != nil {
 		return dto.Workspace{}, err
 	}
-	stmt, last, err := u.bank.StatementBalance(ctx, companyID, acct.ID(), end)
+	stmt, last, err := u.bank.StatementBalance(ctx, companyID, acct.ID(), stmtAfter, end)
 	if err != nil {
 		return dto.Workspace{}, err
+	}
+	if opening != nil {
+		stmt = stmt.Add(opening.StatementBalance)
 	}
 	w.LastImportedBalance = last
 	w.Totals = entities.Summarize(stmt, balances[gl], reconItems(w))
@@ -162,14 +228,14 @@ func reconItems(w dto.Workspace) []entities.ReconItem {
 	return items
 }
 
-// Workspace: period nil = เดือนถัดจากเดือนที่ปิดล่าสุด (ยังไม่เคยปิด = เดือนปัจจุบัน)
+// Workspace: period nil = เดือนถัดจากเดือนที่ปิดล่าสุด (ยังไม่เคยปิด = เดือนแรกหลังวันที่ยกมา / ไม่มียอดยกมา = เดือนปัจจุบัน)
 func (u *ReconcileUseCases) Workspace(ctx context.Context, a dto.Actor, account vo.CashAccountID, p *vo.Period) (dto.Workspace, error) {
 	return read(ctx, u.base, a, vo.PermReconciliationRead, func() (dto.Workspace, error) {
 		acct, err := u.bankAccount(ctx, a.CompanyID, account, false)
 		if err != nil {
 			return dto.Workspace{}, err
 		}
-		latest, err := u.bank.LatestClosed(ctx, a.CompanyID, account)
+		st, err := u.state(ctx, a.CompanyID, account)
 		if err != nil {
 			return dto.Workspace{}, err
 		}
@@ -177,10 +243,12 @@ func (u *ReconcileUseCases) Workspace(ctx context.Context, a dto.Actor, account 
 		switch {
 		case p != nil:
 			period = *p
-		case latest != nil:
-			period = latest.Period.Next()
+		case st.latest != nil:
+			period = st.latest.Period.Next()
+		case st.opening != nil:
+			period = st.opening.FirstPeriod()
 		}
-		return u.workspace(ctx, a.CompanyID, acct, period, latest)
+		return u.workspace(ctx, a.CompanyID, acct, period, st)
 	})
 }
 
@@ -387,16 +455,19 @@ func (u *ReconcileUseCases) CreateMatch(ctx context.Context, in dto.MatchInput) 
 		if err != nil {
 			return err
 		}
-		locked, err := u.lockedEnd(ctx, in.CompanyID, in.CashAccountID)
+		st, err := u.state(ctx, in.CompanyID, in.CashAccountID)
 		if err != nil {
 			return err
 		}
-		m, book, err := u.buildMatch(ctx, in, acct)
+		m, book, err := u.buildMatch(ctx, in, acct, st)
 		if err != nil {
 			return err
 		}
-		if err := checkOpen(locked, m.Date); err != nil {
+		if err := checkOpen(st.locked, m.Date); err != nil {
 			return err
+		}
+		if st.beforeOpening(m.Date) {
+			return domain.ErrLineBeforeOpening
 		}
 		id = m.ID
 		return u.bank.CreateMatch(ctx, m, book)
@@ -405,7 +476,10 @@ func (u *ReconcileUseCases) CreateMatch(ctx context.Context, in dto.MatchInput) 
 }
 
 // buildMatch โหลดบรรทัดที่เลือกทั้งสองฝั่ง (ต้องมีจริงในทะเบียนนี้และยังไม่จับคู่) แล้วสร้างการจับคู่
-func (u *ReconcileUseCases) buildMatch(ctx context.Context, in dto.MatchInput, acct *entities.CashAccount) (*entities.Match, []dto.BookRow, error) {
+// มียอดยกมา: บรรทัด statement ต้องลงวันที่หลังวันที่ยกมา, บรรทัดบัญชีที่ลงวันที่ถึงวันที่ยกมาต้องเป็นรายการลงย้อนหลัง
+// (ผ่านหลังบันทึกยอดยกมา), รายการค้างของยอดยกมาต้องยังไม่จับคู่
+func (u *ReconcileUseCases) buildMatch(ctx context.Context, in dto.MatchInput, acct *entities.CashAccount, st reconState) (*entities.Match,
+	[]dto.BookRow, error) {
 	var stmt []entities.MatchStatement
 	if len(in.StatementIDs) > 0 {
 		rows, err := u.bank.StatementLines(ctx, in.CompanyID, in.CashAccountID, in.StatementIDs)
@@ -424,40 +498,96 @@ func (u *ReconcileUseCases) buildMatch(ctx context.Context, in dto.MatchInput, a
 			if r.Match != nil {
 				return nil, nil, domain.ErrLineMatched
 			}
+			if st.beforeOpening(r.Date) {
+				return nil, nil, domain.ErrLineBeforeOpening
+			}
 			stmt = append(stmt, entities.MatchStatement{ID: r.ID, Date: r.Date, Amount: r.Amount})
+		}
+	}
+	var ledgerKeys []vo.BookKey
+	for _, k := range in.Book {
+		if !k.IsOpening() {
+			ledgerKeys = append(ledgerKeys, k)
+		}
+	}
+	byKey, matched, backdated, err := u.ledgerLines(ctx, in.CompanyID, acct, ledgerKeys, st)
+	if err != nil {
+		return nil, nil, err
+	}
+	items := map[vo.OpeningItemID]entities.OpeningItem{}
+	if st.opening != nil {
+		for _, it := range st.opening.Items {
+			items[it.ID] = it
 		}
 	}
 	var book []entities.MatchBook
 	var bookRows []dto.BookRow
-	if len(in.Book) > 0 {
-		lines, err := u.ledger.BankLines(ctx, in.CompanyID, ports.BankLineQuery{GLAccountID: acct.Data().GLAccountID, To: farFuture,
-			Keys: in.Book, KeysOnly: true})
-		if err != nil {
-			return nil, nil, err
-		}
-		byKey := make(map[vo.BookKey]ports.LedgerLine, len(lines))
-		for _, l := range lines {
-			byKey[l.Key] = l
-		}
-		matched, err := u.bank.BookMatches(ctx, in.CompanyID, in.Book)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, k := range in.Book {
-			l, ok := byKey[k]
+	for _, k := range in.Book {
+		if k.IsOpening() {
+			it, ok := items[k.OpeningItem]
 			if !ok {
-				return nil, nil, domain.ErrBookLineNotFound
+				return nil, nil, wrapf(domain.ErrOpeningItemNotFound, "%s", k.OpeningItem)
 			}
-			if _, ok := matched[k]; ok {
+			if _, ok := st.openingMatches[it.ID]; ok {
 				return nil, nil, domain.ErrLineMatched
 			}
-			book = append(book, entities.MatchBook{Key: k, Date: l.Date, Amount: l.Amount})
-			bookRows = append(bookRows, dto.BookRow{Key: k, EntryNo: l.EntryNo, Date: l.Date, Reference: l.Reference, Description: l.Description,
-				Amount: l.Amount})
+			book = append(book, entities.MatchBook{Key: k, Date: it.Data.Date, Amount: it.Data.Amount})
+			bookRows = append(bookRows, dto.BookRow{Key: k, Date: it.Data.Date, Reference: it.Data.Reference, Description: it.Data.Description,
+				Amount: it.Data.Amount})
+			continue
 		}
+		l, ok := byKey[k]
+		if !ok {
+			return nil, nil, domain.ErrBookLineNotFound
+		}
+		if _, ok := matched[k]; ok {
+			return nil, nil, domain.ErrLineMatched
+		}
+		if st.beforeOpening(l.Date) && !backdated[k] {
+			return nil, nil, domain.ErrLineBeforeOpening
+		}
+		book = append(book, entities.MatchBook{Key: k, Date: l.Date, Amount: l.Amount})
+		bookRows = append(bookRows, dto.BookRow{Key: k, EntryNo: l.EntryNo, Date: l.Date, Reference: l.Reference, Description: l.Description,
+			Amount: l.Amount})
 	}
 	m, err := entities.NewMatch(in.CompanyID, in.CashAccountID, stmt, book, false, in.UserID, u.now())
 	return m, bookRows, err
+}
+
+// ledgerLines: บรรทัดบัญชีตาม key + การจับคู่ + (มียอดยกมาและมีบรรทัดถึงวันที่ยกมา) บรรทัดที่ลงย้อนหลังหลังบันทึกยอดยกมา
+func (u *ReconcileUseCases) ledgerLines(ctx context.Context, companyID vo.CompanyID, acct *entities.CashAccount, keys []vo.BookKey,
+	st reconState) (map[vo.BookKey]ports.LedgerLine, map[vo.BookKey]dto.MatchRef, map[vo.BookKey]bool, error) {
+	if len(keys) == 0 {
+		return nil, nil, nil, nil
+	}
+	gl := acct.Data().GLAccountID
+	lines, err := u.ledger.BankLines(ctx, companyID, ports.BankLineQuery{GLAccountID: gl, To: farFuture, Keys: keys, KeysOnly: true})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	byKey := make(map[vo.BookKey]ports.LedgerLine, len(lines))
+	covered := false
+	for _, l := range lines {
+		byKey[l.Key] = l
+		covered = covered || st.beforeOpening(l.Date)
+	}
+	matched, err := u.bank.BookMatches(ctx, companyID, keys)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	backdated := map[vo.BookKey]bool{}
+	if covered {
+		// วันที่ <= วันที่ยกมา และ (วันที่ >= วันถัดไป [ไม่มี] หรือผ่านหลังบันทึกยอดยกมา) = รายการลงย้อนหลัง
+		after, at := st.opening.Date.AddDate(0, 0, 1), st.opening.UpdatedAt
+		late, err := u.ledger.BankLines(ctx, companyID, ports.BankLineQuery{GLAccountID: gl, From: &after, To: st.opening.Date, PostedAfter: &at})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		for _, l := range late {
+			backdated[l.Key] = true
+		}
+	}
+	return byKey, matched, backdated, nil
 }
 
 // farFuture: เพดานวันที่เมื่อค้นบรรทัดบัญชีตาม key
@@ -547,6 +677,13 @@ func (u *ReconcileUseCases) CreateStatementEntry(ctx context.Context, in dto.Sta
 		if err := checkOpen(locked, l.Data.Date); err != nil {
 			return err
 		}
+		opening, _, err := u.bank.Opening(ctx, in.CompanyID, l.CashAccountID)
+		if err != nil {
+			return err
+		}
+		if opening != nil && opening.Covers(l.Data.Date) {
+			return domain.ErrLineBeforeOpening
+		}
 		settings, err := u.settings.Get(ctx, in.CompanyID)
 		if err != nil {
 			return err
@@ -602,6 +739,7 @@ func (u *ReconcileUseCases) CreateStatementEntry(ctx context.Context, in dto.Sta
 // AutoMatch จับคู่บรรทัดค้างของเดือนอัตโนมัติ (คืนจำนวนการจับคู่ที่สร้าง):
 //   - ฝั่งบัญชี: รายการกับรายการกลับของมัน (ยอดหักล้างเป็น 0)
 //   - บรรทัด statement 1 ต่อบรรทัดบัญชี 1 ที่ยอดเท่ากัน วันที่ห่างไม่เกิน 7 วัน และเป็นคู่เดียวที่เป็นไปได้ของทั้งสองฝั่ง
+//     (รายการค้างของยอดยกมาไม่จำกัดระยะวันที่ — เช็คที่ออกก่อนวันที่ยกมาขึ้นเงินเมื่อใดก็ได้)
 func (u *ReconcileUseCases) AutoMatch(ctx context.Context, in dto.PeriodInput) (int, error) {
 	count := 0
 	err := u.write(ctx, in.Actor, vo.PermReconciliationManage, func(ctx context.Context) error {
@@ -609,25 +747,20 @@ func (u *ReconcileUseCases) AutoMatch(ctx context.Context, in dto.PeriodInput) (
 		if err != nil {
 			return err
 		}
-		latest, err := u.bank.LatestClosed(ctx, in.CompanyID, in.CashAccountID)
+		st, err := u.state(ctx, in.CompanyID, in.CashAccountID)
 		if err != nil {
 			return err
 		}
-		w, err := u.workspace(ctx, in.CompanyID, acct, in.Period, latest)
+		w, err := u.workspace(ctx, in.CompanyID, acct, in.Period, st)
 		if err != nil {
 			return err
-		}
-		var locked *time.Time
-		if latest != nil {
-			end := latest.Period.End()
-			locked = &end
 		}
 		create := func(stmt []entities.MatchStatement, book []entities.MatchBook, rows []dto.BookRow) error {
 			m, err := entities.NewMatch(in.CompanyID, in.CashAccountID, stmt, book, true, in.UserID, u.now())
 			if err != nil {
 				return err
 			}
-			if checkOpen(locked, m.Date) != nil {
+			if checkOpen(st.locked, m.Date) != nil || st.beforeOpening(m.Date) {
 				return nil
 			}
 			count++
@@ -702,7 +835,7 @@ func autoPairs(w dto.Workspace) []autoPair {
 			continue
 		}
 		for bi, b := range free {
-			if !usedBook[b.Key] && b.Amount.Equal(s.Amount) && daysApart(b.Date, s.Date) <= autoMatchDays {
+			if !usedBook[b.Key] && b.Amount.Equal(s.Amount) && (b.Key.IsOpening() || daysApart(b.Date, s.Date) <= autoMatchDays) {
 				stmtCands[s.ID] = append(stmtCands[s.ID], bi)
 				bookCands[b.Key]++
 			}
@@ -729,17 +862,22 @@ func (u *ReconcileUseCases) Close(ctx context.Context, in dto.CloseInput) (vo.Re
 		if err != nil {
 			return err
 		}
-		latest, err := u.bank.LatestClosed(ctx, in.CompanyID, in.CashAccountID)
+		st, err := u.state(ctx, in.CompanyID, in.CashAccountID)
 		if err != nil {
 			return err
 		}
-		w, err := u.workspace(ctx, in.CompanyID, acct, in.Period, latest)
+		w, err := u.workspace(ctx, in.CompanyID, acct, in.Period, st)
 		if err != nil {
 			return err
+		}
+		if st.latest == nil && st.opening != nil {
+			if first := st.opening.FirstPeriod(); first != in.Period {
+				return wrapf(domain.ErrMonthNotNext, "next month is %04d-%02d", first.Year, first.Month)
+			}
 		}
 		items := reconItems(w)
 		sort.SliceStable(items, func(i, j int) bool { return items[i].Date.Before(items[j].Date) })
-		r, err := entities.CloseReconciliation(in.CompanyID, in.CashAccountID, in.Period, latest, in.StatementBalance, w.Totals, items,
+		r, err := entities.CloseReconciliation(in.CompanyID, in.CashAccountID, in.Period, st.latest, in.StatementBalance, w.Totals, items,
 			in.UserID, u.now())
 		if err != nil {
 			return err

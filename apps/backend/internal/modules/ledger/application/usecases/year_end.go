@@ -125,11 +125,17 @@ func (uc *YearEndUseCases) status(y ports.FiscalYear, recs map[int]dto.YearEndRe
 
 // suspense: บัญชีพักที่ยังมียอด ณ วันสิ้นปี — 1 query รวมยอด + ผังบัญชี
 func (uc *YearEndUseCases) suspense(ctx context.Context, companyID vo.CompanyID, end time.Time) ([]dto.SuspenseBalance, error) {
-	sums, err := uc.reports.SumByAccount(ctx, companyID, nil, []repositories.Bucket{{To: end}})
+	return suspenseBalances(ctx, uc.reports, uc.accounts, companyID, end)
+}
+
+// suspenseBalances: บัญชีพักที่ยังมียอด ณ end (เดบิตเป็นบวก) เรียงตามรหัส — 1 query รวมยอด + 1 query ผังบัญชี
+func suspenseBalances(ctx context.Context, reports repositories.ReportRepository, accounts repositories.AccountRepository,
+	companyID vo.CompanyID, end time.Time) ([]dto.SuspenseBalance, error) {
+	sums, err := reports.SumByAccount(ctx, companyID, nil, []repositories.Bucket{{To: end}})
 	if err != nil {
 		return nil, err
 	}
-	chart, err := uc.accounts.Chart(ctx, companyID)
+	chart, err := accounts.Chart(ctx, companyID)
 	if err != nil {
 		return nil, err
 	}

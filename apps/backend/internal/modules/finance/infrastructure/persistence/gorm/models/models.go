@@ -274,6 +274,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&BankImportModel{}, &BankStatementModel{}, &BankFormatModel{},
 		&BankMatchModel{}, &BankMatchStmtModel{}, &BankMatchBookModel{},
 		&BankReconModel{}, &BankReconItemModel{},
+		&BankOpeningModel{}, &BankOpeningItemModel{}, &BankMatchOpeningModel{},
 	); err != nil {
 		return err
 	}

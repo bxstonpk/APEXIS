@@ -57,6 +57,7 @@ var errorMapper = httpx.NewErrorMapper([]httpx.ErrorRule{
 	{Err: domain.ErrCodeExists, Status: http.StatusConflict},
 	{Err: domain.ErrInUse, Status: http.StatusConflict},
 	{Err: domain.ErrChartExists, Status: http.StatusConflict},
+	{Err: domain.ErrOpeningExists, Status: http.StatusConflict},
 	// 422
 	{Err: domain.ErrCompanyInactive, Status: http.StatusUnprocessableEntity},
 	{Err: domain.ErrHierarchyCycle, Status: http.StatusUnprocessableEntity},

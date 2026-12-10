@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FileCheck2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileCheck2, Flag } from 'lucide-react'
 import type { Metadata } from 'next'
 import Form from 'next/form'
 import { Alert, Button, ButtonLink, SelectField, TextField } from '@/components'
@@ -74,6 +74,10 @@ export default async function Page({ params, searchParams }: Props) {
             </Button>
           </Form>
           <div className="flex flex-wrap gap-2">
+            <ButtonLink href={`${base}/opening?${new URLSearchParams({ cash_account_id: account })}`} variant="secondary">
+              <Flag aria-hidden />
+              {t.opening.action}
+            </ButtonLink>
             {period && (
               <>
                 <ButtonLink href={workspaceHref(companyId, account, shiftMonth(period, -1))} variant="secondary" aria-label={t.actions.prev}>

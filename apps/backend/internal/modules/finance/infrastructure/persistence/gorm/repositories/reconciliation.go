@@ -261,25 +261,32 @@ func (r *BankRepository) StatementData(ctx context.Context, companyID vo.Company
 	return out, err
 }
 
-func (r *BankRepository) OutstandingStatement(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, end time.Time) ([]dto.StatementRow, error) {
-	rows, err := scanStatement(r.stmtBase(ctx, companyID, account).Where("s.date <= ? AND (m.id IS NULL OR m.date > ?)", end, end))
+func (r *BankRepository) OutstandingStatement(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, after *time.Time,
+	end time.Time) ([]dto.StatementRow, error) {
+	q := r.stmtBase(ctx, companyID, account).Where("s.date <= ? AND (m.id IS NULL OR m.date > ?)", end, end)
+	if after != nil {
+		q = q.Where("s.date > ?", *after)
+	}
+	rows, err := scanStatement(q)
 	if rows == nil {
 		rows = []dto.StatementRow{}
 	}
 	return rows, err
 }
 
-// StatementBalance — 1 query: ผลรวมบรรทัดถึง end + ยอดคงเหลือตามไฟล์ของบรรทัดล่าสุดที่มี
-func (r *BankRepository) StatementBalance(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, end time.Time) (vo.Money, *vo.Money, error) {
+// StatementBalance — 1 query: ผลรวมบรรทัดถึง end (หลัง after ถ้าระบุ) + ยอดคงเหลือตามไฟล์ของบรรทัดล่าสุดที่มี
+func (r *BankRepository) StatementBalance(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, after *time.Time,
+	end time.Time) (vo.Money, *vo.Money, error) {
 	var row struct {
 		Total decimal.Decimal
 		Last  *decimal.Decimal
 	}
 	c, a := uuid.UUID(companyID), uuid.UUID(account)
 	err := r.conn(ctx).Raw(`SELECT
-		COALESCE((SELECT SUM(amount) FROM finance_bank_statement_lines WHERE company_id = ? AND cash_account_id = ? AND date <= ?), 0) AS total,
+		COALESCE((SELECT SUM(amount) FROM finance_bank_statement_lines WHERE company_id = ? AND cash_account_id = ? AND date <= ?
+			AND (?::date IS NULL OR date > ?::date)), 0) AS total,
 		(SELECT balance FROM finance_bank_statement_lines WHERE company_id = ? AND cash_account_id = ? AND date <= ? AND balance IS NOT NULL
-			ORDER BY date DESC, created_at DESC, row_no DESC LIMIT 1) AS last`, c, a, end, c, a, end).Scan(&row).Error
+			ORDER BY date DESC, created_at DESC, row_no DESC LIMIT 1) AS last`, c, a, end, after, after, c, a, end).Scan(&row).Error
 	return row.Total, row.Last, err
 }
 
@@ -300,13 +307,26 @@ func (r *BankRepository) CreateMatch(ctx context.Context, m *entities.Match, boo
 			return matchErr(err)
 		}
 	}
-	if len(book) > 0 {
-		bs := make([]models.BankMatchBookModel, len(book))
-		for i, b := range book {
-			bs[i] = models.BankMatchBookModel{CompanyID: mm.CompanyID, EntryID: uuid.UUID(b.Key.EntryID), LineNo: b.Key.LineNo, MatchID: mm.ID,
-				EntryNo: b.EntryNo, Date: b.Date, Reference: trim(b.Reference, 100), Description: trim(b.Description, 500), Amount: b.Amount}
+	var bs []models.BankMatchBookModel
+	var ops []models.BankMatchOpeningModel
+	for _, b := range book {
+		if b.Key.IsOpening() {
+			ops = append(ops, models.BankMatchOpeningModel{OpeningItemID: uuid.UUID(b.Key.OpeningItem), MatchID: mm.ID})
+			continue
 		}
+		bs = append(bs, models.BankMatchBookModel{CompanyID: mm.CompanyID, EntryID: uuid.UUID(b.Key.EntryID), LineNo: b.Key.LineNo, MatchID: mm.ID,
+			EntryNo: b.EntryNo, Date: b.Date, Reference: trim(b.Reference, 100), Description: trim(b.Description, 500), Amount: b.Amount})
+	}
+	if len(bs) > 0 {
 		if err := db.Create(&bs).Error; err != nil {
+			return matchErr(err)
+		}
+	}
+	if len(ops) > 0 {
+		if err := db.Omit(clause.Associations).Create(&ops).Error; err != nil {
+			if database.IsForeignKeyViolation(err) {
+				return domain.ErrOpeningItemNotFound
+			}
 			return matchErr(err)
 		}
 	}
@@ -362,9 +382,15 @@ func (r *BankRepository) DeleteMatch(ctx context.Context, companyID vo.CompanyID
 // keyChunk: จำนวน key ต่อ query (2 parameter ต่อ key — ต่ำกว่าเพดาน 65535 ของ postgres)
 const keyChunk = 5000
 
-// BookMatches — 1 query ต่อ 5,000 บรรทัด
-func (r *BankRepository) BookMatches(ctx context.Context, companyID vo.CompanyID, keys []vo.BookKey) (map[vo.BookKey]dto.MatchRef, error) {
+// BookMatches — 1 query ต่อ 5,000 บรรทัด (key ของยอดยกมาไม่ query — การจับคู่ของรายการค้างอ่านพร้อมยอดยกมา)
+func (r *BankRepository) BookMatches(ctx context.Context, companyID vo.CompanyID, all []vo.BookKey) (map[vo.BookKey]dto.MatchRef, error) {
 	out := map[vo.BookKey]dto.MatchRef{}
+	keys := make([]vo.BookKey, 0, len(all))
+	for _, k := range all {
+		if !k.IsOpening() {
+			keys = append(keys, k)
+		}
+	}
 	for start := 0; start < len(keys); start += keyChunk {
 		part := keys[start:min(start+keyChunk, len(keys))]
 		tuples := make([]string, len(part))
@@ -392,8 +418,8 @@ func (r *BankRepository) BookMatches(ctx context.Context, companyID vo.CompanyID
 	return out, nil
 }
 
-// Matches — 2 query (one-to-many สองฝั่ง): บรรทัด statement ของการจับคู่ในช่วง + บรรทัดบัญชีของการจับคู่ในช่วง
-// (การจับคู่ฝั่งเดียวอยู่ใน query เดียว — รวมตาม id)
+// Matches — 2 query (one-to-many สองฝั่ง): บรรทัด statement ของการจับคู่ในช่วง + บรรทัดฝั่งบัญชีของการจับคู่ในช่วง
+// (บรรทัดบัญชี UNION ALL รายการค้างของยอดยกมา — การจับคู่ฝั่งเดียวอยู่ใน query เดียว — รวมตาม id)
 func (r *BankRepository) Matches(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, from *time.Time, to time.Time) ([]dto.MatchView, error) {
 	scope := func(q *gorm.DB) *gorm.DB {
 		q = q.Where("m.company_id = ? AND m.cash_account_id = ? AND m.date <= ?", uuid.UUID(companyID), uuid.UUID(account), to)
@@ -424,12 +450,29 @@ func (r *BankRepository) Matches(ctx context.Context, companyID vo.CompanyID, ac
 	}
 	var brows []struct {
 		Head
-		models.BankMatchBookModel
+		EntryID       *uuid.UUID
+		LineNo        *int
+		OpeningItemID *uuid.UUID
+		EntryNo       string
+		Date          time.Time
+		Reference     string
+		Description   string
+		Amount        decimal.Decimal
 	}
-	err = scope(r.conn(ctx).Table("finance_bank_matches AS m").
-		Joins("JOIN finance_bank_match_book_lines b ON b.match_id = m.id")).
-		Select(headCols + ", b.entry_id, b.line_no, b.entry_no, b.date, b.reference, b.description, b.amount").
-		Order("b.date, b.entry_no, b.line_no").Scan(&brows).Error
+	where := "m.company_id = ? AND m.cash_account_id = ? AND m.date <= ?"
+	args := []any{uuid.UUID(companyID), uuid.UUID(account), to}
+	if from != nil {
+		where += " AND m.date >= ?"
+		args = append(args, *from)
+	}
+	err = r.conn(ctx).Raw(`SELECT `+headCols+`, b.entry_id, b.line_no, NULL::uuid AS opening_item_id, b.entry_no, b.date, b.reference,
+			b.description, b.amount
+		FROM finance_bank_matches m JOIN finance_bank_match_book_lines b ON b.match_id = m.id WHERE `+where+`
+		UNION ALL
+		SELECT `+headCols+`, NULL::uuid, NULL::int, i.id, '', i.date, i.reference, i.description, i.amount
+		FROM finance_bank_matches m JOIN finance_bank_match_opening_items mo ON mo.match_id = m.id
+			JOIN finance_bank_opening_items i ON i.id = mo.opening_item_id WHERE `+where+`
+		ORDER BY date, entry_no, line_no`, append(append([]any{}, args...), args...)...).Scan(&brows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -448,8 +491,15 @@ func (r *BankRepository) Matches(ctx context.Context, companyID vo.CompanyID, ac
 	}
 	for _, x := range brows {
 		v := get(x.Head)
-		v.Book = append(v.Book, dto.BookRow{Key: vo.BookKey{EntryID: vo.EntryID(x.EntryID), LineNo: x.LineNo}, EntryNo: x.EntryNo, Date: x.BankMatchBookModel.Date,
-			Reference: x.Reference, Description: x.Description, Amount: x.Amount})
+		var key vo.BookKey
+		switch {
+		case x.OpeningItemID != nil:
+			key = vo.OpeningKey(vo.OpeningItemID(*x.OpeningItemID))
+		case x.EntryID != nil && x.LineNo != nil:
+			key = vo.BookKey{EntryID: vo.EntryID(*x.EntryID), LineNo: *x.LineNo}
+		}
+		v.Book = append(v.Book, dto.BookRow{Key: key, EntryNo: x.EntryNo, Date: x.Date, Reference: x.Reference, Description: x.Description,
+			Amount: x.Amount})
 	}
 	out := make([]dto.MatchView, 0, len(byID))
 	for _, v := range byID {
@@ -600,4 +650,110 @@ func (r *BankRepository) ListReconciliations(ctx context.Context, companyID vo.C
 		items[i] = x.summary()
 	}
 	return listing.Result[dto.ReconSummary]{Items: items, Total: total, Page: f.Page}, err
+}
+
+// ---------- ยอดยกมาสำหรับกระทบยอด ----------
+
+// Opening — 1 query: หัว + รายการค้าง + การจับคู่ของรายการ (LEFT JOIN — รายการหนึ่งอยู่ได้ในการจับคู่เดียวจึงไม่ซ้ำแถว)
+func (r *BankRepository) Opening(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID) (*entities.BankOpening,
+	map[vo.OpeningItemID]dto.MatchRef, error) {
+	var rows []struct {
+		models.BankOpeningModel
+		ItemID          *uuid.UUID
+		ItemSeq         *int
+		ItemDate        *time.Time
+		ItemDescription *string
+		ItemReference   *string
+		ItemAmount      *decimal.Decimal
+		MatchID         *uuid.UUID
+		MatchDate       *time.Time
+	}
+	err := r.conn(ctx).Table("finance_bank_openings AS o").
+		Select(`o.id, o.company_id, o.cash_account_id, o.date, o.statement_balance, o.created_by, o.created_at, o.updated_by, o.updated_at,
+			i.id AS item_id, i.seq AS item_seq, i.date AS item_date, i.description AS item_description, i.reference AS item_reference,
+			i.amount AS item_amount, m.id AS match_id, m.date AS match_date`).
+		Joins("LEFT JOIN finance_bank_opening_items i ON i.opening_id = o.id").
+		Joins("LEFT JOIN finance_bank_match_opening_items mo ON mo.opening_item_id = i.id").
+		Joins("LEFT JOIN finance_bank_matches m ON m.id = mo.match_id").
+		Where("o.company_id = ? AND o.cash_account_id = ?", uuid.UUID(companyID), uuid.UUID(account)).
+		Order("i.seq").Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, nil, err
+	}
+	items := make([]models.BankOpeningItemModel, 0, len(rows))
+	matched := map[vo.OpeningItemID]dto.MatchRef{}
+	for _, x := range rows {
+		if x.ItemID == nil {
+			continue
+		}
+		items = append(items, models.BankOpeningItemModel{ID: *x.ItemID, OpeningID: x.ID, Seq: *x.ItemSeq, Date: *x.ItemDate,
+			Description: *x.ItemDescription, Reference: *x.ItemReference, Amount: *x.ItemAmount})
+		if x.MatchID != nil && x.MatchDate != nil {
+			matched[vo.OpeningItemID(*x.ItemID)] = dto.MatchRef{ID: x.MatchID.String(), Date: *x.MatchDate}
+		}
+	}
+	return gp.OpeningToEntity(rows[0].BankOpeningModel, items), matched, nil
+}
+
+func (r *BankRepository) createOpeningItems(ctx context.Context, o *entities.BankOpening) error {
+	if items := gp.OpeningItemsToModel(o); len(items) > 0 {
+		return r.conn(ctx).Omit(clause.Associations).CreateInBatches(&items, 500).Error
+	}
+	return nil
+}
+
+func (r *BankRepository) CreateOpening(ctx context.Context, o *entities.BankOpening) error {
+	m := gp.OpeningToModel(o)
+	if err := r.conn(ctx).Omit(clause.Associations).Create(&m).Error; err != nil {
+		return err
+	}
+	return r.createOpeningItems(ctx, o)
+}
+
+func (r *BankRepository) ReplaceOpening(ctx context.Context, o *entities.BankOpening) error {
+	db := r.conn(ctx)
+	m := gp.OpeningToModel(o)
+	res := db.Model(&models.BankOpeningModel{}).Where("company_id = ? AND id = ?", m.CompanyID, m.ID).
+		Updates(map[string]any{"date": m.Date, "statement_balance": m.StatementBalance, "updated_by": m.UpdatedBy, "updated_at": m.UpdatedAt})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrOpeningNotFound
+	}
+	if err := db.Where("opening_id = ?", m.ID).Delete(&models.BankOpeningItemModel{}).Error; err != nil {
+		if database.IsForeignKeyViolation(err) {
+			return domain.ErrOpeningMatched
+		}
+		return err
+	}
+	return r.createOpeningItems(ctx, o)
+}
+
+// DeleteOpening: รายการค้างถูกลบตาม (CASCADE) — รายการที่จับคู่แล้วกันไว้ด้วย FK RESTRICT
+func (r *BankRepository) DeleteOpening(ctx context.Context, companyID vo.CompanyID, id vo.BankOpeningID) error {
+	res := r.conn(ctx).Where("company_id = ? AND id = ?", uuid.UUID(companyID), uuid.UUID(id)).Delete(&models.BankOpeningModel{})
+	if res.Error != nil {
+		if database.IsForeignKeyViolation(res.Error) {
+			return domain.ErrOpeningMatched
+		}
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrOpeningNotFound
+	}
+	return nil
+}
+
+// MatchSplits — 1 query (EXISTS ใช้ index วันที่ของการจับคู่ + PK / index ของตารางบรรทัด)
+func (r *BankRepository) MatchSplits(ctx context.Context, companyID vo.CompanyID, account vo.CashAccountID, date time.Time) (bool, error) {
+	var found bool
+	err := r.conn(ctx).Raw(`SELECT EXISTS (
+		SELECT 1 FROM finance_bank_matches m
+		WHERE m.company_id = ? AND m.cash_account_id = ? AND m.date > ? AND (
+			EXISTS (SELECT 1 FROM finance_bank_match_statement_lines ms JOIN finance_bank_statement_lines s ON s.id = ms.statement_line_id
+				WHERE ms.match_id = m.id AND s.date <= ?)
+			OR EXISTS (SELECT 1 FROM finance_bank_match_book_lines b WHERE b.match_id = m.id AND b.date <= ?)))`,
+		uuid.UUID(companyID), uuid.UUID(account), date, date, date).Scan(&found).Error
+	return found, err
 }

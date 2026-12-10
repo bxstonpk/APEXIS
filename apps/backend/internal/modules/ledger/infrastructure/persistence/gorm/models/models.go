@@ -52,31 +52,32 @@ func (JournalModel) TableName() string { return "ledger_journals" }
 
 // EntryModel: หัวรายการบัญชี — total_debit / total_credit เก็บไว้เพื่อแสดงในรายการโดยไม่ต้องรวมบรรทัด
 type EntryModel struct {
-	ID             uuid.UUID       `gorm:"type:uuid;primaryKey"`
-	CompanyID      uuid.UUID       `gorm:"type:uuid;not null;index:idx_ledger_entries_date,priority:1;uniqueIndex:uq_ledger_entries_no,priority:1,where:entry_no IS NOT NULL"`
-	JournalID      uuid.UUID       `gorm:"type:uuid;not null;index"`
-	Journal        *JournalModel   `gorm:"foreignKey:JournalID;constraint:OnDelete:RESTRICT"`
-	EntryNo        *string         `gorm:"size:30;uniqueIndex:uq_ledger_entries_no,priority:2,where:entry_no IS NOT NULL;check:chk_ledger_entries_posted,status = 'draft' OR (entry_no IS NOT NULL AND fiscal_period_id IS NOT NULL AND posted_at IS NOT NULL AND posted_by IS NOT NULL)"`
-	EntryDate      time.Time       `gorm:"type:date;not null;index:idx_ledger_entries_date,priority:2"`
-	FiscalPeriodID *uuid.UUID      `gorm:"type:uuid"`
-	Description    string          `gorm:"size:500;not null;default:''"`
-	Reference      string          `gorm:"size:100;not null;default:''"`
-	Status         string          `gorm:"size:20;not null;check:chk_ledger_entries_status,status IN ('draft','posted','reversed')"`
-	TotalDebit     decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:chk_ledger_entries_balanced,status = 'draft' OR (total_debit = total_credit AND total_debit > 0)"`
-	TotalCredit    decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
-	ReversalOfID   *uuid.UUID      `gorm:"type:uuid;index"`
-	ReversalOf     *EntryModel     `gorm:"foreignKey:ReversalOfID;constraint:OnDelete:RESTRICT"`
-	ReversedByID   *uuid.UUID      `gorm:"type:uuid"`
-	ReversedBy     *EntryModel     `gorm:"foreignKey:ReversedByID;constraint:OnDelete:RESTRICT"`
-	PostedAt       *time.Time
-	PostedBy       *uuid.UUID  `gorm:"type:uuid"`
+	ID              uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	CompanyID       uuid.UUID       `gorm:"type:uuid;not null;index:idx_ledger_entries_date,priority:1;uniqueIndex:uq_ledger_entries_no,priority:1,where:entry_no IS NOT NULL;uniqueIndex:uq_ledger_entries_opening,where:is_opening AND status = 'posted'"`
+	JournalID       uuid.UUID       `gorm:"type:uuid;not null;index"`
+	Journal         *JournalModel   `gorm:"foreignKey:JournalID;constraint:OnDelete:RESTRICT"`
+	EntryNo         *string         `gorm:"size:30;uniqueIndex:uq_ledger_entries_no,priority:2,where:entry_no IS NOT NULL;check:chk_ledger_entries_posted,status = 'draft' OR (entry_no IS NOT NULL AND fiscal_period_id IS NOT NULL AND posted_at IS NOT NULL AND posted_by IS NOT NULL)"`
+	EntryDate       time.Time       `gorm:"type:date;not null;index:idx_ledger_entries_date,priority:2"`
+	FiscalPeriodID  *uuid.UUID      `gorm:"type:uuid"`
+	Description     string          `gorm:"size:500;not null;default:''"`
+	Reference       string          `gorm:"size:100;not null;default:''"`
+	Status          string          `gorm:"size:20;not null;check:chk_ledger_entries_status,status IN ('draft','posted','reversed')"`
+	TotalDebit      decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0;check:chk_ledger_entries_balanced,status = 'draft' OR (total_debit = total_credit AND total_debit > 0)"`
+	TotalCredit     decimal.Decimal `gorm:"type:numeric(24,6);not null;default:0"`
+	ReversalOfID    *uuid.UUID      `gorm:"type:uuid;index"`
+	ReversalOf      *EntryModel     `gorm:"foreignKey:ReversalOfID;constraint:OnDelete:RESTRICT"`
+	ReversedByID    *uuid.UUID      `gorm:"type:uuid"`
+	ReversedBy      *EntryModel     `gorm:"foreignKey:ReversedByID;constraint:OnDelete:RESTRICT"`
+	PostedAt        *time.Time
+	PostedBy        *uuid.UUID `gorm:"type:uuid"`
 	AdjustingPeriod bool       `gorm:"not null;default:false"` // งวดปรับปรุง (งวดที่ 13) — วันที่ = วันสุดท้ายของปีบัญชี
 	IsClosing       bool       `gorm:"not null;default:false"` // รายการปิดบัญชีสิ้นปี (และรายการกลับ) — งบกำไรขาดทุนไม่นับ
+	IsOpening       bool       `gorm:"not null;default:false"` // งบทดลองยกมา — ที่ผ่านแล้ว (posted) มีได้ 1 รายการต่อบริษัท
 	// รายการปรับปรุงสิ้นงวด: template ว่าง = รายการทั่วไป; auto_reverse = กลับรายการอัตโนมัติ ณ วันแรกของงวดถัดไป
-	Template       string     `gorm:"size:30;not null;default:'';index:idx_ledger_entries_template,priority:2;check:chk_ledger_entries_template,template IN ('','accrued_revenue','accrued_expense','deferred_revenue','prepaid_expense','other')"`
-	AutoReverse    bool       `gorm:"not null;default:false"`
-	AutoReversalID *uuid.UUID `gorm:"type:uuid"` // รายการกลับอัตโนมัติ (draft = รอผ่าน)
-	IsAutoReversal bool       `gorm:"not null;default:false;index:idx_ledger_entries_pending_rev,where:is_auto_reversal AND status = 'draft'"`
+	Template       string      `gorm:"size:30;not null;default:'';index:idx_ledger_entries_template,priority:2;check:chk_ledger_entries_template,template IN ('','accrued_revenue','accrued_expense','deferred_revenue','prepaid_expense','other')"`
+	AutoReverse    bool        `gorm:"not null;default:false"`
+	AutoReversalID *uuid.UUID  `gorm:"type:uuid"` // รายการกลับอัตโนมัติ (draft = รอผ่าน)
+	IsAutoReversal bool        `gorm:"not null;default:false;index:idx_ledger_entries_pending_rev,where:is_auto_reversal AND status = 'draft'"`
 	CreatedBy      uuid.UUID   `gorm:"type:uuid;not null"`
 	Lines          []LineModel `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE"`
 	CreatedAt      time.Time   `gorm:"not null"`

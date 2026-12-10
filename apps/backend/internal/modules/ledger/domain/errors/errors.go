@@ -36,6 +36,8 @@ var (
 	ErrEntryNoUsed = errors.New("entry number is already used (check the journal number format)")
 	ErrInUse       = errors.New("record is referenced by other records")
 	ErrChartExists = errors.New("chart of accounts already has accounts")
+	// งบทดลองยกมาที่ผ่านแล้วมีได้ 1 รายการ — กลับรายการเดิมก่อนจึงลงใหม่ได้
+	ErrOpeningExists = errors.New("opening balances are already posted")
 )
 
 // ผิดกฎธุรกิจ (422)
@@ -56,7 +58,7 @@ var (
 	ErrPeriodClosed       = errors.New("fiscal period is closed")
 	// ปิดบัญชีสิ้นปี
 	ErrFiscalYearNotFound    = errors.New("fiscal year not found")
-	ErrYearHasOpenPeriods    = errors.New("all periods of the fiscal year must be closed")           // detailed
+	ErrYearHasOpenPeriods    = errors.New("all periods of the fiscal year must be closed")          // detailed
 	ErrSuspenseNotZero       = errors.New("suspense accounts must have a zero balance at year end") // detailed
 	ErrYearAlreadyClosed     = errors.New("fiscal year is already closed")
 	ErrYearNotClosed         = errors.New("fiscal year is not closed")
@@ -91,6 +93,7 @@ var all = []error{
 	ErrCodeExists,
 	ErrInUse,
 	ErrChartExists,
+	ErrOpeningExists,
 	ErrCompanyInactive,
 	ErrHierarchyCycle,
 	ErrParentNotHeader,

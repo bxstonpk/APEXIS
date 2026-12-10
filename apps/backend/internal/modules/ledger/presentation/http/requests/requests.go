@@ -15,6 +15,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"apexis/backend/internal/modules/ledger/application/dto"
 	"apexis/backend/internal/modules/ledger/domain/entities"
 	vo "apexis/backend/internal/modules/ledger/domain/value_objects"
 	"apexis/backend/internal/platform/listing"
@@ -316,6 +317,13 @@ func (l Line) toData(n int) (entities.LineData, error) {
 	if out.AccountID, err = id[vo.AccountID](field("account_id"), l.AccountID); err != nil {
 		return out, err
 	}
+	return l.amounts(n, out)
+}
+
+// amounts อ่านจำนวนเงิน / คำอธิบาย / มิติวิเคราะห์ของบรรทัด (บัญชีอ่านแยกไว้แล้ว)
+func (l Line) amounts(n int, out entities.LineData) (entities.LineData, error) {
+	field := func(name string) string { return fmt.Sprintf("lines[%d].%s", n, name) }
+	var err error
 	if out.Debit, err = l.Debit.money(); err != nil {
 		return out, invalid("%s: %v", field("debit"), err)
 	}
@@ -360,4 +368,62 @@ type Reversal struct {
 func (r Reversal) Parse() (time.Time, string, error) {
 	d, err := date("date", r.Date)
 	return d, r.Description, err
+}
+
+// OpeningLine: บรรทัดงบทดลองยกมา — ระบุบัญชีด้วย account_id หรือ account_code (นำเข้า CSV)
+type OpeningLine struct {
+	Line
+	AccountCode string `json:"account_code"`
+}
+
+// Opening: POST /opening-balances — งบทดลองยกมา (ผ่านรายการทันที)
+type Opening struct {
+	JournalID   string        `json:"journal_id"`
+	Date        string        `json:"date"`
+	Description string        `json:"description"`
+	Reference   string        `json:"reference"`
+	Lines       []OpeningLine `json:"lines"`
+}
+
+func (r Opening) ToInput(a dto.Actor) (dto.CreateOpening, error) {
+	out := dto.CreateOpening{Actor: a, Description: r.Description, Reference: r.Reference}
+	if err := required(map[string]string{"journal_id": r.JournalID}); err != nil {
+		return out, err
+	}
+	var err error
+	if out.JournalID, err = id[vo.JournalID]("journal_id", r.JournalID); err != nil {
+		return out, err
+	}
+	if out.Date, err = date("date", r.Date); err != nil {
+		return out, err
+	}
+	if len(r.Lines) == 0 {
+		return out, invalid("lines is required")
+	}
+	if len(r.Lines) > entities.MaxLines {
+		return out, invalid("lines must have at most %d items", entities.MaxLines)
+	}
+	out.Lines = make([]dto.OpeningLine, len(r.Lines))
+	for i, l := range r.Lines {
+		n := i + 1
+		code := strings.TrimSpace(l.AccountCode)
+		switch {
+		case l.AccountID == "" && code == "":
+			return out, invalid("lines[%d].account_id or lines[%d].account_code is required", n, n)
+		case l.AccountID != "" && code != "":
+			return out, invalid("lines[%d]: send either account_id or account_code", n)
+		}
+		var data entities.LineData
+		var err error
+		if code != "" {
+			data, err = l.amounts(n, data) // บัญชีแปลงจากรหัสใน use case
+		} else {
+			data, err = l.toData(n)
+		}
+		if err != nil {
+			return out, err
+		}
+		out.Lines[i] = dto.OpeningLine{AccountCode: code, Line: data}
+	}
+	return out, nil
 }

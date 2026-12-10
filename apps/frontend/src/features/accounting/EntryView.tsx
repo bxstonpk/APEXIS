@@ -84,6 +84,7 @@ export function EntryView({
             [t.fields.description, entry.description || '–'],
             ...(entry.adjusting_period ? [[t.meta.period, t.meta.adjustingPeriod] as const] : []),
             ...(entry.is_closing ? [[t.meta.template, t.meta.closing] as const] : []),
+            ...(entry.is_opening ? [[t.meta.template, t.meta.opening] as const] : []),
             ...(entry.template ? [[t.meta.template, texts.adjustments.templates[entry.template] ?? entry.template] as const] : []),
             ...(entry.auto_reversal
               ? [

@@ -36,6 +36,8 @@ export type EntrySummary = {
   /** งวดปรับปรุง (งวดที่ 13) */
   adjusting_period?: boolean
   is_closing?: boolean
+  /** งบทดลองยกมา */
+  is_opening?: boolean
   /** รายการปรับปรุงสิ้นงวด ('' = ทั่วไป) */
   template?: string
   auto_reverse?: boolean
@@ -167,6 +169,9 @@ export type Report = TrialBalance | BalanceSheet | IncomeStatement | GeneralLedg
 
 export const ACCOUNT_QUERY_KEYS = ['q', 'type', 'status', 'sort', 'page', 'page_size'] as const
 export const JOURNAL_QUERY_KEYS = ['q', 'status', 'sort', 'page', 'page_size'] as const
+/** GET /opening-balances — entry = null เมื่อยังไม่ลงยกมา */
+export type OpeningBalances = { entry: Entry | null; suspense: { account: AccountInfo; balance: string }[] }
+
 export const ENTRY_QUERY_KEYS = ['q', 'status', 'journal_id', 'account_id', 'start_date', 'end_date', 'sort', 'page', 'page_size'] as const
 export const REPORT_QUERY_KEYS = ['book', 'start_date', 'end_date', 'account_id', 'page', 'page_size'] as const
 
@@ -194,6 +199,7 @@ export const ledgerApi = {
   departments: (c: string) => `/companies/${c}/departments`,
   costCenters: (c: string) => `/companies/${c}/cost-centers`,
   projectSites: (c: string) => `/companies/${c}/project-sites`,
+  openingBalances: (c: string) => `/companies/${c}/opening-balances`,
 }
 
 export const ledgerPage = {
@@ -203,4 +209,5 @@ export const ledgerPage = {
   reports: (c: string) => companyPath(c, 'accounting', 'reports'),
   adjustments: (c: string) => companyPath(c, 'accounting', 'adjustments'),
   yearEnd: (c: string) => companyPath(c, 'accounting', 'year-end'),
+  opening: (c: string) => companyPath(c, 'accounting', 'opening'),
 }

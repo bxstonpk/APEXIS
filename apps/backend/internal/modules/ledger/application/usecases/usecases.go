@@ -37,6 +37,7 @@ type UseCases struct {
 	Entries  *EntryUseCases
 	Reports  *ReportUseCases
 	YearEnd  *YearEndUseCases
+	Openings *OpeningUseCases
 }
 
 func New(d Deps) *UseCases {
@@ -52,6 +53,7 @@ func New(d Deps) *UseCases {
 		Reports:  &ReportUseCases{base: b, accounts: d.Accounts, reports: d.Reports},
 		YearEnd: &YearEndUseCases{base: b, entries: entries, accounts: d.Accounts, journals: d.Journals,
 			reports: d.Reports, yearEnds: d.YearEnds, settings: d.Settings},
+		Openings: &OpeningUseCases{base: b, entries: entries, accounts: d.Accounts, reports: d.Reports},
 	}
 }
 

@@ -54,6 +54,26 @@ func (h *Handler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// POST /stock-documents/opening-imports — นำเข้าสินค้ายกมาแล้วผ่านทันที (หนึ่งใบต่อคลัง, ทั้งชุดใน transaction เดียว)
+func (h *Handler) ImportOpening(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, http.StatusCreated, func(a dto.Actor) (any, error) {
+		req, err := decode[requests.OpeningImport](w, r)
+		if err != nil {
+			return nil, err
+		}
+		in, err := req.ToInput()
+		if err != nil {
+			return nil, err
+		}
+		docs, err := h.uc.Documents.ImportOpening(r.Context(), dto.Create[dto.OpeningImport]{Actor: a, Data: in})
+		out := make([]responses.DocumentSummary, len(docs))
+		for i, d := range docs {
+			out[i] = responses.FromDocumentSummary(d)
+		}
+		return one(out, err)
+	})
+}
+
 // PUT /stock-documents/{documentID} — แทนที่ draft ทั้งก้อน
 func (h *Handler) UpdateDocument(w http.ResponseWriter, r *http.Request) {
 	h.serve(w, r, http.StatusOK, func(a dto.Actor) (any, error) {

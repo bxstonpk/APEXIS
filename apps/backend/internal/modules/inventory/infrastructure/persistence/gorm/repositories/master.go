@@ -150,6 +150,15 @@ func (r *WarehouseRepository) FindByIDs(ctx context.Context, companyID vo.Compan
 	return out, err
 }
 
+func (r *WarehouseRepository) FindByCodes(ctx context.Context, companyID vo.CompanyID, codes []string) ([]*entities.Warehouse, error) {
+	ms, err := findByCodes[models.WarehouseModel](ctx, r.db, uuidOf(companyID), codes)
+	out := make([]*entities.Warehouse, len(ms))
+	for i, m := range ms {
+		out[i] = gp.WarehouseToEntity(m)
+	}
+	return out, err
+}
+
 // InUse: มีเอกสาร (ทุกสถานะ) ที่ใช้คลังนี้เป็นต้นทาง / ปลายทาง — query เดียว
 func (r *WarehouseRepository) InUse(ctx context.Context, companyID vo.CompanyID, id vo.WarehouseID) (bool, error) {
 	return exists(ctx, r.db, []string{"SELECT 1 FROM inventory_documents WHERE company_id = ? AND (warehouse_id = ? OR to_warehouse_id = ?)"},
@@ -199,6 +208,15 @@ func (r *ItemRepository) FindByID(ctx context.Context, companyID vo.CompanyID, i
 
 func (r *ItemRepository) FindByIDs(ctx context.Context, companyID vo.CompanyID, ids []vo.ItemID) ([]*entities.Item, error) {
 	ms, err := findByIDs[models.ItemModel](ctx, r.db, uuidOf(companyID), uuids(ids))
+	out := make([]*entities.Item, len(ms))
+	for i, m := range ms {
+		out[i] = gp.ItemToEntity(m)
+	}
+	return out, err
+}
+
+func (r *ItemRepository) FindByCodes(ctx context.Context, companyID vo.CompanyID, codes []string) ([]*entities.Item, error) {
+	ms, err := findByCodes[models.ItemModel](ctx, r.db, uuidOf(companyID), codes)
 	out := make([]*entities.Item, len(ms))
 	for i, m := range ms {
 		out[i] = gp.ItemToEntity(m)

@@ -89,7 +89,7 @@ func (r *StockRepository) Dashboard(ctx context.Context, companyID vo.CompanyID,
 			COALESCE(-SUM(m.value) FILTER (WHERE m.quantity < 0), 0) AS out_value
 		FROM inventory_movements AS m JOIN inventory_documents AS d ON d.id = m.document_id
 		WHERE m.company_id = @company AND m.movement_date BETWEEN @trend_start AND @trend_end
-		  AND d.status = 'posted' AND d.doc_type <> 'transfer'
+		  AND d.status = 'posted' AND d.doc_type NOT IN ('transfer', 'opening')
 		GROUP BY 1`, args).Scan(&months).Error; err != nil {
 		return out, err
 	}

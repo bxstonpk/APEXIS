@@ -87,6 +87,7 @@ type EntrySummary struct {
 	// adjusting_period: งวดปรับปรุง (งวดที่ 13); is_closing: รายการปิดบัญชีสิ้นปี
 	AdjustingPeriod bool   `json:"adjusting_period"`
 	IsClosing       bool   `json:"is_closing"`
+	IsOpening       bool   `json:"is_opening"`
 	Template        string `json:"template"` // รายการปรับปรุงสิ้นงวด ("" = ทั่วไป)
 	AutoReverse     bool   `json:"auto_reverse"`
 	IsAutoReversal  bool   `json:"is_auto_reversal"`
@@ -105,7 +106,7 @@ func FromEntrySummary(e dto.EntrySummary) EntrySummary {
 	out := EntrySummary{
 		ID: e.ID, Date: date(e.Date), Journal: ref(e.Journal), Description: e.Description, Reference: e.Reference,
 		Status: e.Status, TotalDebit: e.TotalDebit.String(), TotalCredit: e.TotalCredit.String(), PostedAt: e.PostedAt,
-		AdjustingPeriod: e.AdjustingPeriod, IsClosing: e.Closing, Template: e.Template, AutoReverse: e.AutoReverse, IsAutoReversal: e.AutoReversal,
+		AdjustingPeriod: e.AdjustingPeriod, IsClosing: e.Closing, IsOpening: e.Opening, Template: e.Template, AutoReverse: e.AutoReverse, IsAutoReversal: e.AutoReversal,
 	}
 	if e.EntryNo != "" {
 		no := e.EntryNo
