@@ -48,12 +48,19 @@ export function decodeSession(value: string | undefined, now = Date.now()): Sess
   }
 }
 
-/** ตัวเลือกของ cookie: HttpOnly, SameSite=Lax, Secure เมื่อ production, หมดอายุพร้อม token */
+/** Secure เมื่อ production — APEXIS_COOKIE_SECURE=false ปิดได้ (เปิดผ่าน HTTP ในวง LAN ที่ยังไม่มี HTTPS) */
+export function cookieSecure(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.APEXIS_COOKIE_SECURE === 'false') return false
+  if (env.APEXIS_COOKIE_SECURE === 'true') return true
+  return env.NODE_ENV === 'production'
+}
+
+/** ตัวเลือกของ cookie: HttpOnly, SameSite=Lax, Secure ตาม cookieSecure, หมดอายุพร้อม token */
 export function sessionCookieOptions(expiresAt?: string) {
   return {
     httpOnly: true,
     sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production',
+    secure: cookieSecure(),
     path: '/',
     ...(expiresAt ? { expires: new Date(expiresAt) } : { maxAge: 0 }),
   }
@@ -70,11 +77,19 @@ export function safeRedirect(target: string | null | undefined): string {
 /**
  * คำขอมาจาก origin เดียวกับแอป — ใช้กับคำขอที่เปลี่ยนข้อมูล / ตั้ง cookie (กัน CSRF ร่วมกับ SameSite=Lax)
  * ไม่มี Origin header (บาง browser กับ same-origin) ใช้ Sec-Fetch-Site แทน
+ * เทียบ host ของ Origin กับ host ที่ browser เรียก (X-Forwarded-Host จาก reverse proxy / Host) — request.url ของ
+ * standalone server เป็นที่อยู่ที่ server bind (เช่น 0.0.0.0:3000 ใน Docker) ไม่ใช่ที่อยู่ที่ผู้ใช้เปิด
  */
 export function sameOrigin(request: Request): boolean {
   const origin = request.headers.get('origin')
   if (!origin) return request.headers.get('sec-fetch-site') !== 'cross-site'
-  return origin === new URL(request.url).origin
+  const host =
+    request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || request.headers.get('host') || new URL(request.url).host
+  try {
+    return new URL(origin).host === host
+  } catch {
+    return false
+  }
 }
 
 export const crossOriginError = { error: { code: 'permission_denied', message: 'cross-origin request' } }

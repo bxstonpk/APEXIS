@@ -84,18 +84,67 @@ func run(logger *slog.Logger) error {
 		return nil
 	}
 
-	identityModule, err := identity.New(db, identity.Config{
-		JWTSecret: []byte(cfg.JWTSecret),
-		TokenTTL:  cfg.JWTTTL,
-		JWTIssuer: cfg.JWTIssuer,
-		Logger:    logger,
-	})
+	mux, identityModule, err := newApp(db, appConfig{
+		JWTSecret: []byte(cfg.JWTSecret), JWTTTL: cfg.JWTTTL, JWTIssuer: cfg.JWTIssuer, VatRegistryURL: cfg.VatRegistryURL,
+	}, logger)
 	if err != nil {
 		return err
 	}
-
 	if err := seedInitialAdmin(identityModule, cfg.InitialAdmin, logger); err != nil {
 		return err
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("http server listening", "addr", cfg.HTTPAddr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}
+
+// appConfig: ค่าที่ newApp ใช้ (แยกจาก config.Config เพื่อให้ test ระบบสร้าง app ได้โดยไม่ต้องมี env)
+type appConfig struct {
+	JWTSecret      []byte
+	JWTTTL         time.Duration
+	JWTIssuer      string
+	VatRegistryURL string
+	BcryptCost     int // 0 = ค่าเริ่มต้นของ identity
+}
+
+// newApp ประกอบทุก module + route + hook + รายงาน + รายการสิทธิ์ (ใช้ทั้ง server จริงและ test ระบบทั้งหมด)
+func newApp(db *gorm.DB, cfg appConfig, logger *slog.Logger) (*http.ServeMux, *identity.Module, error) {
+	identityModule, err := identity.New(db, identity.Config{
+		JWTSecret:  cfg.JWTSecret,
+		TokenTTL:   cfg.JWTTTL,
+		BcryptCost: cfg.BcryptCost,
+		JWTIssuer:  cfg.JWTIssuer,
+		Logger:     logger,
+	})
+	if err != nil {
+		return nil, nil, err
 	}
 
 	mux := http.NewServeMux()
@@ -144,13 +193,13 @@ func run(logger *slog.Logger) error {
 	organizationModule.OnCompanyCreated(assetsModule.ProvisionCompany)
 	// บริษัทที่สร้างก่อนมี module hr: เติมค่าตั้งการลงบัญชีค่าแรง + ประเภทเงินบวก / หักมาตรฐาน (ครั้งเดียว — ทำซ้ำได้)
 	if n, err := hrModule.ProvisionExisting(context.Background()); err != nil {
-		return err
+		return nil, nil, err
 	} else if n > 0 {
 		logger.Info("hr settings provisioned for existing companies", "companies", n)
 	}
 	// บริษัทที่สร้างก่อนมี module ทรัพย์สิน: ค่าตั้ง + หมวดทรัพย์สินเริ่มต้น (ครั้งเดียว — ทำซ้ำได้)
 	if n, err := assetsModule.ProvisionExisting(context.Background()); err != nil {
-		return err
+		return nil, nil, err
 	} else if n > 0 {
 		logger.Info("fixed asset settings provisioned for existing companies", "companies", n)
 	}
@@ -181,36 +230,7 @@ func run(logger *slog.Logger) error {
 		permissionCatalog.Register(m.Permissions()...)
 	}
 	mux.Handle("GET /api/v1/permissions", identityModule.Authenticate(permissionCatalog))
-
-	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	errCh := make(chan error, 1)
-	go func() {
-		logger.Info("http server listening", "addr", cfg.HTTPAddr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-		close(errCh)
-	}()
-
-	select {
-	case err := <-errCh:
-		return err
-	case <-ctx.Done():
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	return mux, identityModule, nil
 }
 
 // initialAdminName คือชื่อที่แสดงของผู้ดูแลระบบที่ seed (แก้ได้ภายหลังในระบบ)

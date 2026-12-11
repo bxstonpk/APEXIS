@@ -1,0 +1,64 @@
+# APEXIS ทั้งระบบใน Docker: PostgreSQL + API (Go) + Web (Next.js)
+# ค่าทั้งหมดอ่านจาก .env ที่ root (ดู .env.example และ docs/06-deployment.md §6.7)
+#   docker compose up -d --build        เริ่ม / อัปเดต (API รัน migration ที่รอก่อนเปิด server)
+#   docker compose run --rm api migrate status
+#   docker compose run --rm -it api reset-password owner@example.com
+# เปิดสู่ภายนอกเฉพาะ web; API และฐานข้อมูลอยู่ในเครือข่ายภายในของ compose
+
+name: apexis
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:?set DATABASE_USER in .env}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+      POSTGRES_DB: ${DATABASE_NAME:?set DATABASE_NAME in .env}
+      TZ: Asia/Bangkok
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./apps/backend
+    image: apexis-api:${APEXIS_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HTTP_ADDR: ":8080"
+      DATABASE_CONNECTION: postgres
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      DATABASE_USER: ${DATABASE_USER}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      DATABASE_NAME: ${DATABASE_NAME}
+      DATABASE_SSLMODE: disable
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_TTL: ${JWT_TTL:-8h}
+      JWT_ISSUER: ${JWT_ISSUER:-erp-api}
+      VAT_REGISTRY_URL: ${VAT_REGISTRY_URL:-}
+      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+
+  web:
+    build: ./apps/frontend
+    image: apexis-web:${APEXIS_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      APEXIS_API_URL: http://api:8080
+      APEXIS_COOKIE_SECURE: ${APEXIS_COOKIE_SECURE:-true}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+volumes:
+  db-data:

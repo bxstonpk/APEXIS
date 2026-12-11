@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { appConfig } from '@/config'
-import { SESSION_COOKIE, decodeSession } from '@/lib/server/session'
+import { SESSION_COOKIE, cookieSecure, decodeSession } from '@/lib/server/session'
 
 /**
  * ด่านหน้าของทุกหน้า (Next.js proxy — เดิมชื่อ middleware)
@@ -39,7 +39,7 @@ export function proxy(request: NextRequest) {
     res.cookies.set(COMPANY_COOKIE, companyId, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: cookieSecure(),
       path: '/',
       maxAge: 60 * 60 * 24 * 365,
     })
