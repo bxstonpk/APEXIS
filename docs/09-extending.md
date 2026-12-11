@@ -23,6 +23,8 @@ git fetch core && git merge core/main      # รับการแก้ไข�
 
 - ตั้งแบรนด์ (§9.5) และค่า `.env` (06-deployment §6.2) ของบริษัท
 - ฐานข้อมูลใหม่: เริ่มโปรแกรมครั้งแรก = สร้าง schema ทั้งหมด (baseline) อัตโนมัติ
+- ระบุเวอร์ชัน core ที่ใช้เป็นฐาน (tag `core-vX.Y.Z`) ใน README ของ fork — ตอน merge core รอบถัดไปดูการเปลี่ยนแปลงได้ด้วย `git log core-vX.Y.Z..core/main`
+- ตั้งบริษัทและลงยอดยกมาของลูกค้าตาม [10-go-live.md](10-go-live.md)
 
 ## 9.3 เพิ่ม module ฝั่ง backend
 

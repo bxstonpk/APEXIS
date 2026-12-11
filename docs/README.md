@@ -19,6 +19,7 @@ APEXIS คือระบบ ERP แบบ multi-company (หนึ่งผู�
 | 7 | [Status & Roadmap](07-status-roadmap.md) | สถานะแต่ละส่วน, ข้อเบี่ยงเบนจากสเปก, งานค้าง |
 | 8 | [Frontend](08-frontend.md) | React component, ข้อความจาก config, Tailwind, หน้า login |
 | 9 | [แตกระบบเป็นของบริษัท](09-extending.md) | fork, เพิ่ม module / แอป, จุดเชื่อม, แบรนด์, migration ของ fork |
+| 10 | [เริ่มใช้ระบบกับลูกค้า](10-go-live.md) | ลำดับเตรียมข้อมูล, ลงยอดยกมาทุกชนิด, ตรวจหลังลงยอด, ข้อจำกัด |
 
 ## ภาพรวมสถานะ
 

@@ -4,7 +4,7 @@
 
 - Go 1.26.x
 - PostgreSQL (ทดสอบกับ 16)
-- Docker (สำหรับ integration test)
+- Docker (สำหรับ integration test และขึ้นระบบด้วย compose §6.7)
 
 ## 6.2 Configuration
 
@@ -58,7 +58,7 @@ Frontend: Next.js (ดู [08-frontend.md §8.6](08-frontend.md)) — server ข
 - production: `npm run build` ได้ `.next/standalone/` → รัน `node server.js`
   - คัดลอก `public/` ไปที่ `.next/standalone/public` และ `.next/static/` ไปที่ `.next/standalone/.next/static`
   - env: `APEXIS_API_URL` (ที่อยู่ backend จากมุมมองของ server Next — ไม่ต้องเปิด backend สู่ภายนอก), `PORT`, `HOSTNAME`
-  - ต้องใช้ HTTPS — cookie `apexis_session` ตั้ง `Secure` เมื่อ `NODE_ENV=production`
+  - ต้องใช้ HTTPS — cookie `apexis_session` ตั้ง `Secure` เมื่อ `NODE_ENV=production` (`APEXIS_COOKIE_SECURE=false` ปิดได้ เมื่อเปิดผ่าน HTTP ในวง LAN)
 
 > ถ้าเครื่องมีโปรแกรมอื่นใช้พอร์ต 8080 อยู่ (เช่น Docker / WSL) ให้ตั้ง `HTTP_ADDR=:18080` ที่ backend
 > และ `APEXIS_API_URL=http://127.0.0.1:18080` ใน `apps/frontend/.env.local`
@@ -99,13 +99,52 @@ go run ./cmd/api                  # เริ่ม server (รัน migration 
 - GORM log ระดับ Warn (คิวรีช้า / error)
 - domain event ของ identity ถูกเขียนลง log
 
-## 6.6 Checklist ก่อนขึ้น production (ยังไม่ได้ทำ)
+## 6.6 Checklist ก่อนขึ้น production
 
-- [ ] Dockerfile / image สำหรับ backend
+- [x] Dockerfile / image สำหรับ backend + frontend, docker-compose (§6.7)
 - [ ] CI: `go vet`, `go test`, integration test กับ Postgres
 - [x] Versioned migration (§6.4)
 - [ ] `DATABASE_SSLMODE=verify-full`, เก็บ `JWT_SECRET` ใน secret manager
 - [ ] CORS (เมื่อมี frontend), rate limit ที่ `/auth/tokens`
 - [ ] Audit log ของการแก้ข้อมูล
 - [ ] Monitoring / metrics / tracing
-- [ ] Backup & restore ของฐานข้อมูล
+- [ ] Backup & restore ของฐานข้อมูล (ตัวอย่างคำสั่งด้วย compose อยู่ใน §6.7)
+- [ ] HTTPS (reverse proxy หน้า `web`)
+
+## 6.7 Docker
+
+ไฟล์: `apps/backend/Dockerfile` (Go → binary บน alpine), `apps/frontend/Dockerfile` (Next.js standalone บน node:24-alpine),
+`docker-compose.yml` ที่ root (PostgreSQL 16 + `api` + `web`)
+
+| service | image | เปิดสู่ภายนอก | หมายเหตุ |
+|---|---|---|---|
+| `db` | `postgres:16-alpine` | ไม่ | ข้อมูลอยู่ใน volume `db-data`; ชื่อผู้ใช้ / รหัสผ่าน / ชื่อฐานจาก `DATABASE_USER` / `DATABASE_PASSWORD` / `DATABASE_NAME` |
+| `api` | `apexis-api:${APEXIS_VERSION}` | ไม่ | เริ่มหลัง `db` พร้อม, รัน migration ที่รอก่อนเปิด server, healthcheck `/healthz` |
+| `web` | `apexis-web:${APEXIS_VERSION}` | `${WEB_PORT:-3000}` | เริ่มหลัง `api` พร้อม, ส่งต่อ `/api/v1/*` ไป `http://api:8080` |
+
+ค่าอ่านจาก `.env` ที่ root (ไฟล์เดียวกับตอนรันในเครื่อง — compose ตั้ง `DATABASE_HOST=db` ให้เอง) เพิ่มเติม:
+
+| ตัวแปร | ค่าเริ่มต้น | หมายเหตุ |
+|---|---|---|
+| `WEB_PORT` | `3000` | พอร์ตบนเครื่อง host ของหน้าเว็บ |
+| `APEXIS_COOKIE_SECURE` | `true` | ต้องเปิดผ่าน HTTPS (หรือ `http://localhost`) — `false` เฉพาะทดสอบผ่าน HTTP ในวง LAN |
+| `APEXIS_VERSION` | `latest` | tag ของ image ที่ build / ใช้ |
+
+```bash
+cp .env.example .env                       # แก้ DATABASE_* / JWT_SECRET / INITIAL_ADMIN_*
+docker compose up -d --build               # build + เริ่มทั้งระบบ แล้วเปิด http://localhost:3000
+docker compose ps                          # api / web ต้องเป็น healthy
+docker compose logs -f api                 # log JSON ของ API
+docker compose run --rm api migrate status
+docker compose run --rm -it api reset-password owner@example.com
+
+# อัปเดตเวอร์ชัน: ดึงโค้ดใหม่แล้ว build ซ้ำ — migration รันเองตอน api เริ่ม
+git pull && docker compose up -d --build
+
+# สำรอง / กู้คืนฐานข้อมูล
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > apexis-$(date +%F).dump
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < apexis-YYYY-MM-DD.dump
+```
+
+- HTTPS: วาง reverse proxy (เช่น Caddy / nginx / load balancer ของ cloud) หน้า `web` — ไม่ต้องเปิด `api` / `db`
+- `docker compose down` เก็บข้อมูลไว้; `down -v` **ลบ volume ฐานข้อมูล**
